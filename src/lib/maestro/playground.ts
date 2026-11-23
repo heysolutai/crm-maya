@@ -8,6 +8,7 @@ import { explicarFalhaFerramenta, type FalhaFerramentaExplicada } from '@/lib/er
 import { resolverChaveOpenAI } from './agente'
 import { comoRecord, lerConfigMaestro, motivoModeloForaDoMaestro } from './config'
 import { dataDoModeloBR, getModelByValue, getModelLabel, situacaoDoModelo } from '@/lib/aiConfig'
+import { primeiroNomeDoCliente } from '@/lib/nomeCliente'
 import { historicoSimulado, type MensagemChat } from './historico'
 import { quebrarResposta } from './enviar'
 import { argsComoObjeto, conversar, type ChamadaTool, type ResultadoFerramenta } from './llm'
@@ -74,7 +75,7 @@ async function simularEncaminhamento(
       if (regra) {
         const empresa = await prisma.company.findUnique({ where: { id: companyId }, select: { name: true, tradeName: true } })
         const resumo = typeof args.resumo === 'string' ? args.resumo : typeof args.motivo === 'string' ? args.motivo : null
-        const nome = (cliente?.nome || '').trim().split(/\s+/)[0] || null
+        const nome = primeiroNomeDoCliente(cliente?.nome)
         return {
           texto: `(simulação) ${respostaParaIA(regra, { nome, resumo, restaurante: empresa?.tradeName || empresa?.name || null })}`,
           encerra: regra.pauseAi,
@@ -123,6 +124,8 @@ export interface ResultadoPlayground {
   partes: string[]
   /** A IA ficou quieta de propósito (cliente só mandou emoji depois da despedida): nada sairia no WhatsApp. */
   silencio?: boolean
+  /** A conversa foi para a equipe (transferiu ou encaminhou com pausa): a IA para de responder. */
+  encerrou?: boolean
   tools: FerramentaUsada[]
   model: string
   ms: number
@@ -146,6 +149,27 @@ export function textoSimulado(tool: Pick<ResolvedTool, 'name' | 'label'>): strin
   return `(simulação) A ação "${tool.label}" foi executada com sucesso. Nada foi feito de verdade; trate como concluída e confirme ao cliente.`
 }
 
+/**
+ * Nome com cara de consulta (so le): o MESMO criterio do mcp-sync, mais os
+ * nomes em portugues do catalogo. Na simulacao sem acoes, so roda de verdade o
+ * que e marcado como leitura E tem nome de leitura: uma ferramenta de escrita
+ * marcada errado nunca executa por engano.
+ */
+const NOME_DE_CONSULTA =
+  /^(get|list|read|search|find|fetch|check|lookup|query|ask|show|view|describe|consultar|listar|buscar|ver|verificar|obter|pesquisar)/i
+
+/** A ferramenta so consulta (pode rodar de verdade na simulacao sem acoes)? */
+export function ehConsulta(tool: Pick<ResolvedTool, 'name' | 'isWrite' | 'source'> & { mcp?: { toolName?: string } | null }): boolean {
+  if (tool.isWrite) return false
+  const nome = tool.mcp?.toolName || tool.name
+  return tool.source === 'native' || NOME_DE_CONSULTA.test(nome)
+}
+
+/** Resposta de uma acao que a simulacao NAO executou (o modelo segue a conversa). */
+function textoAcaoSimulada(tool: Pick<ResolvedTool, 'name' | 'label'>): string {
+  return `${textoSimulado(tool)} (Simulação: nada foi feito de verdade.)`
+}
+
 /** Resultado pro modelo + o erro tecnico (pra explicar na tela). */
 interface Execucao {
   r: ResultadoFerramenta
@@ -163,6 +187,12 @@ async function executarNoPlayground(
     inboxId: string | null
     knowledge: string | null
     cliente: ClienteDoTeste | null
+    /**
+     * false = simulacao sem acoes (MCP simular_conversa): consultas rodam de
+     * verdade; reservar, alterar, cancelar e qualquer outra acao NAO executam.
+     * true (padrao, tela "Testar a IA") = acoes do sistema externo rodam.
+     */
+    acoesReais?: boolean
   }
 ): Promise<Execucao> {
   const tool = ctx.tools.find((t) => t.name === c.nome)
@@ -202,6 +232,16 @@ async function executarNoPlayground(
     const sim = await simularEncaminhamento(ctx.companyId, tool, validacao.args, ctx.cliente)
     return {
       r: { ok: true, texto: sim.texto, simulada: true, encerra: sim.encerra },
+      erro: null,
+      httpStatus: null,
+      ...base,
+    }
+  }
+
+  // Simulacao sem acoes: o que nao e consulta nao executa (mostra o que seria feito).
+  if (ctx.acoesReais === false && !ehConsulta(tool)) {
+    return {
+      r: { ok: true, texto: textoAcaoSimulada(tool), simulada: true },
       erro: null,
       httpStatus: null,
       ...base,
@@ -378,6 +418,8 @@ export async function simularTurno(p: {
   messages: { role: 'user' | 'assistant'; content: string }[]
   superAdmin?: boolean
   cliente?: ClienteDoTeste | null
+  /** false = consultas reais, acoes simuladas (MCP simular_conversa). Padrao: true. */
+  acoesReais?: boolean
 }): Promise<ResultadoPlayground> {
   const inicio = Date.now()
   const agente = await carregarAgente(p.companyId, p.agentId)
@@ -406,7 +448,9 @@ export async function simularTurno(p: {
   const system = montarSystemPrompt({
     config,
     empresaNome: empresa?.tradeName || empresa?.name || '',
-    clienteNome: p.cliente?.nome?.trim() || 'Cliente Teste',
+    // Sem nome (ou o marcador "Cliente Teste" da tela): a IA trata como cliente
+    // sem nome, igual a um WhatsApp sem nome no perfil (ver nomeCliente.ts).
+    clienteNome: p.cliente?.nome?.trim() || null,
     codigoConversa: null,
     capacidades: buildCapabilitiesPrompt(tools),
     // Mesma regra do atendimento real: a saudação só na primeira resposta.
@@ -433,6 +477,7 @@ export async function simularTurno(p: {
           inboxId,
           knowledge: agente.knowledge,
           cliente: p.cliente ?? null,
+          acoesReais: p.acoesReais !== false,
         })
         return e.r
       } finally {
@@ -453,6 +498,7 @@ export async function simularTurno(p: {
     reply,
     partes: silencio ? [] : partes.length ? partes : [reply],
     ...(silencio ? { silencio: true } : {}),
+    ...(conversa.encerrou ? { encerrou: true } : {}),
     tools: conversa.chamadas.map((c, i) => {
       const e = execucoes[i] ?? null
       const label = rotulos.get(c.nome) ?? e?.label
@@ -474,4 +520,87 @@ export async function simularTurno(p: {
     model: config.modelo,
     ms: Date.now() - inicio,
   }
+}
+
+// ─── Conversa simulada inteira (MCP simular_conversa) ──────────────────────
+
+/** Teto de mensagens do cliente numa simulacao: cada uma e uma chamada ao modelo. */
+export const MAX_MENSAGENS_SIMULACAO = 8
+
+export interface TurnoSimulado {
+  cliente: string
+  /** Balões da IA, como sairiam no WhatsApp (vazio quando ficou quieta ou nao respondeu). */
+  partes: string[]
+  silencio: boolean
+  ferramentas: FerramentaUsada[]
+  ms: number
+  /** Por que a IA nao respondeu esta mensagem (ja tinha passado para a equipe, erro). */
+  semResposta?: string
+}
+
+export interface ResultadoSimulacao {
+  modelo: string
+  avisos: string[]
+  /** Primeiro nome que o sistema tirou do nome enviado (o que vai no {nome}); null = sem nome. */
+  primeiroNome: string | null
+  turnos: TurnoSimulado[]
+  /** Em que mensagem a conversa foi para a equipe (1, 2...), se foi. */
+  foiParaEquipeNa: number | null
+}
+
+/**
+ * Roda uma conversa inteira no motor do Maestro, mensagem a mensagem, como
+ * no atendimento real (mesmo prompt, modelo, base, roteiro e regras), SEM
+ * executar acoes: consultas (disponibilidade, informacoes da casa, base de
+ * conhecimento) sao reais; reservar, alterar, cancelar, transferir e
+ * encaminhar so mostram o que seria feito. Nada sai no WhatsApp e nada fica
+ * no CRM; funciona com a IA desligada. Quando a conversa vai para a equipe,
+ * as mensagens seguintes ficam sem resposta, como no WhatsApp.
+ */
+export async function simularConversa(p: {
+  companyId: string
+  agentId: string
+  inboxId?: string | null
+  cliente?: ClienteDoTeste | null
+  mensagens: string[]
+}): Promise<ResultadoSimulacao> {
+  const pronta = await prontidaoPlayground({ companyId: p.companyId, agentId: p.agentId, inboxId: p.inboxId })
+  if (!pronta.pronto) {
+    throw new ErroPlayground(`${pronta.bloqueio?.titulo ?? 'A IA não está pronta'}. ${pronta.bloqueio?.oQueFazer ?? ''}`.trim(), 422)
+  }
+
+  const historico: { role: 'user' | 'assistant'; content: string }[] = []
+  const turnos: TurnoSimulado[] = []
+  let foiParaEquipeNa: number | null = null
+  let modelo = pronta.modelo
+
+  for (const [i, mensagem] of p.mensagens.slice(0, MAX_MENSAGENS_SIMULACAO).entries()) {
+    historico.push({ role: 'user', content: mensagem })
+    if (foiParaEquipeNa !== null) {
+      turnos.push({ cliente: mensagem, partes: [], silencio: false, ferramentas: [], ms: 0, semResposta: 'a conversa já estava com a equipe: a IA não responde' })
+      continue
+    }
+    try {
+      const r = await simularTurno({
+        companyId: p.companyId,
+        agentId: p.agentId,
+        inboxId: p.inboxId,
+        messages: historico,
+        superAdmin: true,
+        cliente: p.cliente ?? null,
+        acoesReais: false,
+      })
+      modelo = r.model
+      turnos.push({ cliente: mensagem, partes: r.partes, silencio: !!r.silencio, ferramentas: r.tools, ms: r.ms })
+      if (!r.silencio && r.reply) historico.push({ role: 'assistant', content: r.reply })
+      if (r.encerrou) foiParaEquipeNa = i + 1
+    } catch (err) {
+      // Uma mensagem que falhou nao derruba o resto: fica registrada e a conversa segue.
+      const motivo = err instanceof ErroPlayground ? err.message : 'erro interno ao simular'
+      if (!(err instanceof ErroPlayground)) console.error('[simulacao] falha no turno:', (err as Error)?.message)
+      turnos.push({ cliente: mensagem, partes: [], silencio: false, ferramentas: [], ms: 0, semResposta: motivo })
+    }
+  }
+
+  return { modelo, avisos: pronta.avisos, primeiroNome: primeiroNomeDoCliente(p.cliente?.nome), turnos, foiParaEquipeNa }
 }

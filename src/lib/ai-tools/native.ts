@@ -11,6 +11,7 @@ import { REGRA_ATENDIMENTO_PADRAO, REGRA_EVENTO_PADRAO } from '@/lib/solicitacoe
 import { valorEmReais } from '@/lib/solicitacoes/funis'
 import { mensagemPedindoDados } from '@/lib/solicitacoes/perguntas'
 import { enviarImagensDaIA } from './enviar-midia'
+import { primeiroNomeDoCliente } from '@/lib/nomeCliente'
 import type { ToolContext, ToolParam } from './types'
 
 /**
@@ -32,11 +33,12 @@ export interface NativeTool {
   run(ctx: ToolContext, args: Record<string, string | number | boolean>): Promise<{ ok: boolean; result: string; error?: string }>
 }
 
-/** Primeiro nome para a resposta ({nome}). Nome que e so telefone fica vazio. */
+/**
+ * Primeiro nome para a resposta ({nome}). Telefone, emoji e marcador
+ * ("Cliente") ficam vazios; mesma limpeza da saudacao (nomeCliente.ts).
+ */
 function primeiroNome(nome: string | null | undefined): string {
-  const n = (nome || '').trim()
-  if (!n || /^[\d\s+()-]+$/.test(n)) return ''
-  return n.split(/\s+/)[0]
+  return primeiroNomeDoCliente(nome) ?? ''
 }
 
 /** "Data: 12/12; Pessoas: 30" -> { Data: '12/12', Pessoas: '30' }. Ate 12 campos curtos. */

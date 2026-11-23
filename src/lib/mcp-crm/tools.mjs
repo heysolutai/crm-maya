@@ -60,6 +60,7 @@ ORDEM SEGURA PARA QUALQUER ALTERAÇÃO
 1. Leia antes: ver_agente (prompt), listar_base_conhecimento, listar_regras, listar_ferramentas. Cada leitura traz a "versao" que a alteração exige.
 2. Chame a ferramenta de alteração SEM aplicar: ela devolve a prévia (antes → depois) e nada é gravado. Mostre a prévia para aprovação.
 3. Só depois da aprovação, repita a MESMA chamada com aplicar=true. Tudo fica no histórico e dá para voltar (restaurar_prompt; desfazer_alteracao).
+4. Teste com simular_conversa antes de ligar a IA: roda o atendimento de verdade (consultas reais) sem executar ações nem enviar nada.
 
 PROMPT DO AGENTE
 - O modo (simples ou avançado) é escolhido só na plataforma; ver_agente mostra qual está em uso.
@@ -125,7 +126,8 @@ async function api(caminho, params = {}, { metodo = 'GET', corpo } = {}) {
           ? 'acesso recusado — confira MCP_ADMIN_TOKEN no servidor'
           : 'chave de API recusada — confira MAYA_API_KEY'
         : `a API respondeu ${res.status}`;
-    if ([400, 403, 404, 409].includes(res.status)) {
+    // 422: "falta a chave da OpenAI" e afins da simulacao (frase nossa).
+    if ([400, 403, 404, 409, 422].includes(res.status)) {
       const erro = await res.json().then((j) => j?.error).catch(() => null);
       if (typeof erro === 'string' && erro) motivo = erro.slice(0, 600);
     }
@@ -1377,6 +1379,88 @@ registrar(
     return texto(relatorioDaAlteracao(r));
   },
   { escreve: true, soAdmin: true }
+);
+
+// ─── Simulacao ───────────────────────────────────────────────
+
+/** Uma ferramenta usada na simulacao, numa linha: consulta real, acao nao executada ou falha. */
+function linhaDaFerramenta(f) {
+  const nome = f.label && f.label !== f.name ? `${f.label} (${f.name})` : f.name;
+  const args = argsEmLinha(f.args);
+  const comArgs = `${nome}${args ? ` [${corta(args, 400)}]` : ''}`;
+  if (f.simulated) return `  AÇÃO NÃO EXECUTADA (simulação): ${comArgs}`;
+  if (!f.ok) {
+    return `  FALHOU: ${comArgs} → ${f.explicacao?.motivo || f.erro || 'erro'}${f.explicacao?.oQueFazer ? ` (${f.explicacao.oQueFazer})` : ''}`;
+  }
+  return `  CONSULTA (real): ${comArgs} → ${corta(String(f.result || '').replace(/\s+/g, ' '), 400)}`;
+}
+
+registrar(
+  'simular_conversa',
+  {
+    title: 'Simular conversa (sem executar ações)',
+    description:
+      'Roda uma conversa no motor do Maestro como no atendimento real (mesmo prompt, modelo, ' +
+      'base de conhecimento, roteiro e regras de encaminhamento) e devolve, mensagem a mensagem, ' +
+      'as respostas da IA e as ferramentas que ela chamou, com os parâmetros. Consultas são ' +
+      'REAIS (disponibilidade, informações da casa, base de conhecimento). AÇÕES NÃO EXECUTAM ' +
+      '(reservar, alterar, cancelar, transferir, encaminhar para eventos): aparecem como "não ' +
+      'executada", com os dados que iriam. Nada sai no WhatsApp e nada fica no CRM; funciona com ' +
+      'a IA desligada. Use para testar a saudação (com nomes diferentes ou sem nome), o fluxo de ' +
+      'reserva e os encaminhamentos antes de ligar a IA. Gasta tokens da OpenAI: uma chamada por mensagem.',
+    inputSchema: {
+      agente_id: z.string().uuid().describe('id do agente (listar_agentes).'),
+      conexao_id: z.string().uuid().optional()
+        .describe('WhatsApp usado nas consultas (ID do Reserve Maya). Padrão: o primeiro do agente com ID.'),
+      nome_cliente: z.string().max(80).optional()
+        .describe('Nome como viria do perfil do WhatsApp (teste emoji, maiúsculas, "Dra. Ana", só número...). Vazio = cliente sem nome.'),
+      telefone_cliente: z.string().optional().describe('Telefone fictício com DDD (vai para as consultas que pedem telefone).'),
+      mensagens: z.array(z.string().min(1)).min(1).max(8)
+        .describe('Mensagens do cliente, em ordem (até 8). A IA responde uma de cada vez, como numa conversa.'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  async ({ agente_id, conexao_id, nome_cliente, telefone_cliente, mensagens }) => {
+    const agente = await resolverAgente(agente_id);
+    const r = await api('/api/mcp-config/simular', {}, {
+      metodo: 'POST',
+      corpo: {
+        agentId: agente.id,
+        ...(conexao_id ? { inboxId: conexao_id } : {}),
+        cliente: {
+          ...(nome_cliente ? { nome: nome_cliente } : {}),
+          ...(telefone_cliente ? { telefone: telefone_cliente } : {}),
+        },
+        mensagens,
+      },
+    });
+
+    const blocos = r.turnos.map((t, i) =>
+      [
+        `── Mensagem ${i + 1}${t.ms ? ` (${(t.ms / 1000).toFixed(1)} s)` : ''} ──`,
+        `CLIENTE: ${t.cliente}`,
+        ...t.ferramentas.map(linhaDaFerramenta),
+        ...t.partes.map((b) => `IA: ${b}`),
+        t.silencio ? '(a IA ficou em silêncio de propósito: só emoji depois da despedida)' : null,
+        t.semResposta ? `(sem resposta: ${t.semResposta})` : null,
+      ]
+        .filter(Boolean)
+        .join('\n')
+    );
+    return texto(
+      [
+        `SIMULAÇÃO — nada foi enviado nem gravado. Agente "${agente.nome}" | modelo: ${r.modelo}`,
+        `Nome enviado: ${nome_cliente ? `"${nome_cliente}"` : '(nenhum)'} → primeiro nome usado no {nome}: ${r.primeiroNome ?? 'sem nome (a saudação vai sem nome)'}`,
+        r.avisos?.length ? `Avisos:\n${r.avisos.map((a) => `- ${a}`).join('\n')}` : null,
+        r.foiParaEquipeNa ? `A conversa foi para a equipe na mensagem ${r.foiParaEquipeNa}: depois disso a IA não responde.` : null,
+        '',
+        blocos.join('\n\n'),
+      ]
+        .filter((l) => l !== null)
+        .join('\n')
+    );
+  },
+  { soAdmin: true }
 );
 
 // ─── Historico das alteracoes ────────────────────────────────

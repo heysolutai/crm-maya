@@ -1,5 +1,6 @@
 import type { ConfigMaestro } from './config'
 import { SEM_RESPOSTA } from './silencio'
+import { nomeLimpoDoCliente, primeiroNomeDoCliente } from '@/lib/nomeCliente'
 
 /**
  * Prompt de sistema do Maestro. Funcao pura: recebe dados ja carregados e
@@ -73,11 +74,12 @@ export function calendarioProximosDias(agora: Date, dias = 14): string[] {
   return linhas
 }
 
-/** Nome de cliente que e so o telefone (cadastro automatico) nao serve pra cumprimentar. */
+/**
+ * Nome do cliente pra IA: limpo (sem emoji, simbolo, maiusculas gritando) e
+ * sem marcador ("Cliente", "Cliente Teste", so o telefone). Ver nomeCliente.ts.
+ */
 export function nomeParaPrompt(nome: string | null | undefined): string | null {
-  const n = (nome || '').trim()
-  if (!n || !/[a-zA-ZÀ-ÿ]/.test(n)) return null
-  return n
+  return nomeLimpoDoCliente(nome)
 }
 
 /** Troca as variaveis do prompt do agente. Variavel desconhecida fica como esta. */
@@ -86,7 +88,7 @@ export function aplicarVariaveis(
   v: { clienteNome: string | null; empresaNome: string; agora: Date }
 ): string {
   const d = partesData(v.agora)
-  const primeiroNome = (nomeParaPrompt(v.clienteNome) || 'cliente').split(/\s+/)[0]
+  const primeiroNome = primeiroNomeDoCliente(v.clienteNome) || 'cliente'
   return texto
     .replace(/\[client_name\]/g, primeiroNome)
     .replace(/\[company_name\]/g, v.empresaNome || 'restaurante')
@@ -141,6 +143,7 @@ export function montarPartesDoPrompt(d: DadosPrompt): PartesDoPrompt {
   ].join('\n')
 
   const nome = nomeParaPrompt(d.clienteNome)
+  const primeiro = primeiroNomeDoCliente(d.clienteNome)
   const contexto = [
     '## Contexto deste atendimento',
     `- Data e hora atuais (São Paulo): ${data.porExtenso}`,
@@ -148,6 +151,11 @@ export function montarPartesDoPrompt(d: DadosPrompt): PartesDoPrompt {
     '- Calendário dos próximos dias (use para "sábado", "sexta que vem" etc.):',
     ...calendarioProximosDias(agora),
     `- Cliente: ${nome ?? 'nome não informado'}`,
+    // O sistema entrega o primeiro nome pronto: o modelo nao deduz do nome do
+    // WhatsApp (que pode vir com emoji, em maiusculas ou ser um marcador).
+    primeiro
+      ? `- Primeiro nome do cliente (é o que entra no {nome} da saudação): ${primeiro}`
+      : '- Primeiro nome do cliente: não informado. Na saudação, tire o {nome} e ajuste a frase; não invente nome nem use "cliente".',
     ...(d.primeiraResposta === undefined
       ? []
       : [

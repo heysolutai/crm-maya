@@ -27,6 +27,7 @@ import { useAIConfigurations } from '@/hooks/useAIConfigurations';
 import { useAuth } from '@/hooks/useAuth';
 import { apiFetch } from '@/lib/api/client';
 import { cn } from '@/lib/utils';
+import { primeiroNomeDoCliente } from '@/lib/nomeCliente';
 
 /**
  * "Testar a IA": conversa de teste com a IA (Maestro), sem número de WhatsApp.
@@ -403,6 +404,8 @@ function ClienteDoTeste({ cliente, onChange }: { cliente: ClienteTeste; onChange
         <User className="h-3.5 w-3.5 shrink-0" />
         <span>
           Cliente do teste: <span className="font-medium text-foreground">{cliente.nome || CLIENTE_PADRAO.nome}</span>
+          {/* O mesmo nome que a IA usa no {nome}: o sistema limpa e tira marcadores. */}
+          {` (a IA chama de: ${primeiroNomeDoCliente(cliente.nome) ?? 'sem nome'})`}
           {' · '}
           {cliente.telefone ? cliente.telefone : 'sem telefone (usa um número fictício)'}
         </span>
