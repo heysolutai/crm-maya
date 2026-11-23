@@ -10,7 +10,7 @@ import { comoRecord, lerConfigMaestro, motivoModeloForaDoMaestro } from './confi
 import { dataDoModeloBR, getModelByValue, getModelLabel, situacaoDoModelo } from '@/lib/aiConfig'
 import { primeiroNomeDoCliente } from '@/lib/nomeCliente'
 import { historicoSimulado, type MensagemChat } from './historico'
-import { quebrarResposta } from './enviar'
+import { quebrarResposta, semLinhasDeMarcador } from './enviar'
 import { argsComoObjeto, conversar, type ChamadaTool, type ResultadoFerramenta } from './llm'
 import { montarSystemPrompt } from './prompt'
 import { lerSilencio } from './silencio'
@@ -490,7 +490,8 @@ export async function simularTurno(p: {
   // Mesma leitura do atendimento real (./silencio): só emoji depois da despedida = quieta.
   const lida = lerSilencio(conversa.texto, historico[historico.length - 1].content)
   const silencio = lida.silencio && !conversa.encerrou
-  const reply = silencio ? '' : lida.texto || (conversa.encerrou ? config.mensagemErro : '')
+  // Sem as linhas "---" (como no WhatsApp): o historico do teste tambem fica limpo.
+  const reply = silencio ? '' : semLinhasDeMarcador(lida.texto).trim() || (conversa.encerrou ? config.mensagemErro : '')
   if (!reply && !silencio) throw new ErroPlayground('A IA não gerou resposta. Tente escrever a mensagem de outro jeito.', 502)
 
   const partes = silencio ? [] : quebrarResposta(reply)

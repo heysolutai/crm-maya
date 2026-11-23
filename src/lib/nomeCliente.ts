@@ -29,6 +29,32 @@ const NAO_E_NOME = new Set([
 /** Comeco que denuncia marcador ("Cliente 123", "Contato WhatsApp"). */
 const COMECO_DE_MARCADOR = /^(cliente|contato|lead|usuario|teste)\b/
 
+/**
+ * Palavra de empresa em qualquer lugar do nome ("PIZZARIA BELLA", "Loja do
+ * Zé", "Studio X Ltda"): perfil de negocio, nao de pessoa. Comparado sem acento.
+ */
+const PALAVRAS_DE_EMPRESA = new Set([
+  'pizzaria', 'restaurante', 'bar', 'lanchonete', 'padaria', 'confeitaria', 'doceria', 'cafeteria', 'hamburgueria',
+  'churrascaria', 'sorveteria', 'acaiteria', 'buffet', 'delivery', 'loja', 'store', 'shop', 'boutique', 'mercado',
+  'supermercado', 'distribuidora', 'comercio', 'atacado', 'ltda', 'eireli', 'mei', 'cia', 'empresa', 'grupo',
+  'equipe', 'studio', 'estudio', 'salao', 'barbearia', 'clinica', 'consultorio', 'oficina', 'imobiliaria', 'imoveis',
+  'petshop', 'farmacia', 'drogaria', 'academia', 'escola', 'colegio', 'igreja', 'hotel', 'pousada', 'turismo',
+  'viagens', 'transportes', 'construtora', 'engenharia', 'advocacia', 'advogados', 'contabilidade', 'agencia',
+  'marketing', 'digital', 'solucoes', 'servicos', 'vendas', 'atendimento', 'suporte', 'oficial', 'eventos',
+])
+
+/**
+ * Apelido de parentesco ou carinho como primeira palavra ("Mãe", "Vó Lurdes",
+ * "Amor"): nao e como o restaurante deve chamar o cliente.
+ */
+const APELIDOS = new Set([
+  'mae', 'mamae', 'pai', 'papai', 'vo', 'vovo', 'avo', 'tia', 'tio', 'titia', 'titio', 'dinda', 'dindo', 'madrinha',
+  'padrinho', 'irmao', 'irma', 'mano', 'mana', 'filho', 'filha', 'primo', 'prima', 'sogra', 'sogro', 'cunhado',
+  'cunhada', 'esposa', 'esposo', 'marido', 'mulher', 'namorado', 'namorada', 'amor', 'amorzinho', 'mozao', 'mozinho',
+  'vida', 'bebe', 'baby', 'gata', 'gato', 'lindo', 'querida', 'querido', 'casa', 'trabalho', 'eu', 'meu',
+  'minha', 'chefe', 'patrao', 'patroa',
+])
+
 /** Tratamentos que nao sao o primeiro nome ("Dra. Ana" -> Ana). */
 const TRATAMENTOS = new Set(['dr', 'dra', 'sr', 'sra', 'srta', 'prof', 'profa', 'pe', 'padre', 'mr', 'mrs', 'ms'])
 
@@ -55,12 +81,21 @@ function palavrasDoNome(nome: string | null | undefined): string[] {
     .filter((p) => /\p{L}/u.test(p))
 }
 
-/** Nome limpo para a IA, ou null quando nao ha nome util (so telefone, emoji, marcador). */
+/**
+ * Nome limpo para a IA, ou null quando nao ha nome de pessoa util: so
+ * telefone ou emoji, marcador ("Cliente"), perfil de empresa ("PIZZARIA
+ * BELLA") ou apelido de parentesco/carinho ("Mãe", "Amor"). Na duvida, sem
+ * nome: cumprimentar sem nome nunca ofende; chamar de "Pizzaria" sim.
+ */
 export function nomeLimpoDoCliente(nome: string | null | undefined): string | null {
   const palavras = palavrasDoNome(nome)
   if (palavras.length === 0) return null
-  const chave = semAcento(palavras.join(' '))
+  const chaves = palavras.map(semAcento)
+  const chave = chaves.join(' ')
   if (NAO_E_NOME.has(chave) || COMECO_DE_MARCADOR.test(chave)) return null
+  if (chaves.some((p) => PALAVRAS_DE_EMPRESA.has(p))) return null
+  const primeiraUtil = chaves.find((p) => !TRATAMENTOS.has(p))
+  if (primeiraUtil && APELIDOS.has(primeiraUtil)) return null
   return palavras.map((p, i) => ajustarCaixa(p, i === 0)).join(' ')
 }
 

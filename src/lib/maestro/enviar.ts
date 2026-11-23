@@ -91,14 +91,26 @@ function partirNoMeio(texto: string): [string, string] | null {
 }
 
 /**
+ * Linha que e so marcador ("---", "***", "___", "- - -"). O texto da saudacao
+ * vai no prompt entre linhas "---", e o modelo as vezes copia essas linhas na
+ * resposta. Na resposta da IA elas nunca servem (o WhatsApp nao desenha linha).
+ */
+const LINHA_DE_MARCADOR = /^[ \t]*([-*_=—–])(?:[ \t]*\1){2,}[ \t]*$/gm
+
+/** Tira da resposta da IA as linhas que sao so marcador. */
+export function semLinhasDeMarcador(texto: string): string {
+  return texto.replace(LINHA_DE_MARCADOR, '')
+}
+
+/**
  * Markdown -> WhatsApp e quebra em ate `max` mensagens curtas:
  *  1. por linha em branco (cada paragrafo e uma mensagem);
  *  2. passou de `max`: junta os vizinhos menores ate caber;
  *  3. sobrou espaco e ha paragrafo longo: parte na fronteira de frase.
- * Nada do texto se perde.
+ * Linha que e so marcador ("---") sai antes (semLinhasDeMarcador).
  */
 export function quebrarResposta(texto: string, max: number = MAX_PARTES): string[] {
-  const t = prepararTextoParaWhatsApp(texto || '').trim()
+  const t = prepararTextoParaWhatsApp(semLinhasDeMarcador(texto || '')).trim()
   if (!t) return []
   let partes = t
     .split(/\n[ \t]*\n+/)
