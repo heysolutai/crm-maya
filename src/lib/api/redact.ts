@@ -9,7 +9,9 @@
 
 export const REDACTED = '__REDACTED__';
 
-const AI_SECRET_KEYS = ['openai', 'anthropic', 'gemini', 'elevenlabs'] as const;
+// Toda chave de fornecedor de IA entra aqui: fora desta lista ela iria em texto
+// puro para o navegador e se perderia ao salvar com o valor mascarado.
+const AI_SECRET_KEYS = ['openai', 'anthropic', 'gemini', 'deepseek', 'xai', 'elevenlabs'] as const;
 
 /**
  * Redige as chaves secretas do Json `apiKeys` do AiAgent, preservando os

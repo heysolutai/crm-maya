@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { authenticate } from '@/lib/api/auth'
 import { isCompanyAdmin } from '@/lib/api/company-admin'
 import { handleApiError } from '@/lib/api/errors'
+import { FORNECEDORES, type Fornecedor } from '@/lib/aiConfig'
 import { ErroModelo } from '@/lib/maestro/llm'
 import { ErroPlayground, prontidaoPlayground, simularTurno } from '@/lib/maestro/playground'
 
@@ -53,24 +54,26 @@ const querySchema = z.object({
 
 /** Erro do modelo -> mensagem em portugues pra quem esta testando (sem detalhe interno). */
 function erroDoModelo(err: ErroModelo): { error: string; status: number } {
+  // Nome do fornecedor que falhou (OpenAI quando nao veio: o caminho de sempre).
+  const nome = FORNECEDORES[err.fornecedor as Fornecedor]?.label ?? 'OpenAI'
   switch (err.codigo) {
     case 'sem_chave':
       return {
-        error: 'A IA ainda não tem acesso liberado: falta a chave da OpenAI. Cadastre em "Agente de IA" > "Provedores" ou peça ao suporte.',
+        error: `A IA ainda não tem acesso liberado: falta a chave da ${nome}. Cadastre em "Agente de IA" > "Provedores" ou peça ao suporte.`,
         status: 422,
       }
     case 'chave_recusada':
       return {
-        error: 'A OpenAI recusou a chave cadastrada. Confira a chave em "Agente de IA" > "Provedores" ou peça ao suporte.',
+        error: `A ${nome} recusou a chave cadastrada. Confira a chave em "Agente de IA" > "Provedores" ou peça ao suporte.`,
         status: 502,
       }
     case 'sem_saldo':
-      return { error: 'A conta da OpenAI está sem saldo ou atingiu o limite de uso. Fale com o suporte.', status: 502 }
+      return { error: `A conta da ${nome} está sem saldo ou atingiu o limite de uso. Fale com o suporte.`, status: 502 }
     case 'tempo':
     case 'rede':
-      return { error: 'A OpenAI demorou demais para responder. Tente de novo.', status: 504 }
+      return { error: `A ${nome} demorou demais para responder. Tente de novo.`, status: 504 }
     default:
-      return { error: 'A OpenAI não conseguiu responder agora. Tente de novo em instantes.', status: 502 }
+      return { error: `A ${nome} não conseguiu responder agora. Tente de novo em instantes.`, status: 502 }
   }
 }
 

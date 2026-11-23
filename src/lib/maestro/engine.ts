@@ -8,9 +8,9 @@ import { MOTIVOS } from '@/lib/ai/motivos'
 import { motivoIaNaoAtende } from '@/lib/ai/so-um-numero'
 import { buildCapabilitiesPrompt, listCompanyTools, toFunctions } from '@/lib/ai-tools/registry'
 import { executeTool } from '@/lib/ai-tools/executor'
-import { calculateCost } from '@/lib/aiConfig'
-import { resolverAgenteDaInbox, resolverChaveOpenAI, type AgenteIA } from './agente'
-import { lerConfigMaestro, type ConfigMaestro } from './config'
+import { calculateCost, modeloDeFornecedorNovo, type Fornecedor } from '@/lib/aiConfig'
+import { resolverAgenteDaInbox, resolverChave, resolverChaveOpenAI, type AgenteIA } from './agente'
+import { configPadrao, lerConfigMaestro, type ConfigMaestro } from './config'
 import { esperaAgrupamentoSegundos } from './espera'
 import {
   enviarPartes,
@@ -53,6 +53,8 @@ import { lerSilencio } from './silencio'
 
 // Turno longo (modelo ate ~90 s + envio) nao pode perder o lock no meio.
 const TTL_LOCK_SEGUNDOS = 180
+// Com a troca para o modelo padrao: a segunda tentativa so cabe ate aqui (folga pro envio no lock).
+const PRAZO_TURNO_COM_TROCA_MS = 150_000
 const REAGENDAR_LOCK_SEGUNDOS = 3
 const REAGENDAR_TRANSCRICAO_SEGUNDOS = 5
 
@@ -342,7 +344,7 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
   }
 
   try {
-    const apiKey = await resolverChaveOpenAI(agente, companyId)
+    const apiKey = await resolverChave(agente, companyId, config.fornecedor)
     if (!apiKey) return await falhar(MOTIVOS.MAESTRO_SEM_CHAVE, { avisar: true })
 
     // Modo do WhatsApp (function calls ou servidor MCP) decide o que a IA recebe.
@@ -359,21 +361,54 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
     // "Digitando..." enquanto a IA pensa (nunca derruba o turno).
     void indicarDigitando(destino, config.digitandoMs)
 
+    const historico = montarHistorico(linhas)
+    const funcoes = toFunctions(tools)
+    // Conta o que rodou de verdade: com ferramenta executada, repetir em outro
+    // modelo poderia duplicar a acao (ex: duas reservas).
+    let executadas = 0
+    const executar = (c: ChamadaTool) => {
+      executadas++
+      return executarFerramenta(c, { companyId, conversationId, turnoId })
+    }
+    const chamar = (cfg: ConfigMaestro, chave: string, prazoMs?: number) =>
+      conversar({
+        apiKey: chave,
+        modelo: cfg.modelo,
+        fornecedor: cfg.fornecedor,
+        formato: cfg.formato,
+        temperatura: cfg.temperatura,
+        raciocinio: cfg.raciocinio,
+        system,
+        historico,
+        tools: funcoes,
+        executar,
+        prazoMs,
+      })
+
+    let usado: ConfigMaestro = config
+    let trocouDe: string | null = null
     let conversa: ResultadoConversa
     try {
-      conversa = await conversar({
-        apiKey,
-        modelo: config.modelo,
-        temperatura: config.temperatura,
-        raciocinio: config.raciocinio,
-        system,
-        historico: montarHistorico(linhas),
-        tools: toFunctions(tools),
-        executar: (c) => executarFerramenta(c, { companyId, conversationId, turnoId }),
-      })
+      conversa = await chamar(config, apiKey)
     } catch (err) {
       console.error(`[maestro] conversa ${conversationId}: modelo falhou:`, (err as Error)?.message)
-      return await falhar(motivoDoErro(err), { avisar: true })
+      // Protecao dos fornecedores novos: 1 tentativa no modelo padrao (OpenAI)
+      // antes de chamar a equipe, so se nada foi executado. O caminho OpenAI de
+      // sempre (Chat Completions) nao muda: falha vai direto pra equipe.
+      const restante = PRAZO_TURNO_COM_TROCA_MS - (Date.now() - inicioDoTurno)
+      const podeTrocar = err instanceof ErroModelo && executadas === 0 && modeloDeFornecedorNovo(config.modelo) && restante >= 15_000
+      const padrao = podeTrocar ? configPadrao(config, agente) : null
+      const chavePadrao = padrao ? await resolverChaveOpenAI(agente, companyId) : null
+      if (!padrao || !chavePadrao) return await falhar(motivoDoErro(err), { avisar: true })
+      try {
+        console.warn(`[maestro] conversa ${conversationId}: ${config.modelo} falhou, tentando ${padrao.modelo}`)
+        conversa = await chamar(padrao, chavePadrao, Math.min(60_000, restante))
+        usado = padrao
+        trocouDe = config.modelo
+      } catch (err2) {
+        console.error(`[maestro] conversa ${conversationId}: modelo padrao tambem falhou:`, (err2 as Error)?.message)
+        return await falhar(motivoDoErro(err2), { avisar: true })
+      }
     }
 
     await registrarUso({
@@ -381,7 +416,9 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
       conversationId,
       clientId: cliente.id,
       messageId: pendentes.ultimaId,
-      modelo: config.modelo,
+      modelo: usado.modelo,
+      fornecedor: usado.fornecedor,
+      trocouDe,
       uso: conversa.uso,
       turnoId,
       voltas: conversa.voltas,
@@ -615,6 +652,9 @@ async function registrarUso(p: {
   clientId: string
   messageId: string | null
   modelo: string
+  fornecedor: Fornecedor
+  /** Modelo escolhido que falhou, quando quem respondeu foi o padrao. */
+  trocouDe: string | null
   uso: { entrada: number; saida: number }
   turnoId: string
   voltas: number
@@ -629,7 +669,7 @@ async function registrarUso(p: {
         conversationId: p.conversationId,
         clientId: p.clientId,
         messageId: p.messageId,
-        provider: 'openai',
+        provider: p.fornecedor,
         model: p.modelo,
         requestType: 'maestro',
         inputTokens: p.uso.entrada,
@@ -638,7 +678,12 @@ async function registrarUso(p: {
         inputCost: custo.inputCost,
         outputCost: custo.outputCost,
         totalCost: custo.totalCost,
-        metadata: { turn_id: p.turnoId, model_calls: p.voltas, tool_calls: p.ferramentas },
+        metadata: {
+          turn_id: p.turnoId,
+          model_calls: p.voltas,
+          tool_calls: p.ferramentas,
+          ...(p.trocouDe ? { fallback_from: p.trocouDe } : {}),
+        },
       },
     })
   } catch (err) {

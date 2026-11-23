@@ -1,13 +1,32 @@
 import type { FunctionDefinition } from '@/lib/ai-tools/types'
+import type { Fornecedor, FormatoChamada } from '@/lib/aiConfig'
 import { modeloAceitaTemperatura } from './config'
 import type { MensagemChat } from './historico'
+import {
+  ErroModelo,
+  TIMEOUT_CHAMADA_MS,
+  type ChamadaTool,
+  type Dialogo,
+  type ResultadoFerramenta,
+  type RespostaModelo,
+} from './llm-comum'
+import { dialogoAnthropic } from './llm-anthropic'
+
+export { ErroModelo, type ChamadaTool, type CodigoErroModelo, type ResultadoFerramenta } from './llm-comum'
 
 /**
- * Conversa com o modelo (OpenAI Chat Completions) com function calling.
+ * Conversa com o modelo, com function calling, em qualquer fornecedor.
  *
- * Sem SDK de proposito: e uma chamada so, e o fetch nativo deixa timeout e
- * retry explicitos aqui. Nenhuma regra de negocio mora neste arquivo: quem
- * executa as ferramentas e o chamador (`executar`), o loop so as encadeia.
+ * O loop modelo <-> ferramentas e UM so (conversar). O que muda por
+ * fornecedor e o formato da chamada (`Dialogo`):
+ *   - Chat Completions: OpenAI (o caminho de sempre, sem mudanca), DeepSeek e
+ *     Gemini (os dois aceitam o mesmo formato da OpenAI);
+ *   - Responses API: OpenAI Terra/Sol/Astra e xAI (Grok);
+ *   - Messages: Anthropic (Claude), em ./llm-anthropic.ts, com o SDK oficial.
+ *
+ * Sem SDK para os formatos da OpenAI de proposito: e uma chamada so, e o
+ * fetch nativo deixa timeout e retry explicitos aqui. Nenhuma regra de negocio
+ * mora neste arquivo: quem executa as ferramentas e o chamador (`executar`).
  *
  * Limites:
  *   - ate 6 rodadas de ferramenta; passou disso, a proxima chamada vai SEM
@@ -21,10 +40,24 @@ import type { MensagemChat } from './historico'
  */
 
 // OPENAI_BASE_URL opcional (proxy compativel, ou servidor falso em teste local).
-const URL_OPENAI = `${(process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '')}/chat/completions`
+const BASE_OPENAI = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '')
+const URL_OPENAI = `${BASE_OPENAI}/chat/completions`
+
+/** Chat Completions de cada fornecedor que fala esse formato (todos com Authorization: Bearer). */
+const URL_CHAT: Partial<Record<Fornecedor, string>> = {
+  openai: URL_OPENAI,
+  deepseek: 'https://api.deepseek.com/chat/completions',
+  google: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+}
+
+/** Responses API de cada fornecedor que fala esse formato. */
+const URL_RESPONSES: Partial<Record<Fornecedor, string>> = {
+  openai: `${BASE_OPENAI}/responses`,
+  xai: 'https://api.x.ai/v1/responses',
+}
+
 export const MAX_RODADAS_TOOL = 6
 export const PRAZO_TOTAL_MS = 90_000
-const TIMEOUT_CHAMADA_MS = 45_000
 const BACKOFF_MS = 800
 const BACKOFF_MAX_MS = 3_000
 const LIMITE_RESULTADO_TOOL = 4_000
@@ -50,23 +83,6 @@ interface RespostaOpenAI {
 
 // ─── Tipos publicos ─────────────────────────────────────────────────────────
 
-export interface ChamadaTool {
-  id: string
-  nome: string
-  /** JSON cru como o modelo mandou (o executor valida). */
-  argsBrutos: string
-}
-
-export interface ResultadoFerramenta {
-  ok: boolean
-  /** Texto devolvido ao modelo. */
-  texto: string
-  /** true = a conversa acabou nesta ferramenta (ex: transferiu pra humano): a proxima volta e so texto. */
-  encerra?: boolean
-  /** true = nao rodou de verdade (playground). */
-  simulada?: boolean
-}
-
 export interface RegistroChamada {
   nome: string
   args: Record<string, unknown>
@@ -76,26 +92,13 @@ export interface RegistroChamada {
   simulada: boolean
 }
 
-export type CodigoErroModelo = 'sem_chave' | 'chave_recusada' | 'sem_saldo' | 'tempo' | 'rede' | 'http' | 'resposta_invalida'
-
-export class ErroModelo extends Error {
-  /** Retry-After da OpenAI (segundos), quando ela mandou. */
-  esperaS?: number
-
-  constructor(
-    message: string,
-    readonly codigo: CodigoErroModelo,
-    readonly repetir: boolean,
-    readonly status?: number
-  ) {
-    super(message)
-    this.name = 'ErroModelo'
-  }
-}
-
 export interface ParamsConversa {
   apiKey: string
   modelo: string
+  /** Quem atende a chamada. Ausente = OpenAI (o caminho de sempre). */
+  fornecedor?: Fornecedor
+  /** Formato da chamada. Ausente = Chat Completions. */
+  formato?: FormatoChamada
   /** null = nao enviar (modelo de raciocinio). */
   temperatura: number | null
   /** reasoning_effort (ConfigMaestro.raciocinio). null/ausente = nao enviar. */
@@ -151,7 +154,7 @@ export function argsComoObjeto(bruto: string): Record<string, unknown> {
 
 // ─── Chamada HTTP ───────────────────────────────────────────────────────────
 
-/** Codigo do erro da OpenAI (ex: insufficient_quota): curto e sem dado sensivel. */
+/** Codigo do erro do fornecedor (ex: insufficient_quota): curto e sem dado sensivel. */
 async function codigoDoErro(res: Response): Promise<string> {
   try {
     const corpo = (await res.json()) as { error?: { code?: unknown; type?: unknown } }
@@ -168,14 +171,11 @@ function segundosDeEspera(res: Response): number | null {
   return Number.isFinite(v) && v > 0 ? v : null
 }
 
-async function umaTentativa(
-  corpo: string,
-  apiKey: string,
-  timeoutMs: number
-): Promise<{ texto: string; chamadas: ChamadaTool[]; uso: { entrada: number; saida: number } }> {
+/** POST JSON com Bearer; erro vira ErroModelo (mesma regra para todo fornecedor). */
+async function postarJson(url: string, corpo: string, apiKey: string, timeoutMs: number): Promise<unknown> {
   let res: Response
   try {
-    res = await fetch(URL_OPENAI, {
+    res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: corpo,
@@ -193,8 +193,8 @@ async function umaTentativa(
     if (res.status === 401 || res.status === 403) {
       throw new ErroModelo(`modelo: HTTP ${res.status}${sufixo}`, 'chave_recusada', false, res.status)
     }
-    if (res.status === 429 && /quota|billing/i.test(codigo)) {
-      throw new ErroModelo(`modelo: HTTP 429${sufixo}`, 'sem_saldo', false, 429)
+    if (res.status === 402 || (res.status === 429 && /quota|billing|balance/i.test(codigo))) {
+      throw new ErroModelo(`modelo: HTTP ${res.status}${sufixo}`, 'sem_saldo', false, res.status)
     }
     const repetir = res.status === 429 || res.status >= 500
     const e = new ErroModelo(`modelo: HTTP ${res.status}${sufixo}`, 'http', repetir, res.status)
@@ -202,34 +202,53 @@ async function umaTentativa(
     throw e
   }
 
-  let json: RespostaOpenAI
   try {
-    json = (await res.json()) as RespostaOpenAI
+    return await res.json()
   } catch {
     throw new ErroModelo('modelo: resposta invalida', 'resposta_invalida', true)
-  }
-  const msg = json.choices?.[0]?.message
-  if (!msg) throw new ErroModelo('modelo: resposta sem mensagem', 'resposta_invalida', true)
-
-  return {
-    texto: typeof msg.content === 'string' ? msg.content : '',
-    chamadas: lerChamadas(msg.tool_calls),
-    uso: {
-      entrada: Number(json.usage?.prompt_tokens) || 0,
-      saida: Number(json.usage?.completion_tokens) || 0,
-    },
   }
 }
 
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
-/** Uma chamada ao modelo com 1 retry nos erros transitorios, respeitando o prazo total. */
-async function chamarModelo(
-  p: Pick<ParamsConversa, 'apiKey' | 'modelo' | 'temperatura' | 'raciocinio'>,
-  mensagens: MensagemOpenAI[],
-  tools: FunctionDefinition[],
-  prazo: number
-) {
+/** Uma chamada com 1 retry nos erros transitorios, respeitando o prazo total. */
+async function comRetry<T>(prazo: number, tentar: (timeoutMs: number) => Promise<T>): Promise<T> {
+  const restante = () => prazo - Date.now()
+  const tempoDaChamada = () => Math.min(TIMEOUT_CHAMADA_MS, restante())
+
+  if (tempoDaChamada() < 2_000) throw new ErroModelo('modelo: tempo esgotado', 'tempo', false)
+  try {
+    return await tentar(tempoDaChamada())
+  } catch (e) {
+    if (!(e instanceof ErroModelo) || !e.repetir) throw e
+    const espera = Math.min(BACKOFF_MAX_MS, e.esperaS ? e.esperaS * 1000 : BACKOFF_MS)
+    console.warn(`[maestro/llm] ${e.message}: repetindo uma vez`)
+    if (restante() < espera + 2_000) throw e
+    await dormir(espera)
+    return tentar(tempoDaChamada())
+  }
+}
+
+// ─── Chat Completions (OpenAI, DeepSeek, Gemini) ────────────────────────────
+
+function lerChatCompletions(json: unknown): RespostaModelo {
+  const msg = (json as RespostaOpenAI)?.choices?.[0]?.message
+  if (!msg) throw new ErroModelo('modelo: resposta sem mensagem', 'resposta_invalida', true)
+  const uso = (json as RespostaOpenAI).usage
+  return {
+    texto: typeof msg.content === 'string' ? msg.content : '',
+    chamadas: lerChamadas(msg.tool_calls),
+    uso: { entrada: Number(uso?.prompt_tokens) || 0, saida: Number(uso?.completion_tokens) || 0 },
+  }
+}
+
+/**
+ * Corpo do Chat Completions. Para a OpenAI e exatamente o de antes (mesmas
+ * chaves, mesma ordem). DeepSeek vai sempre com o modo de raciocinio
+ * desligado: e o mais rapido, e com ferramentas o raciocinio exigiria ser
+ * devolvido a cada chamada.
+ */
+function corpoChat(p: ParamsConversa, mensagens: MensagemOpenAI[], tools: FunctionDefinition[]): Record<string, unknown> {
   const corpo: Record<string, unknown> = { model: p.modelo, messages: mensagens }
   if (p.temperatura !== null && modeloAceitaTemperatura(p.modelo)) corpo.temperature = p.temperatura
   // So para modelo que aceita (lista `raciocinio` em aiConfig); "none" = sem raciocinio, o mais rapido.
@@ -239,36 +258,161 @@ async function chamarModelo(
     corpo.tools = tools
     corpo.tool_choice = 'auto'
   }
-  const json = JSON.stringify(corpo)
+  if (p.fornecedor === 'deepseek') corpo.thinking = { type: 'disabled' }
+  return corpo
+}
 
-  const restante = () => prazo - Date.now()
-  const tempoDaChamada = () => Math.min(TIMEOUT_CHAMADA_MS, restante())
+function dialogoChat(p: ParamsConversa): Dialogo {
+  const url = URL_CHAT[p.fornecedor ?? 'openai']
+  if (!url) throw new ErroModelo(`modelo: ${p.fornecedor} nao usa Chat Completions`, 'http', false)
+  const mensagens: MensagemOpenAI[] = [
+    { role: 'system', content: p.system },
+    ...p.historico.map((m): MensagemOpenAI => ({ role: m.role, content: m.content })),
+  ]
+  return {
+    async chamar(tools, soTexto, prazo) {
+      const json = JSON.stringify(corpoChat(p, mensagens, soTexto ? [] : tools))
+      return comRetry(prazo, async (ms) => lerChatCompletions(await postarJson(url, json, p.apiKey, ms)))
+    },
+    anotarPedido(resp) {
+      mensagens.push({
+        role: 'assistant',
+        content: resp.texto || null,
+        tool_calls: resp.chamadas.map((c) => ({
+          id: c.id,
+          type: 'function',
+          function: { name: c.nome, arguments: c.argsBrutos || '{}' },
+        })),
+      })
+    },
+    // Toda chamada precisa de resposta (a OpenAI exige), na ordem.
+    anotarResultado(c, texto) {
+      mensagens.push({ role: 'tool', content: texto, tool_call_id: c.id })
+    },
+    fecharResultados() {},
+  }
+}
 
-  if (tempoDaChamada() < 2_000) throw new ErroModelo('modelo: tempo esgotado', 'tempo', false)
-  try {
-    return await umaTentativa(json, p.apiKey, tempoDaChamada())
-  } catch (e) {
-    if (!(e instanceof ErroModelo) || !e.repetir) throw e
-    const espera = Math.min(BACKOFF_MAX_MS, e.esperaS ? e.esperaS * 1000 : BACKOFF_MS)
-    console.warn(`[maestro/llm] ${e.message}: repetindo uma vez`)
-    if (restante() < espera + 2_000) throw e
-    await dormir(espera)
-    return umaTentativa(json, p.apiKey, tempoDaChamada())
+// ─── Responses API (OpenAI Terra/Sol/Astra, xAI) ────────────────────────────
+
+type ItemResponses = Record<string, unknown>
+
+function lerResponses(json: unknown): RespostaModelo {
+  const r = (json ?? {}) as { output?: unknown; usage?: { input_tokens?: number; output_tokens?: number } }
+  if (!Array.isArray(r.output)) throw new ErroModelo('modelo: resposta sem saida', 'resposta_invalida', true)
+  const itens = r.output.filter((i): i is ItemResponses => !!i && typeof i === 'object')
+  const textos: string[] = []
+  const chamadas: ChamadaTool[] = []
+  for (const item of itens) {
+    if (item.type === 'message' && Array.isArray(item.content)) {
+      for (const parte of item.content as ItemResponses[]) {
+        if (parte?.type === 'output_text' && typeof parte.text === 'string') textos.push(parte.text)
+      }
+    } else if (item.type === 'function_call' && typeof item.name === 'string' && item.name) {
+      const args = item.arguments
+      chamadas.push({
+        id: typeof item.call_id === 'string' && item.call_id ? item.call_id : `call_${chamadas.length}`,
+        nome: item.name,
+        argsBrutos: typeof args === 'string' ? args : args && typeof args === 'object' ? JSON.stringify(args) : '{}',
+      })
+    }
+  }
+  return {
+    texto: textos.join('\n'),
+    chamadas,
+    uso: { entrada: Number(r.usage?.input_tokens) || 0, saida: Number(r.usage?.output_tokens) || 0 },
+    bruto: itens,
+  }
+}
+
+/**
+ * Item da saida devolvido na entrada da proxima chamada. Sem guardar no
+ * fornecedor (store: false), mensagem e chamada de funcao voltam sem o `id`
+ * (ele aponta para algo que nao foi guardado); o raciocinio so volta se veio
+ * com o conteudo criptografado (sem ele, o item nao tem como ser lido de novo).
+ */
+function itemParaEntrada(item: ItemResponses): ItemResponses | null {
+  if (item.type === 'message' || item.type === 'function_call') {
+    const semId: ItemResponses = { ...item }
+    delete semId.id
+    return semId
+  }
+  if (item.type === 'reasoning') return typeof item.encrypted_content === 'string' && item.encrypted_content ? item : null
+  return item
+}
+
+function dialogoResponses(p: ParamsConversa): Dialogo {
+  const fornecedor = p.fornecedor ?? 'openai'
+  const url = URL_RESPONSES[fornecedor]
+  if (!url) throw new ErroModelo(`modelo: ${fornecedor} nao usa a Responses API`, 'http', false)
+  const historico: ItemResponses[] = p.historico.map((m) => ({ role: m.role, content: m.content }))
+  // OpenAI: prompt em `instructions`. xAI: como mensagem de sistema no inicio (o formato que ela documenta).
+  const entrada: ItemResponses[] = fornecedor === 'openai' ? historico : [{ role: 'system', content: p.system }, ...historico]
+  return {
+    async chamar(tools, soTexto, prazo) {
+      const corpo: Record<string, unknown> = { model: p.modelo, input: entrada, store: false }
+      if (fornecedor === 'openai') {
+        corpo.instructions = p.system
+        // O raciocinio volta criptografado para seguir no loop sem guardar nada la.
+        corpo.include = ['reasoning.encrypted_content']
+      }
+      if (p.raciocinio) corpo.reasoning = { effort: p.raciocinio }
+      if (tools.length > 0) {
+        corpo.tools = tools.map((t) => ({
+          type: 'function',
+          name: t.function.name,
+          description: t.function.description,
+          parameters: t.function.parameters,
+        }))
+        // Volta final: as ferramentas continuam declaradas (o historico tem chamadas), mas sem usar.
+        corpo.tool_choice = soTexto ? 'none' : 'auto'
+      }
+      const json = JSON.stringify(corpo)
+      return comRetry(prazo, async (ms) => lerResponses(await postarJson(url, json, p.apiKey, ms)))
+    },
+    anotarPedido(resp) {
+      for (const item of (resp.bruto as ItemResponses[]) ?? []) {
+        const volta = itemParaEntrada(item)
+        if (volta) entrada.push(volta)
+      }
+    },
+    anotarResultado(c, texto) {
+      entrada.push({ type: 'function_call_output', call_id: c.id, output: texto })
+    },
+    fecharResultados() {},
   }
 }
 
 // ─── Loop modelo <-> ferramentas ────────────────────────────────────────────
 
+function dialogoDe(p: ParamsConversa): Dialogo {
+  const formato = p.formato ?? 'chat'
+  if (formato === 'messages') {
+    return dialogoAnthropic(
+      { apiKey: p.apiKey, modelo: p.modelo, raciocinio: p.raciocinio ?? null, system: p.system, historico: p.historico },
+      comRetry
+    )
+  }
+  if (formato === 'responses') return dialogoResponses(p)
+  return dialogoChat(p)
+}
+
 export async function conversar(p: ParamsConversa): Promise<ResultadoConversa> {
+  try {
+    return await conversarSemMarca(p)
+  } catch (e) {
+    if (e instanceof ErroModelo) e.fornecedor = p.fornecedor ?? 'openai'
+    throw e
+  }
+}
+
+async function conversarSemMarca(p: ParamsConversa): Promise<ResultadoConversa> {
   if (!p.apiKey) throw new ErroModelo('modelo: sem chave de API', 'sem_chave', false)
 
   const maxRodadas = p.maxRodadas ?? MAX_RODADAS_TOOL
   const prazo = Date.now() + (p.prazoMs ?? PRAZO_TOTAL_MS)
 
-  const mensagens: MensagemOpenAI[] = [
-    { role: 'system', content: p.system },
-    ...p.historico.map((m): MensagemOpenAI => ({ role: m.role, content: m.content })),
-  ]
+  const dialogo = dialogoDe(p)
   const chamadas: RegistroChamada[] = []
   const uso = { entrada: 0, saida: 0 }
   let rodadasTool = 0
@@ -279,7 +423,7 @@ export async function conversar(p: ParamsConversa): Promise<ResultadoConversa> {
     // Sem ferramentas na volta final: ou estourou as rodadas, ou uma
     // ferramenta encerrou a conversa (transferiu) e so falta a despedida.
     const soTexto = encerrou || rodadasTool >= maxRodadas
-    const resp = await chamarModelo(p, mensagens, soTexto ? [] : p.tools, prazo)
+    const resp = await dialogo.chamar(p.tools, soTexto, prazo)
     voltas++
     uso.entrada += resp.uso.entrada
     uso.saida += resp.uso.saida
@@ -289,17 +433,8 @@ export async function conversar(p: ParamsConversa): Promise<ResultadoConversa> {
     }
 
     rodadasTool++
-    mensagens.push({
-      role: 'assistant',
-      content: resp.texto || null,
-      tool_calls: resp.chamadas.map((c) => ({
-        id: c.id,
-        type: 'function',
-        function: { name: c.nome, arguments: c.argsBrutos || '{}' },
-      })),
-    })
+    dialogo.anotarPedido(resp)
 
-    // Toda chamada precisa de resposta (a OpenAI exige), na ordem.
     for (const c of resp.chamadas) {
       const t0 = Date.now()
       let r: ResultadoFerramenta
@@ -322,8 +457,9 @@ export async function conversar(p: ParamsConversa): Promise<ResultadoConversa> {
         ms: Date.now() - t0,
         simulada: r.simulada === true,
       })
-      mensagens.push({ role: 'tool', content: texto, tool_call_id: c.id })
+      dialogo.anotarResultado(c, texto)
       if (r.encerra) encerrou = true
     }
+    dialogo.fecharResultados()
   }
 }

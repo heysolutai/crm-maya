@@ -24,6 +24,10 @@ export interface APIKeys {
   elevenlabs?: string;
   elevenlabs_voice_id?: string;
   anthropic?: string;
+  deepseek?: string;
+  xai?: string;
+  /** Escolha da tela antiga de Provedores (OpenAI/Gemini); so preservada, ninguem mais le. */
+  active_llm_provider?: string;
   // ElevenLabs audio settings
   elevenlabs_stability?: number;
   elevenlabs_similarity?: number;

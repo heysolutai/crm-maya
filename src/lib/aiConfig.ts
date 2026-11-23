@@ -17,24 +17,45 @@ export const NIVEIS_RACIOCINIO: { value: NivelRaciocinio; label: string; hint: s
   { value: 'high', label: 'Alto', hint: 'Lento: só para teste' },
 ];
 
+/** Fornecedores de IA que o Maestro chama. */
+export type Fornecedor = 'openai' | 'anthropic' | 'google' | 'deepseek' | 'xai';
+
+/**
+ * Formato da chamada com ferramentas (cada fornecedor fala um "idioma"):
+ *   'chat'      -> Chat Completions (OpenAI, DeepSeek e Gemini aceitam);
+ *   'responses' -> Responses API (OpenAI Terra/Sol/Astra e xAI);
+ *   'messages'  -> Messages API da Anthropic (Claude).
+ */
+export type FormatoChamada = 'chat' | 'responses' | 'messages';
+
+/**
+ * Cada fornecedor: nome na tela, campo da chave em AiAgent.apiKeys, formato
+ * padrao e o prefixo que identifica um modelo fora da lista.
+ */
+export const FORNECEDORES: Record<Fornecedor, { label: string; chave: string; formato: FormatoChamada; prefixo: RegExp }> = {
+  openai: { label: 'OpenAI', chave: 'openai', formato: 'chat', prefixo: /^(gpt-|o\d)/i },
+  anthropic: { label: 'Anthropic (Claude)', chave: 'anthropic', formato: 'messages', prefixo: /^claude-/i },
+  google: { label: 'Google (Gemini)', chave: 'gemini', formato: 'chat', prefixo: /^gemini-/i },
+  deepseek: { label: 'DeepSeek', chave: 'deepseek', formato: 'chat', prefixo: /^deepseek-/i },
+  xai: { label: 'xAI (Grok)', chave: 'xai', formato: 'responses', prefixo: /^grok-/i },
+};
+
 export interface AIModel {
   value: string;
   label: string;
-  provider: 'openai' | 'anthropic' | 'google';
+  provider: Fornecedor;
   category?: string;
   /**
-   * Como o modelo usa ferramentas (function calling), conforme a pagina do
-   * modelo na OpenAI:
-   *   'chat'      -> Chat Completions: e o que o Maestro usa hoje;
-   *   'responses' -> so pela Responses API: o Maestro ainda NAO usa (cai no padrao).
+   * Formato da chamada com ferramentas (pagina oficial de cada modelo).
+   * Ausente = o formato padrao do fornecedor (FORNECEDORES).
    */
-  api?: 'chat' | 'responses';
+  api?: FormatoChamada;
   /**
-   * Niveis de raciocinio aceitos com ferramentas no Chat Completions (o
-   * primeiro e o padrao do Maestro). Ausente = o Maestro nao envia o parametro.
+   * Niveis de raciocinio aceitos com ferramentas (o primeiro e o padrao do
+   * Maestro). Ausente = o Maestro nao envia o parametro.
    */
   raciocinio?: NivelRaciocinio[];
-  /** Data em que a OpenAI desliga o modelo (AAAA-MM-DD, pagina de deprecations). */
+  /** Data em que o fornecedor desliga (ou redireciona) o modelo, AAAA-MM-DD. */
   desligaEm?: string;
 }
 
@@ -60,6 +81,12 @@ export interface BehaviorSettings {
    * lista). Ausente = o primeiro nivel aceito pelo modelo ('none').
    */
   reasoning_effort?: NivelRaciocinio;
+  /**
+   * Fornecedor gravado junto com o modelo pela tela de Provedores. Modelo de
+   * outro fornecedor ou da Responses API so roda com ele: escolha antiga (de
+   * antes desses fornecedores existirem no Maestro) segue no modelo padrao.
+   */
+  model_provider?: Fornecedor;
 }
 
 export interface Prompts {
@@ -88,10 +115,11 @@ export const AI_MODELS: AIModel[] = [
   { value: 'gpt-5.4-nano-2026-03-17', label: 'GPT-5.4 Nano', provider: 'openai', category: 'reasoning', api: 'chat', raciocinio: RACIOCINIO_COMPLETO, desligaEm: '2027-04-01' },
   { value: 'gpt-5.1-2025-11-13', label: 'GPT-5.1', provider: 'openai', category: 'reasoning', api: 'chat', raciocinio: RACIOCINIO_COMPLETO, desligaEm: '2027-04-01' },
 
-  // === OpenAI atuais: ferramentas SO pela Responses API (o Maestro ainda nao usa) ===
-  { value: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', provider: 'openai', category: 'reasoning', api: 'responses' },
-  { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', provider: 'openai', category: 'reasoning', api: 'responses' },
-  { value: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', provider: 'openai', category: 'reasoning', api: 'responses' },
+  // === OpenAI atuais: ferramentas so pela Responses API (o Maestro chama nesse formato).
+  // Sol e Astra recusam raciocinio "none".
+  { value: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', provider: 'openai', category: 'reasoning', api: 'responses', raciocinio: RACIOCINIO_COMPLETO },
+  { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', provider: 'openai', category: 'reasoning', api: 'responses', raciocinio: ['low', 'medium', 'high'] },
+  { value: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', provider: 'openai', category: 'reasoning', api: 'responses', raciocinio: ['low', 'medium', 'high'] },
 
   // === OpenAI GPT-4.1 / 4o (sem raciocinio) ===
   // GPT-4.1 Mini: padrao da plataforma. A OpenAI DESLIGA em 14/01/2027
@@ -112,17 +140,31 @@ export const AI_MODELS: AIModel[] = [
   { value: 'gpt-4', label: 'GPT-4', provider: 'openai', category: 'legacy', api: 'chat', desligaEm: '2026-10-23' },
   { value: 'gpt-3.5-turbo', label: 'GPT-3.5 Turbo', provider: 'openai', category: 'legacy', api: 'chat', desligaEm: '2026-10-23' },
   
-  // === Google Gemini Models ===
-  { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', provider: 'google', category: 'reasoning' },
-  { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', provider: 'google', category: 'general' },
-  { value: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', provider: 'google', category: 'general' },
+  // === Anthropic (Claude): Messages API. Sem temperatura; raciocinio = effort.
+  // "Nenhum" so onde a Anthropic deixa desligar (Haiku: disabled; Sonnet: between_tools).
+  { value: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', provider: 'anthropic', category: 'general', raciocinio: ['low', 'none', 'medium', 'high'] },
+  { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', provider: 'anthropic', category: 'general', raciocinio: ['low', 'none', 'medium', 'high'] },
+  { value: 'claude-opus-5-5', label: 'Claude Opus 5.5', provider: 'anthropic', category: 'reasoning', raciocinio: ['low', 'medium', 'high'] },
 
-  // === Anthropic Claude Models ===
-  { value: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5', provider: 'anthropic', category: 'general' },
-  { value: 'claude-opus-4-1', label: 'Claude Opus 4.1', provider: 'anthropic', category: 'general' },
-  { value: 'claude-sonnet-4-20250514', label: 'Claude Sonnet 4', provider: 'anthropic', category: 'general' },
-  { value: 'claude-3-7-sonnet-20250219', label: 'Claude 3.7 Sonnet', provider: 'anthropic', category: 'legacy' },
-  { value: 'claude-3-5-haiku-20241022', label: 'Claude 3.5 Haiku', provider: 'anthropic', category: 'legacy' },
+  // === Google (Gemini): Chat Completions compativel. Nos 3 e 4 o raciocinio nao desliga.
+  { value: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite', provider: 'google', category: 'general', raciocinio: ['low', 'medium', 'high'] },
+  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite', provider: 'google', category: 'general', raciocinio: ['low', 'medium', 'high'] },
+  { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', provider: 'google', category: 'general', raciocinio: ['low', 'medium', 'high'] },
+  { value: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', provider: 'google', category: 'reasoning', raciocinio: ['low', 'medium', 'high'] },
+  { value: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', provider: 'google', category: 'general', raciocinio: ['none', 'low', 'medium', 'high'] },
+  // O Google redireciona estes dois para outros modelos em 01/12/2026.
+  { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', provider: 'google', category: 'reasoning', desligaEm: '2026-12-01' },
+  { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', provider: 'google', category: 'general', desligaEm: '2026-12-01' },
+
+  // === DeepSeek: Chat Completions compativel, sempre com o modo de raciocinio
+  // DESLIGADO (o mais rapido; e com ferramentas o raciocinio exigiria ser devolvido).
+  { value: 'deepseek-flash', label: 'DeepSeek Flash', provider: 'deepseek', category: 'general' },
+  { value: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', provider: 'deepseek', category: 'general' },
+
+  // === xAI (Grok): Responses API (o caminho principal da xAI para ferramentas).
+  { value: 'grok-4.20-0309-non-reasoning', label: 'Grok 4.20 (sem raciocínio)', provider: 'xai', category: 'general' },
+  { value: 'grok-4.20-0309-reasoning', label: 'Grok 4.20 (com raciocínio)', provider: 'xai', category: 'reasoning' },
+  { value: 'grok-4.7', label: 'Grok 4.7', provider: 'xai', category: 'reasoning' },
 ];
 
 // === Preços por 1 Milhão de Tokens (USD) ===
@@ -159,17 +201,31 @@ export const AI_MODEL_PRICING: ModelPricing[] = [
   { model: 'gpt-4', inputPer1M: 30.0, outputPer1M: 60.0 },
   { model: 'gpt-3.5-turbo', inputPer1M: 0.5, outputPer1M: 1.5 },
   
-  // === Google Gemini ===
+  // === Google Gemini (pagina de pricing, 23/11/2026, texto, contexto curto) ===
+  { model: 'gemini-3.1-flash-lite', inputPer1M: 0.25, outputPer1M: 1.5 },
+  { model: 'gemini-3.5-flash-lite', inputPer1M: 0.3, outputPer1M: 2.5 },
+  // Preco promocional ate 31/12/2026; depois US$ 1,50 / 7,50.
+  { model: 'gemini-3.8-flash', inputPer1M: 0.75, outputPer1M: 3.75 },
+  { model: 'gemini-4-hydrogen', inputPer1M: 1.5, outputPer1M: 7.5 },
   { model: 'gemini-2.5-pro', inputPer1M: 1.25, outputPer1M: 10.0 },
-  { model: 'gemini-2.5-flash', inputPer1M: 0.15, outputPer1M: 0.6 },
-  { model: 'gemini-2.5-flash-lite', inputPer1M: 0.075, outputPer1M: 0.3 },
+  { model: 'gemini-2.5-flash', inputPer1M: 0.3, outputPer1M: 2.5 },
+  { model: 'gemini-2.5-flash-lite', inputPer1M: 0.1, outputPer1M: 0.4 },
 
-  // === Anthropic Claude ===
-  { model: 'claude-sonnet-4-5', inputPer1M: 3.0, outputPer1M: 15.0 },
-  { model: 'claude-opus-4-1', inputPer1M: 15.0, outputPer1M: 75.0 },
-  { model: 'claude-sonnet-4-20250514', inputPer1M: 3.0, outputPer1M: 15.0 },
-  { model: 'claude-3-7-sonnet-20250219', inputPer1M: 3.0, outputPer1M: 15.0 },
-  { model: 'claude-3-5-haiku-20241022', inputPer1M: 0.8, outputPer1M: 4.0 },
+  // === Anthropic Claude (tabela de modelos da Anthropic, 03/11/2026) ===
+  // Haiku 5.5: ate 100 mil tokens de entrada (acima, US$ 0,50 / 2,50).
+  { model: 'claude-haiku-5-5', inputPer1M: 0.1, outputPer1M: 0.5 },
+  { model: 'claude-sonnet-5-5', inputPer1M: 2.0, outputPer1M: 10.0 },
+  { model: 'claude-opus-5-5', inputPer1M: 4.0, outputPer1M: 20.0 },
+
+  // === DeepSeek (pagina de pricing, 23/11/2026): preco de horario de pico, sem
+  // cache; fora do pico custa metade. A estimativa fica do lado seguro.
+  { model: 'deepseek-flash', inputPer1M: 0.3, outputPer1M: 1.2 },
+  { model: 'deepseek-v4-pro', inputPer1M: 1.32, outputPer1M: 3.96 },
+
+  // === xAI Grok (pagina de modelos, 23/11/2026, prompt abaixo de 200 mil tokens) ===
+  { model: 'grok-4.20-0309-non-reasoning', inputPer1M: 1.25, outputPer1M: 2.5 },
+  { model: 'grok-4.20-0309-reasoning', inputPer1M: 1.25, outputPer1M: 2.5 },
+  { model: 'grok-4.7', inputPer1M: 2.0, outputPer1M: 6.0 },
 ];
 
 // === Valores Padrão Centralizados ===
@@ -206,6 +262,61 @@ export const getModelByValue = (value: string): AIModel | undefined => {
 export const getModelLabel = (value: string): string => {
   return getModelByValue(value)?.label || value;
 };
+
+/** Fornecedor do modelo: o da lista; fora da lista, pelo prefixo do nome; senao OpenAI. */
+export function fornecedorDoModelo(nome: string): Fornecedor {
+  const conhecido = getModelByValue(nome);
+  if (conhecido) return conhecido.provider;
+  const achado = (Object.keys(FORNECEDORES) as Fornecedor[]).find((f) => f !== 'openai' && FORNECEDORES[f].prefixo.test(nome));
+  return achado ?? 'openai';
+}
+
+/** Formato da chamada com ferramentas: o do modelo, ou o padrao do fornecedor. */
+export function formatoDoModelo(nome: string): FormatoChamada {
+  return getModelByValue(nome)?.api ?? FORNECEDORES[fornecedorDoModelo(nome)].formato;
+}
+
+/** O agente tem chave para o fornecedor? OpenAI sempre tem (cai na chave padrao do sistema). */
+export function temChaveDoFornecedor(apiKeys: unknown, fornecedor: Fornecedor): boolean {
+  if (fornecedor === 'openai') return true;
+  const chaves = apiKeys && typeof apiKeys === 'object' ? (apiKeys as Record<string, unknown>) : {};
+  const valor = chaves[FORNECEDORES[fornecedor].chave];
+  return typeof valor === 'string' && valor.trim().length > 0;
+}
+
+/**
+ * Modelo que, antes dos outros fornecedores, o Maestro trocava pelo padrao:
+ * de outro fornecedor ou so com ferramentas na Responses API.
+ */
+export function modeloDeFornecedorNovo(nome: string): boolean {
+  const conhecido = getModelByValue(nome);
+  if (conhecido) return conhecido.provider !== 'openai' || conhecido.api === 'responses';
+  return fornecedorDoModelo(nome) !== 'openai';
+}
+
+/**
+ * Por que o Maestro nao roda este modelo (null = roda):
+ *   - desligado pelo fornecedor (a chamada seria recusada);
+ *   - de outro fornecedor sem a chave dele no agente;
+ *   - de fornecedor novo salvo sem o fornecedor junto (escolha antiga): segue no
+ *     padrao como antes, ate alguem escolher de novo em Provedores.
+ * `escolhaDireta` = escolhido agora (teste do Hermes): dispensa o ultimo item.
+ */
+export function motivoModeloIndisponivel(
+  nome: string,
+  ctx: { apiKeys?: unknown; fornecedorSalvo?: unknown; escolhaDireta?: boolean } = {}
+): string | null {
+  const conhecido = getModelByValue(nome);
+  if (conhecido && situacaoDoModelo(conhecido) === 'desligado') return 'foi desligado pelo fornecedor';
+  const fornecedor = fornecedorDoModelo(nome);
+  if (!temChaveDoFornecedor(ctx.apiKeys, fornecedor)) {
+    return `precisa da chave ${FORNECEDORES[fornecedor].label}`;
+  }
+  if (!ctx.escolhaDireta && modeloDeFornecedorNovo(nome) && ctx.fornecedorSalvo !== fornecedor) {
+    return 'foi escolhido antes do Maestro aceitar esse fornecedor: escolha de novo para ativar';
+  }
+  return null;
+}
 
 /** AAAA-MM-DD -> DD/MM/AAAA. */
 export function dataDoModeloBR(iso: string): string {

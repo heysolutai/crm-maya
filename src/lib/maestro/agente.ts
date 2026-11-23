@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db'
 import { resolveOpenAiKey } from '@/lib/ai/embeddings'
+import { FORNECEDORES, type Fornecedor } from '@/lib/aiConfig'
 import { comoRecord } from './config'
 
 /**
@@ -78,4 +79,19 @@ export async function resolverChaveOpenAI(agente: Pick<AgenteIA, 'apiKeys'>, com
   const doAgente = comoRecord(agente.apiKeys).openai
   if (typeof doAgente === 'string' && doAgente.trim()) return doAgente.trim()
   return resolveOpenAiKey(companyId)
+}
+
+/**
+ * Chave do fornecedor do modelo. OpenAI: a regra de sempre (resolverChaveOpenAI).
+ * Outros fornecedores: so a do proprio agente (nao existe chave padrao deles).
+ * Nunca logada.
+ */
+export async function resolverChave(
+  agente: Pick<AgenteIA, 'apiKeys'>,
+  companyId: string,
+  fornecedor: Fornecedor
+): Promise<string | null> {
+  if (fornecedor === 'openai') return resolverChaveOpenAI(agente, companyId)
+  const doAgente = comoRecord(agente.apiKeys)[FORNECEDORES[fornecedor].chave]
+  return typeof doAgente === 'string' && doAgente.trim() ? doAgente.trim() : null
 }

@@ -5,13 +5,21 @@ import { buildTestContext } from '@/lib/ai-tools/context'
 import { validateArgs } from '@/lib/ai-tools/params'
 import { collectPaths } from '@/lib/ai-tools/template'
 import { explicarFalhaFerramenta, type FalhaFerramentaExplicada } from '@/lib/erros/ferramentas'
-import { resolverChaveOpenAI } from './agente'
-import { comoRecord, lerConfigMaestro, motivoModeloForaDoMaestro } from './config'
-import { dataDoModeloBR, getModelByValue, getModelLabel, situacaoDoModelo } from '@/lib/aiConfig'
+import { resolverChave } from './agente'
+import { comoRecord, lerConfigMaestro, motivoModeloForaDoMaestro, type ConfigMaestro } from './config'
+import {
+  calculateCost,
+  dataDoModeloBR,
+  FORNECEDORES,
+  getModelByValue,
+  getModelLabel,
+  situacaoDoModelo,
+  type NivelRaciocinio,
+} from '@/lib/aiConfig'
 import { primeiroNomeDoCliente } from '@/lib/nomeCliente'
 import { historicoSimulado, type MensagemChat } from './historico'
 import { quebrarResposta, semLinhasDeMarcador } from './enviar'
-import { argsComoObjeto, conversar, type ChamadaTool, type ResultadoFerramenta } from './llm'
+import { argsComoObjeto, conversar, ErroModelo, type ChamadaTool, type ResultadoFerramenta } from './llm'
 import { montarSystemPrompt } from './prompt'
 import { lerSilencio } from './silencio'
 import { proximoPassoDaColeta } from '@/lib/ai-tools/native'
@@ -129,6 +137,9 @@ export interface ResultadoPlayground {
   tools: FerramentaUsada[]
   model: string
   ms: number
+  /** Tokens da resposta (todas as voltas do modelo) e custo estimado em US$. */
+  uso: { entrada: number; saida: number }
+  custoUsd: number
 }
 
 /** Texto de sucesso de mentira pra ferramenta que escreve. */
@@ -338,37 +349,61 @@ export interface ProntidaoPlayground {
   prompt?: string
 }
 
+/**
+ * Config do teste: a salva, ou com o modelo escolhido para o teste (Hermes).
+ * Modelo escolhido que nao pode rodar (sem chave, desligado) e erro, nao troca
+ * em silencio: o teste seria de outro modelo.
+ */
+export function configDoTeste(
+  agente: { prompts: unknown; behaviorSettings: unknown; apiKeys?: unknown },
+  modelo?: string | null,
+  raciocinio?: NivelRaciocinio | null
+): ConfigMaestro {
+  if (!modelo) return lerConfigMaestro(agente)
+  const motivo = motivoModeloForaDoMaestro(modelo, { apiKeys: agente.apiKeys, escolhaDireta: true })
+  if (motivo) throw new ErroPlayground(`O modelo ${getModelLabel(modelo)} ${motivo} (Agente de IA > Provedores).`, 422)
+  return lerConfigMaestro(agente, { modelo, raciocinio: raciocinio ?? undefined })
+}
+
 export async function prontidaoPlayground(p: {
   companyId: string
   agentId: string
   inboxId?: string | null
   superAdmin?: boolean
+  /** Modelo so para este teste (Hermes); ausente = o salvo no agente. */
+  modelo?: string | null
 }): Promise<ProntidaoPlayground> {
   const agente = await carregarAgente(p.companyId, p.agentId)
+  const config = configDoTeste(agente, p.modelo)
   const [chave, inbox, tools, empresa] = await Promise.all([
-    resolverChaveOpenAI(agente, p.companyId),
+    resolverChave(agente, p.companyId, config.fornecedor),
     escolherInbox(p.companyId, agente.id, p.inboxId),
     listCompanyTools(p.companyId, { agentId: agente.id }),
     p.superAdmin
       ? prisma.company.findFirst({ where: { id: p.companyId }, select: { name: true, tradeName: true } })
       : Promise.resolve(null),
   ])
-  const config = lerConfigMaestro(agente)
 
   const avisos: string[] = []
   if (!agente.isActive) {
     avisos.push('A IA está desligada para os clientes deste WhatsApp. O teste funciona mesmo assim; para ela atender, ligue "IA atendendo" na aba "Agente de IA".')
   }
-  // Modelo escolhido que o Maestro nao usa (Responses API, outro fornecedor,
-  // desligado): diz qual roda no lugar, em vez de trocar em silencio.
-  const escolhido = String(comoRecord(agente.behaviorSettings).preferred_model ?? '').trim()
-  const foraDoMaestro = escolhido ? motivoModeloForaDoMaestro(escolhido) : null
+  // Modelo salvo que o Maestro nao usa (desligado, sem a chave do fornecedor,
+  // escolha antiga): diz qual roda no lugar, em vez de trocar em silencio.
+  const b = comoRecord(agente.behaviorSettings)
+  const escolhido = String(b.preferred_model ?? '').trim()
+  const foraDoMaestro =
+    !p.modelo && escolhido
+      ? motivoModeloForaDoMaestro(escolhido, { apiKeys: agente.apiKeys, fornecedorSalvo: b.model_provider })
+      : null
   if (foraDoMaestro) {
     avisos.push(`O modelo escolhido (${getModelLabel(escolhido)}) ${foraDoMaestro}: a IA usa o ${getModelLabel(config.modelo)} no lugar.`)
   }
   const emUso = getModelByValue(config.modelo)
   if (situacaoDoModelo(emUso) === 'sai' && emUso?.desligaEm) {
-    avisos.push(`O ${emUso.label} será desligado pela OpenAI em ${dataDoModeloBR(emUso.desligaEm)}: troque o modelo antes disso, em "Provedores".`)
+    avisos.push(
+      `O ${emUso.label} será desligado pela ${FORNECEDORES[emUso.provider].label} em ${dataDoModeloBR(emUso.desligaEm)}: troque o modelo antes disso, em "Provedores".`
+    )
   }
   const caminhos = new Set<string>()
   for (const t of tools) {
@@ -388,7 +423,7 @@ export async function prontidaoPlayground(p: {
       ? null
       : {
           titulo: 'A IA ainda não tem acesso liberado',
-          oQueFazer: 'Falta a chave da OpenAI. Cadastre em "Agente de IA" > "Provedores" ou peça ao suporte para liberar.',
+          oQueFazer: `Falta a chave da ${FORNECEDORES[config.fornecedor].label}. Cadastre em "Agente de IA" > "Provedores" ou peça ao suporte para liberar.`,
         },
     avisos,
     modelo: config.modelo,
@@ -420,6 +455,9 @@ export async function simularTurno(p: {
   cliente?: ClienteDoTeste | null
   /** false = consultas reais, acoes simuladas (MCP simular_conversa). Padrao: true. */
   acoesReais?: boolean
+  /** Modelo so para este teste (Hermes); ausente = o salvo no agente. */
+  modelo?: string | null
+  raciocinio?: NivelRaciocinio | null
 }): Promise<ResultadoPlayground> {
   const inicio = Date.now()
   const agente = await carregarAgente(p.companyId, p.agentId)
@@ -429,15 +467,15 @@ export async function simularTurno(p: {
     throw new ErroPlayground('A conversa de teste precisa terminar com uma mensagem do cliente.', 400)
   }
 
-  const apiKey = await resolverChaveOpenAI(agente, p.companyId)
+  const config = configDoTeste(agente, p.modelo, p.raciocinio)
+  const apiKey = await resolverChave(agente, p.companyId, config.fornecedor)
   if (!apiKey) {
     throw new ErroPlayground(
-      'A IA ainda não tem acesso liberado: falta a chave da OpenAI. Cadastre em "Agente de IA" > "Provedores" ou peça ao suporte.',
+      `A IA ainda não tem acesso liberado: falta a chave da ${FORNECEDORES[config.fornecedor].label}. Cadastre em "Agente de IA" > "Provedores" ou peça ao suporte.`,
       422
     )
   }
 
-  const config = lerConfigMaestro(agente)
   const [empresa, inbox, tools] = await Promise.all([
     prisma.company.findFirst({ where: { id: p.companyId }, select: { name: true, tradeName: true } }),
     escolherInbox(p.companyId, agente.id, p.inboxId),
@@ -463,6 +501,8 @@ export async function simularTurno(p: {
   const conversa = await conversar({
     apiKey,
     modelo: config.modelo,
+    fornecedor: config.fornecedor,
+    formato: config.formato,
     temperatura: config.temperatura,
     raciocinio: config.raciocinio,
     system,
@@ -520,13 +560,17 @@ export async function simularTurno(p: {
     }),
     model: config.modelo,
     ms: Date.now() - inicio,
+    uso: conversa.uso,
+    custoUsd: calculateCost(config.modelo, conversa.uso.entrada, conversa.uso.saida).totalCost,
   }
 }
 
 // ─── Conversa simulada inteira (MCP simular_conversa) ──────────────────────
 
 /** Teto de mensagens do cliente numa simulacao: cada uma e uma chamada ao modelo. */
-export const MAX_MENSAGENS_SIMULACAO = 8
+export const MAX_MENSAGENS_SIMULACAO = 12
+/** Teto de repeticoes da mesma conversa (rodam em paralelo). */
+export const MAX_REPETICOES_SIMULACAO = 5
 
 export interface TurnoSimulado {
   cliente: string
@@ -537,6 +581,9 @@ export interface TurnoSimulado {
   ms: number
   /** Por que a IA nao respondeu esta mensagem (ja tinha passado para a equipe, erro). */
   semResposta?: string
+  /** Tokens desta resposta e custo estimado em US$ (0 quando nao chamou o modelo). */
+  uso: { entrada: number; saida: number }
+  custoUsd: number
 }
 
 export interface ResultadoSimulacao {
@@ -547,6 +594,9 @@ export interface ResultadoSimulacao {
   turnos: TurnoSimulado[]
   /** Em que mensagem a conversa foi para a equipe (1, 2...), se foi. */
   foiParaEquipeNa: number | null
+  /** Soma da conversa: tokens e custo estimado em US$. */
+  uso: { entrada: number; saida: number }
+  custoUsd: number
 }
 
 /**
@@ -564,8 +614,11 @@ export async function simularConversa(p: {
   inboxId?: string | null
   cliente?: ClienteDoTeste | null
   mensagens: string[]
+  /** Modelo so para esta simulacao (Hermes); ausente = o salvo no agente. */
+  modelo?: string | null
+  raciocinio?: NivelRaciocinio | null
 }): Promise<ResultadoSimulacao> {
-  const pronta = await prontidaoPlayground({ companyId: p.companyId, agentId: p.agentId, inboxId: p.inboxId })
+  const pronta = await prontidaoPlayground({ companyId: p.companyId, agentId: p.agentId, inboxId: p.inboxId, modelo: p.modelo })
   if (!pronta.pronto) {
     throw new ErroPlayground(`${pronta.bloqueio?.titulo ?? 'A IA não está pronta'}. ${pronta.bloqueio?.oQueFazer ?? ''}`.trim(), 422)
   }
@@ -578,7 +631,16 @@ export async function simularConversa(p: {
   for (const [i, mensagem] of p.mensagens.slice(0, MAX_MENSAGENS_SIMULACAO).entries()) {
     historico.push({ role: 'user', content: mensagem })
     if (foiParaEquipeNa !== null) {
-      turnos.push({ cliente: mensagem, partes: [], silencio: false, ferramentas: [], ms: 0, semResposta: 'a conversa já estava com a equipe: a IA não responde' })
+      turnos.push({
+        cliente: mensagem,
+        partes: [],
+        silencio: false,
+        ferramentas: [],
+        ms: 0,
+        semResposta: 'a conversa já estava com a equipe: a IA não responde',
+        uso: { entrada: 0, saida: 0 },
+        custoUsd: 0,
+      })
       continue
     }
     try {
@@ -590,18 +652,56 @@ export async function simularConversa(p: {
         superAdmin: true,
         cliente: p.cliente ?? null,
         acoesReais: false,
+        modelo: p.modelo,
+        raciocinio: p.raciocinio,
       })
       modelo = r.model
-      turnos.push({ cliente: mensagem, partes: r.partes, silencio: !!r.silencio, ferramentas: r.tools, ms: r.ms })
+      turnos.push({
+        cliente: mensagem,
+        partes: r.partes,
+        silencio: !!r.silencio,
+        ferramentas: r.tools,
+        ms: r.ms,
+        uso: r.uso,
+        custoUsd: r.custoUsd,
+      })
       if (!r.silencio && r.reply) historico.push({ role: 'assistant', content: r.reply })
       if (r.encerrou) foiParaEquipeNa = i + 1
     } catch (err) {
       // Uma mensagem que falhou nao derruba o resto: fica registrada e a conversa segue.
-      const motivo = err instanceof ErroPlayground ? err.message : 'erro interno ao simular'
+      // Erro do modelo vai com o codigo curto (status/tipo, sem dado sensivel): e o que o teste quer ver.
+      const motivo =
+        err instanceof ErroPlayground
+          ? err.message
+          : err instanceof ErroModelo
+            ? `o modelo falhou (${err.message.replace(/^modelo: /, '')})`
+            : 'erro interno ao simular'
       if (!(err instanceof ErroPlayground)) console.error('[simulacao] falha no turno:', (err as Error)?.message)
-      turnos.push({ cliente: mensagem, partes: [], silencio: false, ferramentas: [], ms: 0, semResposta: motivo })
+      turnos.push({
+        cliente: mensagem,
+        partes: [],
+        silencio: false,
+        ferramentas: [],
+        ms: 0,
+        semResposta: motivo,
+        uso: { entrada: 0, saida: 0 },
+        custoUsd: 0,
+      })
     }
   }
 
-  return { modelo, avisos: pronta.avisos, primeiroNome: primeiroNomeDoCliente(p.cliente?.nome), turnos, foiParaEquipeNa }
+  const uso = turnos.reduce((t, x) => ({ entrada: t.entrada + x.uso.entrada, saida: t.saida + x.uso.saida }), { entrada: 0, saida: 0 })
+  const custoUsd = Number(turnos.reduce((t, x) => t + x.custoUsd, 0).toFixed(6))
+  return { modelo, avisos: pronta.avisos, primeiroNome: primeiroNomeDoCliente(p.cliente?.nome), turnos, foiParaEquipeNa, uso, custoUsd }
+}
+
+/**
+ * A mesma conversa N vezes em paralelo (1 a 5): mostra se a IA responde
+ * sempre igual ou varia. Cada repeticao e independente (gasta tokens N vezes).
+ */
+export async function simularConversaRepetida(
+  p: Parameters<typeof simularConversa>[0] & { repeticoes?: number }
+): Promise<ResultadoSimulacao[]> {
+  const n = Math.min(MAX_REPETICOES_SIMULACAO, Math.max(1, Math.floor(p.repeticoes ?? 1)))
+  return Promise.all(Array.from({ length: n }, () => simularConversa(p)))
 }

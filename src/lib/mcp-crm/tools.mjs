@@ -62,6 +62,12 @@ ORDEM SEGURA PARA QUALQUER ALTERAÇÃO
 3. Só depois da aprovação, repita a MESMA chamada com aplicar=true. Tudo fica no histórico e dá para voltar (restaurar_prompt; desfazer_alteracao).
 4. Teste com simular_conversa antes de ligar a IA: roda o atendimento de verdade (consultas reais) sem executar ações nem enviar nada.
 
+TESTE DE MODELOS (custo-benefício)
+- listar_modelos mostra o modelo ativo do agente e os que podem ser testados (com a chave do fornecedor cadastrada), com preço por milhão de tokens.
+- ANTES de testar um modelo diferente do ativo, pergunte ao André qual dos modelos que podem ser testados ele quer testar. Nunca escolha sozinho.
+- simular_conversa com modelo=... usa esse modelo só na simulação: não altera o agente. Trocar o modelo ativo é só na plataforma (Provedores), pelo André.
+- Compare modelos com a MESMA conversa (e repeticoes para ver se a resposta varia): qualidade das respostas, ferramentas certas, tempo e custo.
+
 PROMPT DO AGENTE
 - O modo (simples ou avançado) é escolhido só na plataforma; ver_agente mostra qual está em uso.
 - Modo simples (restaurantes): altere campo a campo com alterar_campos. Modo avançado (outros segmentos): altere o texto com alterar_prompt. A ferramenta do outro modo é recusada.
@@ -1395,6 +1401,64 @@ function linhaDaFerramenta(f) {
   return `  CONSULTA (real): ${comArgs} → ${corta(String(f.result || '').replace(/\s+/g, ' '), 400)}`;
 }
 
+/** US$ curto: 4 casas (ou 6 quando e centavo de centavo). */
+function usd(v) {
+  const n = Number(v) || 0;
+  return `US$ ${n > 0 && n < 0.0001 ? n.toFixed(6) : n.toFixed(4)}`;
+}
+
+/** "1.234 entrada / 56 saída". */
+function tokens(u) {
+  const f = (n) => Number(n || 0).toLocaleString('pt-BR');
+  return `${f(u?.entrada)} entrada / ${f(u?.saida)} saída`;
+}
+
+registrar(
+  'listar_modelos',
+  {
+    title: 'Listar modelos de IA',
+    description:
+      'Modelo ativo do agente e os modelos que o Maestro roda, com fornecedor, preço (US$ por ' +
+      'milhão de tokens de entrada e de saída), níveis de raciocínio e se a chave do fornecedor ' +
+      'está cadastrada em Provedores (só sim/não). Só os com chave podem ser testados em ' +
+      'simular_conversa. Confirme com o André qual testar antes de simular.',
+    inputSchema: {
+      agente_id: z.string().uuid().describe('id do agente (listar_agentes).'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  async ({ agente_id }) => {
+    const agente = await resolverAgente(agente_id);
+    const r = await api('/api/mcp-config/modelos', { agentId: agente.id });
+    const preco = (m) =>
+      m.precoEntradaUsd === null ? 'preço não cadastrado' : `US$ ${m.precoEntradaUsd} / ${m.precoSaidaUsd} por milhão (entrada / saída)`;
+    const linha = (m) =>
+      [
+        `- ${m.modelo} (${m.rotulo}, ${m.fornecedor}) | ${preco(m)}`,
+        m.raciocinio.length ? ` | raciocínio: ${m.raciocinio.join(', ')}` : '',
+        m.saiEm ? ` | sai em ${m.saiEm}` : '',
+      ].join('');
+    const testaveis = r.modelos.filter((m) => m.podeTestar);
+    const semChave = r.modelos.filter((m) => !m.podeTestar);
+    const fornecedoresSemChave = [...new Set(semChave.map((m) => m.fornecedor))];
+    return texto(
+      [
+        `Agente "${r.agente.nome}" | modelo ativo: ${r.ativo.modelo} (${r.ativo.rotulo}, ${r.ativo.fornecedor})` +
+          (r.ativo.raciocinio ? ` | raciocínio: ${r.ativo.raciocinio}` : ''),
+        r.ativo.salvoNaTela ? `Na tela está salvo ${r.ativo.salvoNaTela}, mas o Maestro roda o ativo acima.` : null,
+        '',
+        `PODEM SER TESTADOS (${testaveis.length}):`,
+        ...testaveis.map(linha),
+        fornecedoresSemChave.length ? `\nSem chave cadastrada (não testa): ${fornecedoresSemChave.join(', ')}.` : null,
+        '\nPergunte ao André qual destes ele quer testar antes de chamar simular_conversa.',
+      ]
+        .filter((l) => l !== null)
+        .join('\n')
+    );
+  },
+  { soAdmin: true }
+);
+
 registrar(
   'simular_conversa',
   {
@@ -1407,7 +1471,9 @@ registrar(
       '(reservar, alterar, cancelar, transferir, encaminhar para eventos): aparecem como "não ' +
       'executada", com os dados que iriam. Nada sai no WhatsApp e nada fica no CRM; funciona com ' +
       'a IA desligada. Use para testar a saudação (com nomes diferentes ou sem nome), o fluxo de ' +
-      'reserva e os encaminhamentos antes de ligar a IA. Gasta tokens da OpenAI: uma chamada por mensagem.',
+      'reserva e os encaminhamentos antes de ligar a IA. Com modelo=..., testa outro modelo só nesta ' +
+      'simulação (confirme com o André antes; listar_modelos mostra os que podem). Mostra tokens e ' +
+      'custo estimado de cada resposta. Gasta tokens do fornecedor: uma chamada por mensagem e por repetição.',
     inputSchema: {
       agente_id: z.string().uuid().describe('id do agente (listar_agentes).'),
       conexao_id: z.string().uuid().optional()
@@ -1415,12 +1481,18 @@ registrar(
       nome_cliente: z.string().max(80).optional()
         .describe('Nome como viria do perfil do WhatsApp (teste emoji, maiúsculas, "Dra. Ana", só número...). Vazio = cliente sem nome.'),
       telefone_cliente: z.string().optional().describe('Telefone fictício com DDD (vai para as consultas que pedem telefone).'),
-      mensagens: z.array(z.string().min(1)).min(1).max(8)
-        .describe('Mensagens do cliente, em ordem (até 8). A IA responde uma de cada vez, como numa conversa.'),
+      mensagens: z.array(z.string().min(1)).min(1).max(12)
+        .describe('Mensagens do cliente, em ordem (até 12). A IA responde uma de cada vez, como numa conversa.'),
+      modelo: z.string().max(100).optional()
+        .describe('Modelo só para esta simulação (ex: "claude-haiku-5-5"; ver listar_modelos). Vazio = o modelo ativo do agente.'),
+      raciocinio: z.enum(['none', 'low', 'medium', 'high']).optional()
+        .describe('Nível de raciocínio junto do modelo (só os que o modelo aceita; ver listar_modelos). Vazio = o do agente.'),
+      repeticoes: z.number().int().min(1).max(5).optional()
+        .describe('Rodar a mesma conversa N vezes em paralelo (1 a 5, padrão 1) para ver se a IA varia. Gasta N vezes.'),
     },
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
-  async ({ agente_id, conexao_id, nome_cliente, telefone_cliente, mensagens }) => {
+  async ({ agente_id, conexao_id, nome_cliente, telefone_cliente, mensagens, modelo, raciocinio, repeticoes }) => {
     const agente = await resolverAgente(agente_id);
     const r = await api('/api/mcp-config/simular', {}, {
       metodo: 'POST',
@@ -1432,12 +1504,18 @@ registrar(
           ...(telefone_cliente ? { telefone: telefone_cliente } : {}),
         },
         mensagens,
+        ...(modelo ? { modelo } : {}),
+        ...(raciocinio ? { raciocinio } : {}),
+        ...(repeticoes ? { repeticoes } : {}),
       },
     });
 
-    const blocos = r.turnos.map((t, i) =>
+    const execucoes = r.repeticoes || [r];
+    const primeira = execucoes[0];
+    const custoTotal = r.repeticoes ? r.custoUsd : primeira.custoUsd;
+    const blocosDe = (x) => x.turnos.map((t, i) =>
       [
-        `── Mensagem ${i + 1}${t.ms ? ` (${(t.ms / 1000).toFixed(1)} s)` : ''} ──`,
+        `── Mensagem ${i + 1}${t.ms ? ` (${(t.ms / 1000).toFixed(1)} s` : ''}${t.ms && t.uso ? ` | ${tokens(t.uso)} | ${usd(t.custoUsd)})` : t.ms ? ')' : ''} ──`,
         `CLIENTE: ${t.cliente}`,
         ...t.ferramentas.map(linhaDaFerramenta),
         ...t.partes.map((b) => `IA: ${b}`),
@@ -1447,14 +1525,28 @@ registrar(
         .filter(Boolean)
         .join('\n')
     );
+    const resumoDe = (x) =>
+      [
+        x.foiParaEquipeNa ? `A conversa foi para a equipe na mensagem ${x.foiParaEquipeNa}: depois disso a IA não responde.` : null,
+        `Total da conversa: ${tokens(x.uso)} | custo estimado ${usd(x.custoUsd)}`,
+      ].filter(Boolean);
+    const corpo =
+      execucoes.length === 1
+        ? [...resumoDe(primeira), '', blocosDe(primeira).join('\n\n')]
+        : execucoes.flatMap((x, k) => [
+            '',
+            `════ Repetição ${k + 1} de ${execucoes.length} ════`,
+            ...resumoDe(x),
+            '',
+            blocosDe(x).join('\n\n'),
+          ]);
     return texto(
       [
-        `SIMULAÇÃO — nada foi enviado nem gravado. Agente "${agente.nome}" | modelo: ${r.modelo}`,
-        `Nome enviado: ${nome_cliente ? `"${nome_cliente}"` : '(nenhum)'} → primeiro nome usado no {nome}: ${r.primeiroNome ?? 'sem nome (a saudação vai sem nome)'}`,
-        r.avisos?.length ? `Avisos:\n${r.avisos.map((a) => `- ${a}`).join('\n')}` : null,
-        r.foiParaEquipeNa ? `A conversa foi para a equipe na mensagem ${r.foiParaEquipeNa}: depois disso a IA não responde.` : null,
-        '',
-        blocos.join('\n\n'),
+        `SIMULAÇÃO — nada foi enviado nem gravado. Agente "${agente.nome}" | modelo: ${primeira.modelo}${modelo ? ' (só neste teste)' : ''}`,
+        `Nome enviado: ${nome_cliente ? `"${nome_cliente}"` : '(nenhum)'} → primeiro nome usado no {nome}: ${primeira.primeiroNome ?? 'sem nome (a saudação vai sem nome)'}`,
+        primeira.avisos?.length ? `Avisos:\n${primeira.avisos.map((a) => `- ${a}`).join('\n')}` : null,
+        execucoes.length > 1 ? `${execucoes.length} repetições | custo estimado somado: ${usd(custoTotal)}` : null,
+        ...corpo,
       ]
         .filter((l) => l !== null)
         .join('\n')

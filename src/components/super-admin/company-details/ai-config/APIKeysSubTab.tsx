@@ -10,8 +10,8 @@ import { REDACTED } from '@/lib/api/redact';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { invokeFn } from '@/lib/api-functions';
 import { useToast } from '@/hooks/use-toast';
-import { APIKeysSection } from './APIKeysSection';
-import type { NivelRaciocinio } from '@/lib/aiConfig';
+import { APIKeysSection, PREFIXOS_DAS_CHAVES } from './APIKeysSection';
+import { fornecedorDoModelo, type NivelRaciocinio } from '@/lib/aiConfig';
 import { Save, Loader2, Volume2, RefreshCw, Play, Pause } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 
@@ -50,6 +50,9 @@ export function APIKeysSubTab({ companyId, agentId }: APIKeysSubTabProps) {
   const [preferredModel, setPreferredModel] = useState('gpt-4.1-mini-2025-04-14');
   // Nível de raciocínio do Maestro (undefined = o padrão do modelo).
   const [reasoningEffort, setReasoningEffort] = useState<NivelRaciocinio | undefined>(undefined);
+  // Só quem escolhe o modelo na lista grava o fornecedor junto (é o que ativa
+  // modelo de fornecedor novo no Maestro). Salvar outra coisa não ativa nada.
+  const [modeloMudou, setModeloMudou] = useState(false);
 
   // Audio state
   const [voices, setVoices] = useState<Voice[]>([]);
@@ -68,6 +71,7 @@ export function APIKeysSubTab({ companyId, agentId }: APIKeysSubTabProps) {
       setApiKeys(existingConfig.api_keys || {});
       setPreferredModel(existingConfig.behavior_settings?.preferred_model || 'gpt-4.1-mini-2025-04-14');
       setReasoningEffort(existingConfig.behavior_settings?.reasoning_effort);
+      setModeloMudou(false);
       
       const keys = existingConfig.api_keys || {};
       setSelectedVoice(keys.elevenlabs_voice_id || '');
@@ -139,19 +143,13 @@ export function APIKeysSubTab({ companyId, agentId }: APIKeysSubTabProps) {
       return;
     }
 
-    // Validate key formats before saving
-    const keyChecks: { key: string | undefined; name: string; prefixes: string[] }[] = [
-      { key: apiKeys.openai, name: 'OpenAI', prefixes: ['sk-'] },
-      { key: apiKeys.anthropic, name: 'Anthropic', prefixes: ['sk-ant-'] },
-      { key: apiKeys.gemini, name: 'Gemini', prefixes: ['AIza'] },
-      { key: apiKeys.elevenlabs, name: 'ElevenLabs', prefixes: ['el_', 'sk_'] },
-    ];
-
-    for (const check of keyChecks) {
-      if (check.key && check.key.trim() !== '' && check.key !== REDACTED && !check.prefixes.some(p => check.key!.startsWith(p))) {
+    // Formato das chaves antes de salvar (erro de digitação comum: colar a chave errada).
+    for (const c of PREFIXOS_DAS_CHAVES) {
+      const key = apiKeys[c.campo];
+      if (typeof key === 'string' && key.trim() !== '' && key !== REDACTED && !c.prefixos.some((p) => key.startsWith(p))) {
         toast({
-          title: `Chave ${check.name} inválida`,
-          description: `A chave ${check.name} deve começar com "${check.prefixes.join('" ou "')}"`,
+          title: `Chave ${c.rotulo} inválida`,
+          description: `A chave ${c.rotulo} deve começar com "${c.prefixos.join('" ou "')}"`,
           variant: "destructive",
         });
         return;
@@ -176,6 +174,7 @@ export function APIKeysSubTab({ companyId, agentId }: APIKeysSubTabProps) {
           behavior_settings: {
             ...existingConfig?.behavior_settings,
             preferred_model: preferredModel,
+            ...(modeloMudou ? { model_provider: fornecedorDoModelo(preferredModel) } : {}),
             // So grava quando alguem escolheu: sem a chave, o Maestro usa o padrao do modelo.
             ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
           },
@@ -184,7 +183,7 @@ export function APIKeysSubTab({ companyId, agentId }: APIKeysSubTabProps) {
       {
         onSuccess: () => {
           setDirty(false);
-          toast({ title: 'API Keys salvas com sucesso!' });
+          toast({ title: 'Provedores salvos' });
         },
       }
     );
@@ -196,26 +195,19 @@ export function APIKeysSubTab({ companyId, agentId }: APIKeysSubTabProps) {
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="text-lg font-semibold">🔑 API Keys & Áudio</h3>
-        <p className="text-sm text-muted-foreground">
-          Configure API Keys e serviços de IA (OpenAI, Anthropic, ElevenLabs)
-        </p>
+        <h3 className="text-lg font-semibold">Provedores</h3>
+        <p className="text-sm text-muted-foreground">Modelo da IA, chaves dos fornecedores e voz.</p>
       </div>
       
       {/* API Keys Card */}
       <Card>
-        <CardHeader>
-          <CardTitle>Chaves de API</CardTitle>
-          <CardDescription>
-            Configure as API Keys para consumir serviços de IA (OpenAI, Anthropic, ElevenLabs, etc)
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+        <CardContent className="pt-6">
           <APIKeysSection
             apiKeys={apiKeys}
             preferredModel={preferredModel}
+            fornecedorSalvo={modeloMudou ? fornecedorDoModelo(preferredModel) : existingConfig?.behavior_settings?.model_provider}
             onAPIKeysChange={(k) => { setApiKeys(k); setDirty(true); }}
-            onPreferredModelChange={(m) => { setPreferredModel(m); setDirty(true); }}
+            onPreferredModelChange={(m) => { setPreferredModel(m); setModeloMudou(true); setDirty(true); }}
             reasoningEffort={reasoningEffort}
             onReasoningEffortChange={(n) => { setReasoningEffort(n); setDirty(true); }}
           />
@@ -364,7 +356,7 @@ export function APIKeysSubTab({ companyId, agentId }: APIKeysSubTabProps) {
           ) : (
             <>
               <Save className="h-4 w-4 mr-2" />
-              Salvar API Keys
+              Salvar
             </>
           )}
         </Button>

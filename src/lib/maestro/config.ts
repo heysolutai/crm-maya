@@ -1,20 +1,33 @@
-import { DEFAULT_BEHAVIOR_SETTINGS, getModelByValue, situacaoDoModelo, type NivelRaciocinio } from '@/lib/aiConfig'
+import {
+  DEFAULT_BEHAVIOR_SETTINGS,
+  FORNECEDORES,
+  fornecedorDoModelo,
+  formatoDoModelo,
+  getModelByValue,
+  motivoModeloIndisponivel,
+  type Fornecedor,
+  type FormatoChamada,
+  type NivelRaciocinio,
+} from '@/lib/aiConfig'
 import { consolidatePrompt } from '@/lib/promptConsolidation'
 
 /**
  * Config do Maestro = o que o AiAgent ja tem. Nao existe config separada:
  *   - prompt     -> AiAgent.prompts.prompt_completo (consolidatePrompt)
  *   - modelo etc -> AiAgent.behaviorSettings (ver src/lib/aiConfig.ts)
- *   - chave      -> AiAgent.apiKeys.openai (senao a padrao do sistema)
+ *   - chave      -> AiAgent.apiKeys.<fornecedor> (OpenAI: senao a padrao do sistema)
  */
 
 export const MENSAGEM_ERRO_PADRAO = 'Vou chamar um atendente para te ajudar, só um instante.'
 
 export interface ConfigMaestro {
   modelo: string
+  /** Quem atende o modelo e em que formato (Chat Completions, Responses, Messages). */
+  fornecedor: Fornecedor
+  formato: FormatoChamada
   /** null = nao enviar (modelos de raciocinio so aceitam o padrao). */
   temperatura: number | null
-  /** reasoning_effort enviado a OpenAI. null = nao enviar (modelo sem esse ajuste). */
+  /** Nivel de raciocinio enviado ao fornecedor. null = nao enviar (modelo sem esse ajuste). */
   raciocinio: NivelRaciocinio | null
   usarEmojis: boolean
   /** Quanto tempo o "digitando..." fica no ar enquanto a IA prepara a resposta. 0 = desligado. */
@@ -29,42 +42,44 @@ export function comoRecord(v: unknown): Record<string, unknown> {
 }
 
 /**
- * Modelo de raciocinio (o-series, gpt-5.x, gpt-6.x): a API recusa (ou nao
- * documenta) `temperature`. Mandar o parametro derrubaria o turno inteiro com
- * HTTP 400; o ajuste desses modelos e o nivel de raciocinio.
+ * Temperatura so onde o fornecedor aceita com seguranca:
+ *   - OpenAI: modelo de raciocinio (o-series, gpt-5.x, gpt-6.x) recusa; os outros aceitam;
+ *   - DeepSeek: aceita (o raciocinio dele vai sempre desligado);
+ *   - Claude recusa; Gemini 3+ e Grok pedem o padrao do fornecedor: nao envia.
+ * Mandar onde nao pode derrubaria o turno inteiro com HTTP 400.
  */
 export function modeloAceitaTemperatura(modelo: string): boolean {
+  const fornecedor = fornecedorDoModelo(modelo)
+  if (fornecedor === 'deepseek') return true
+  if (fornecedor !== 'openai') return false
   return !/^(o\d|gpt-5|gpt-6)/i.test(modelo)
 }
 
 /**
- * Por que o Maestro nao usa o modelo escolhido (null = usa). O Maestro chama
- * a OpenAI pelo Chat Completions com ferramentas, entao:
- *   - outro provedor (Gemini, Claude): ainda nao;
- *   - modelo que so faz ferramentas pela Responses API: ainda nao;
- *   - modelo ja desligado pela OpenAI: a chamada seria recusada.
- * Nome fora da lista passa como esta (pode ser um modelo novo da OpenAI).
+ * Por que o Maestro nao usa o modelo escolhido (null = usa). Ver
+ * motivoModeloIndisponivel em aiConfig: desligado, sem a chave do fornecedor,
+ * ou escolha antiga de fornecedor novo.
  */
-export function motivoModeloForaDoMaestro(nome: string): string | null {
-  const conhecido = getModelByValue(nome)
-  if (!conhecido) return null
-  if (conhecido.provider !== 'openai') return 'é de outro fornecedor (o Maestro usa só a OpenAI por enquanto)'
-  if (conhecido.api === 'responses') return 'só usa ferramentas pela Responses API (o Maestro ainda usa o Chat Completions)'
-  if (situacaoDoModelo(conhecido) === 'desligado') return 'foi desligado pela OpenAI'
-  return null
+export function motivoModeloForaDoMaestro(
+  nome: string,
+  ctx: { apiKeys?: unknown; fornecedorSalvo?: unknown; escolhaDireta?: boolean } = {}
+): string | null {
+  return motivoModeloIndisponivel(nome, ctx)
 }
 
 /** Modelo que o Maestro de fato usa: o escolhido, ou o padrao quando o escolhido nao serve. */
-export function resolverModelo(preferido: unknown): string {
+export function resolverModelo(
+  preferido: unknown,
+  ctx: { apiKeys?: unknown; fornecedorSalvo?: unknown; escolhaDireta?: boolean } = {}
+): string {
   const nome = typeof preferido === 'string' ? preferido.trim() : ''
   if (!nome) return DEFAULT_BEHAVIOR_SETTINGS.preferred_model
-  return motivoModeloForaDoMaestro(nome) ? DEFAULT_BEHAVIOR_SETTINGS.preferred_model : nome
+  return motivoModeloIndisponivel(nome, ctx) ? DEFAULT_BEHAVIOR_SETTINGS.preferred_model : nome
 }
 
 /**
- * Nivel de raciocinio para o modelo: o escolhido, se o modelo aceita (com
- * ferramentas no Chat Completions); senao o primeiro da lista dele ('none').
- * Modelo sem a lista: null (nao envia).
+ * Nivel de raciocinio para o modelo: o escolhido, se o modelo aceita; senao o
+ * primeiro da lista dele. Modelo sem a lista: null (nao envia).
  */
 export function resolverRaciocinio(modelo: string, escolhido: unknown): NivelRaciocinio | null {
   const aceitos = getModelByValue(modelo)?.raciocinio
@@ -78,19 +93,50 @@ function numeroEntre(v: unknown, min: number, max: number, padrao: number): numb
   return Math.min(max, Math.max(min, n))
 }
 
-export function lerConfigMaestro(agente: { prompts: unknown; behaviorSettings: unknown }): ConfigMaestro {
+export interface OpcoesConfig {
+  /**
+   * Modelo escolhido agora (teste do Hermes, ou o padrao na protecao contra
+   * erro): substitui o salvo, ainda sujeito a chave do fornecedor.
+   */
+  modelo?: string
+  /** Nivel de raciocinio junto do modelo escolhido agora (senao o salvo). */
+  raciocinio?: NivelRaciocinio
+}
+
+export function lerConfigMaestro(
+  agente: { prompts: unknown; behaviorSettings: unknown; apiKeys?: unknown },
+  opcoes: OpcoesConfig = {}
+): ConfigMaestro {
   const b = comoRecord(agente.behaviorSettings)
-  const modelo = resolverModelo(b.preferred_model)
+  const modelo = opcoes.modelo
+    ? resolverModelo(opcoes.modelo, { apiKeys: agente.apiKeys, escolhaDireta: true })
+    : resolverModelo(b.preferred_model, { apiKeys: agente.apiKeys, fornecedorSalvo: b.model_provider })
+  const fornecedor = fornecedorDoModelo(modelo)
   const erro = typeof b.error_message === 'string' ? b.error_message.trim() : ''
   return {
     modelo,
+    fornecedor,
+    formato: formatoDoModelo(modelo),
     temperatura: modeloAceitaTemperatura(modelo)
       ? numeroEntre(b.temperature, 0, 1, DEFAULT_BEHAVIOR_SETTINGS.temperature)
       : null,
-    raciocinio: resolverRaciocinio(modelo, b.reasoning_effort),
+    raciocinio: resolverRaciocinio(modelo, opcoes.modelo ? (opcoes.raciocinio ?? b.reasoning_effort) : b.reasoning_effort),
     usarEmojis: typeof b.use_emojis === 'boolean' ? b.use_emojis : DEFAULT_BEHAVIOR_SETTINGS.use_emojis,
     digitandoMs: numeroEntre(b.typing_indicator_delay_ms, 0, 30_000, DEFAULT_BEHAVIOR_SETTINGS.typing_indicator_delay_ms),
     mensagemErro: (erro || MENSAGEM_ERRO_PADRAO).slice(0, 500),
     promptBase: consolidatePrompt(comoRecord(agente.prompts)),
   }
+}
+
+/** Config com o modelo padrao da plataforma (OpenAI): a protecao quando outro fornecedor falha. */
+export function configPadrao(config: ConfigMaestro, agente: { prompts: unknown; behaviorSettings: unknown }): ConfigMaestro {
+  const padrao = lerConfigMaestro({ prompts: agente.prompts, behaviorSettings: agente.behaviorSettings }, {
+    modelo: DEFAULT_BEHAVIOR_SETTINGS.preferred_model,
+  })
+  return { ...config, modelo: padrao.modelo, fornecedor: padrao.fornecedor, formato: padrao.formato, temperatura: padrao.temperatura, raciocinio: padrao.raciocinio }
+}
+
+/** Rotulo curto do fornecedor (tela e relatorio). */
+export function rotuloDoFornecedor(f: Fornecedor): string {
+  return FORNECEDORES[f].label
 }
