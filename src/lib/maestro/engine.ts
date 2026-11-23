@@ -365,6 +365,7 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
         apiKey,
         modelo: config.modelo,
         temperatura: config.temperatura,
+        raciocinio: config.raciocinio,
         system,
         historico: montarHistorico(linhas),
         tools: toFunctions(tools),

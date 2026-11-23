@@ -11,6 +11,7 @@ import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { invokeFn } from '@/lib/api-functions';
 import { useToast } from '@/hooks/use-toast';
 import { APIKeysSection } from './APIKeysSection';
+import type { NivelRaciocinio } from '@/lib/aiConfig';
 import { Save, Loader2, Volume2, RefreshCw, Play, Pause } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 
@@ -47,6 +48,8 @@ export function APIKeysSubTab({ companyId, agentId }: APIKeysSubTabProps) {
   
   const [apiKeys, setApiKeys] = useState<APIKeys>({});
   const [preferredModel, setPreferredModel] = useState('gpt-4.1-mini-2025-04-14');
+  // Nível de raciocínio do Maestro (undefined = o padrão do modelo).
+  const [reasoningEffort, setReasoningEffort] = useState<NivelRaciocinio | undefined>(undefined);
 
   // Audio state
   const [voices, setVoices] = useState<Voice[]>([]);
@@ -64,6 +67,7 @@ export function APIKeysSubTab({ companyId, agentId }: APIKeysSubTabProps) {
     if (existingConfig) {
       setApiKeys(existingConfig.api_keys || {});
       setPreferredModel(existingConfig.behavior_settings?.preferred_model || 'gpt-4.1-mini-2025-04-14');
+      setReasoningEffort(existingConfig.behavior_settings?.reasoning_effort);
       
       const keys = existingConfig.api_keys || {};
       setSelectedVoice(keys.elevenlabs_voice_id || '');
@@ -172,6 +176,8 @@ export function APIKeysSubTab({ companyId, agentId }: APIKeysSubTabProps) {
           behavior_settings: {
             ...existingConfig?.behavior_settings,
             preferred_model: preferredModel,
+            // So grava quando alguem escolheu: sem a chave, o Maestro usa o padrao do modelo.
+            ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
           },
         },
       },
@@ -210,6 +216,8 @@ export function APIKeysSubTab({ companyId, agentId }: APIKeysSubTabProps) {
             preferredModel={preferredModel}
             onAPIKeysChange={(k) => { setApiKeys(k); setDirty(true); }}
             onPreferredModelChange={(m) => { setPreferredModel(m); setDirty(true); }}
+            reasoningEffort={reasoningEffort}
+            onReasoningEffortChange={(n) => { setReasoningEffort(n); setDirty(true); }}
           />
         </CardContent>
       </Card>

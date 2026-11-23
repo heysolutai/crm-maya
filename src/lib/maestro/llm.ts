@@ -98,6 +98,8 @@ export interface ParamsConversa {
   modelo: string
   /** null = nao enviar (modelo de raciocinio). */
   temperatura: number | null
+  /** reasoning_effort (ConfigMaestro.raciocinio). null/ausente = nao enviar. */
+  raciocinio?: string | null
   system: string
   historico: MensagemChat[]
   tools: FunctionDefinition[]
@@ -223,13 +225,15 @@ const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /** Uma chamada ao modelo com 1 retry nos erros transitorios, respeitando o prazo total. */
 async function chamarModelo(
-  p: Pick<ParamsConversa, 'apiKey' | 'modelo' | 'temperatura'>,
+  p: Pick<ParamsConversa, 'apiKey' | 'modelo' | 'temperatura' | 'raciocinio'>,
   mensagens: MensagemOpenAI[],
   tools: FunctionDefinition[],
   prazo: number
 ) {
   const corpo: Record<string, unknown> = { model: p.modelo, messages: mensagens }
   if (p.temperatura !== null && modeloAceitaTemperatura(p.modelo)) corpo.temperature = p.temperatura
+  // So para modelo que aceita (lista `raciocinio` em aiConfig); "none" = sem raciocinio, o mais rapido.
+  if (p.raciocinio) corpo.reasoning_effort = p.raciocinio
   // A OpenAI recusa tool_choice sem tools: a volta final (so texto) vai sem as duas.
   if (tools.length > 0) {
     corpo.tools = tools

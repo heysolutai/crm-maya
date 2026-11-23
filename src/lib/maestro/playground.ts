@@ -6,7 +6,8 @@ import { validateArgs } from '@/lib/ai-tools/params'
 import { collectPaths } from '@/lib/ai-tools/template'
 import { explicarFalhaFerramenta, type FalhaFerramentaExplicada } from '@/lib/erros/ferramentas'
 import { resolverChaveOpenAI } from './agente'
-import { comoRecord, lerConfigMaestro } from './config'
+import { comoRecord, lerConfigMaestro, motivoModeloForaDoMaestro } from './config'
+import { dataDoModeloBR, getModelByValue, getModelLabel, situacaoDoModelo } from '@/lib/aiConfig'
 import { historicoSimulado, type MensagemChat } from './historico'
 import { quebrarResposta } from './enviar'
 import { argsComoObjeto, conversar, type ChamadaTool, type ResultadoFerramenta } from './llm'
@@ -318,6 +319,17 @@ export async function prontidaoPlayground(p: {
   if (!agente.isActive) {
     avisos.push('A IA está desligada para os clientes deste WhatsApp. O teste funciona mesmo assim; para ela atender, ligue "IA atendendo" na aba "Agente de IA".')
   }
+  // Modelo escolhido que o Maestro nao usa (Responses API, outro fornecedor,
+  // desligado): diz qual roda no lugar, em vez de trocar em silencio.
+  const escolhido = String(comoRecord(agente.behaviorSettings).preferred_model ?? '').trim()
+  const foraDoMaestro = escolhido ? motivoModeloForaDoMaestro(escolhido) : null
+  if (foraDoMaestro) {
+    avisos.push(`O modelo escolhido (${getModelLabel(escolhido)}) ${foraDoMaestro}: a IA usa o ${getModelLabel(config.modelo)} no lugar.`)
+  }
+  const emUso = getModelByValue(config.modelo)
+  if (situacaoDoModelo(emUso) === 'sai' && emUso?.desligaEm) {
+    avisos.push(`O ${emUso.label} será desligado pela OpenAI em ${dataDoModeloBR(emUso.desligaEm)}: troque o modelo antes disso, em "Provedores".`)
+  }
   const caminhos = new Set<string>()
   for (const t of tools) {
     if (t.source !== 'integration' || !t.http) continue
@@ -408,6 +420,7 @@ export async function simularTurno(p: {
     apiKey,
     modelo: config.modelo,
     temperatura: config.temperatura,
+    raciocinio: config.raciocinio,
     system,
     historico,
     tools: toFunctions(tools),
