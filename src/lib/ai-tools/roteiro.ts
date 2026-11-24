@@ -56,8 +56,7 @@ const PAPEL_POR_NOME: Record<string, Papel> = {
 /** Nativas que o roteiro explica pelo nome (o resto vai em "Outras"). */
 const NATIVAS_EXPLICADAS = new Set([
   'registrar_reserva',
-  'consultar_eventos',
-  'registrar_inscricao_evento',
+  'consultar_agenda',
   'encaminhar_para_eventos',
   // Explicada nos passos de cada regra de evento (roteiroEventos).
   'apresentar_evento_personalizado',
@@ -101,6 +100,14 @@ function secaoReservas(p: Nomes, tem: (n: string) => boolean): string[] {
   if (!temReservaExterna(p) && !registrar) return []
 
   const linhas = ['### Reservas']
+  // Antes dos passos: os dois erros que mais apareceram nos testes (consultar um
+  // dia que o cliente nao disse; pedir o nome antes de saber se ha vaga).
+  linhas.push(
+    `- Nunca ${disp ? 'consulte disponibilidade nem ' : ''}ofereça horários para uma data que o cliente não disse nesta conversa. Se ele ainda não disse o dia (falou só "brunch", "almoço", "jantar", o nome ou o número de pessoas), pergunte o dia antes de qualquer consulta.`
+  )
+  if (disp && criar) {
+    linhas.push('- Consulte a disponibilidade antes de pedir o nome. Peça o nome só depois que a ferramenta confirmar que o horário está livre.')
+  }
   let n = 1
   // Data so do que o cliente disse: o calendario converte, nunca escolhe por ele.
   const converter =
@@ -152,7 +159,8 @@ function secaoReservas(p: Nomes, tem: (n: string) => boolean): string[] {
 function secaoEventos(p: Nomes, tem: (n: string) => boolean, proprio: (n: string) => string[] | undefined): string[] {
   const especiais = citar(p.eventos_especiais)
   const personalizado = tem('encaminhar_para_eventos')
-  if (!tem('consultar_eventos') && !personalizado && !especiais) return []
+  const agenda = tem('consultar_agenda')
+  if (!personalizado && !especiais) return []
   const linhas = ['### Eventos']
 
   // Fronteira: os dois tipos tem "evento" no nome e nao se misturam.
@@ -176,21 +184,12 @@ function secaoEventos(p: Nomes, tem: (n: string) => boolean, proprio: (n: string
     }
   } else if (especiais) {
     linhas.push(
-      `- Programação e eventos especiais da casa (show, réveillon, data comemorativa): use ${especiais}. Repita datas, valores e links exatamente como vierem.`
+      agenda
+        ? `- Eventos especiais da casa com reserva (show, réveillon, data comemorativa): use ${especiais}. Repita datas, valores e links exatamente como vierem. Atração e DJ de um dia comum vêm de consultar_agenda.`
+        : `- Programação e eventos especiais da casa (show, réveillon, data comemorativa): use ${especiais}. Repita datas, valores e links exatamente como vierem.`
     )
   }
 
-  if (tem('consultar_eventos')) {
-    linhas.push(
-      '- Se o cliente perguntar sobre eventos, shows, festas, datas especiais ou programação: chame consultar_eventos sem parâmetro e mostre a lista (nome, data e valor). Quando ele escolher um, chame consultar_eventos com o evento: os detalhes vêm e as fotos são enviadas sozinhas.',
-      '- Não invente evento, data, valor ou vagas: use só o que consultar_eventos devolver.'
-    )
-  }
-  if (tem('registrar_inscricao_evento')) {
-    linhas.push(
-      '- Para inscrever: peça o nome, quantas pessoas vão e os dados extras que o evento pedir. Confirme com o cliente e só então chame registrar_inscricao_evento. Informe o que a ferramenta devolver (inclusive vagas restantes).'
-    )
-  }
   if (personalizado) {
     const regras = proprio('encaminhar_para_eventos')
     if (regras?.length) linhas.push(...regras)
@@ -208,6 +207,11 @@ function secaoDuvidas(p: Nomes, tem: (n: string) => boolean): string[] {
   const info = citar(p.info_casa)
   if (!faq && !info) return []
   const linhas = ['### Dúvidas sobre a casa']
+  if (tem('consultar_agenda')) {
+    linhas.push(
+      '- Entrada ou rodízio de uma data, atração, DJ ou banda: chame consultar_agenda com a data (veja "Qual ferramenta usar"). O que ela trouxer para a data vale mais que os preços abaixo.'
+    )
+  }
   if (faq && info) {
     linhas.push(
       `- Horários e turnos de funcionamento, antecedência e regras de reserva: chame ${info} (sistema de reservas). Neste assunto ele vale mais que a base de conhecimento.`,
@@ -234,6 +238,67 @@ function secaoDuvidas(p: Nomes, tem: (n: string) => boolean): string[] {
       '- Responda só com o que vier. Se não vier a resposta, diga que vai confirmar com a equipe; não complete com suposição.'
     )
   }
+  return linhas
+}
+
+/**
+ * Qual ferramenta usar entre sistema de reservas, Agenda da casa e evento
+ * personalizado (so quando consultar_agenda esta ligada). Fecha o ciclo das
+ * tres frentes: combinacoes, conflitos e datas.
+ */
+function secaoQualFerramenta(p: Nomes, tem: (n: string) => boolean): string[] {
+  if (!tem('consultar_agenda')) return []
+  const reservas = temReservaExterna(p)
+  const disp = citar(p.disponibilidade)
+  const criar = citar(p.criar)
+  const nomesReservas = citar([...new Set([...(p.disponibilidade ?? []), ...(p.criar ?? []), ...(p.eventos_especiais ?? [])])])
+  const personalizado = tem('encaminhar_para_eventos')
+  const linhas = ['### Qual ferramenta usar']
+  if (reservas) {
+    linhas.push(
+      `- Sistema de reservas${nomesReservas ? ` (${nomesReservas})` : ''}: vaga, horários de funcionamento e de reserva, dia fechado, evento especial da programação com reserva paga, e criar, alterar ou cancelar reserva.`
+    )
+  }
+  linhas.push('- consultar_agenda: o que acontece num dia (atração, DJ, banda) e valores que mudam por data (entrada, rodízio).')
+  if (personalizado) {
+    linhas.push(
+      '- encaminhar_para_eventos (evento personalizado): o cliente quer montar o próprio evento (cardápio fechado, corporativo, casamento, fechar o espaço). Siga a regra de evento personalizado.'
+    )
+  }
+  linhas.push('Combinações:')
+  if (reservas && disp) {
+    linhas.push(
+      `- Programação + reserva (ex.: "quem toca sexta? quero reservar pra 4"): chame consultar_agenda e ${disp} com a mesma data, na mesma resposta. Responda primeiro a programação, numa frase, e siga o roteiro de reservas.`
+    )
+  }
+  if (reservas && criar) {
+    linhas.push(
+      `- Só reserva: quando ${criar} confirmar, a programação do dia já vem junto no resultado. Conte uma única vez, numa frase curta; se já foi dita nesta conversa, não repita. Não chame consultar_agenda só para isso.`
+    )
+  }
+  if (personalizado) {
+    linhas.push(
+      '- Programação + evento personalizado (ex.: "quero fechar o espaço sexta, quem toca?"): pode informar a programação se o cliente perguntou, mas não prometa nada sobre o evento. Siga a regra de evento personalizado.'
+    )
+  }
+  if (reservas) {
+    linhas.push(
+      '- Evento da programação com reserva paga (ex.: réveillon): é reserva, não evento personalizado. Valor e reserva vêm do sistema de reservas; atração e DJ, de consultar_agenda.',
+      'Conflitos:',
+      '- Se o sistema de reservas disser fechado ou sem vaga, isso vale. Informe a programação se o cliente perguntou, mas não prometa lugar.',
+      '- Valor de evento com reserva paga vem só do sistema de reservas. Entrada e rodízio vêm só de consultar_agenda. Se a agenda trouxer valor para a data, ele vale mais que os preços do texto do agente e a base de conhecimento.'
+    )
+  } else {
+    linhas.push(
+      'Conflitos:',
+      '- Entrada e rodízio vêm de consultar_agenda. Se a agenda trouxer valor para a data, ele vale mais que os preços do texto do agente e a base de conhecimento.'
+    )
+  }
+  linhas.push(
+    'Datas:',
+    '- Consulte a data que o cliente disse, convertida pelo calendário. Período ("fim de semana", "essa semana"): até 7 dias. Sem data, pergunte.',
+    '- Nunca use informação de outra data nem responda de memória. Nunca diga ao cliente o que vier marcado como nota interna.'
+  )
   return linhas
 }
 
@@ -273,6 +338,7 @@ export function montarRoteiro(ferramentas: FerramentaDoRoteiro[]): string {
   }
 
   const blocos = [
+    secaoQualFerramenta(porPapel, tem),
     secaoReservas(porPapel, tem),
     secaoEventos(porPapel, tem, proprio),
     secaoDuvidas(porPapel, tem),

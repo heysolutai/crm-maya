@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
-import { useEvents } from '@/hooks/useEvents';
 import { AbilityRow, AmberHint } from './AbilityRow';
 import type { NativeToolState } from './types';
 import { useSaveNativeTools } from './useIntegrations';
@@ -16,9 +15,6 @@ interface Props {
   canEdit: boolean;
 }
 
-/** Habilidades que falam dos eventos do restaurante. */
-const EVENT_TOOLS = ['consultar_eventos', 'registrar_inscricao_evento'];
-
 /** Encaminhamentos: as regras (quando, o que responder, quem avisar) ficam no CRM. */
 const REGRAS_DO_CRM: Record<string, 'atendimento' | 'eventos'> = {
   transferir_para_humano: 'atendimento',
@@ -28,9 +24,6 @@ const REGRAS_DO_CRM: Record<string, 'atendimento' | 'eventos'> = {
 /** Uma linha por habilidade, cada chave salva na hora. */
 export function NativeToolsSection({ native, tools, canEdit }: Props) {
   const saveNative = useSaveNativeTools();
-  const { data: events, isSuccess: eventosCarregados } = useEvents();
-  const semEventos = eventosCarregados && (events?.length ?? 0) === 0;
-
   const alternar = (tool: NativeToolState, ligar: boolean) => {
     const proxima = native
       .filter((t) => (t.name === tool.name ? ligar : t.enabled))
@@ -56,14 +49,6 @@ export function NativeToolsSection({ native, tools, canEdit }: Props) {
             disabled={!canEdit}
             onChange={(v) => alternar(tool, v)}
           >
-            {tool.enabled && EVENT_TOOLS.includes(tool.name) && semEventos && (
-              <AmberHint>
-                Você ainda não cadastrou nenhum evento.{' '}
-                <Link href="/app/events" className="font-medium underline">
-                  Cadastrar um evento
-                </Link>
-              </AmberHint>
-            )}
             {tool.name === 'transferir_para_humano' && !tool.enabled && (
               <AmberHint>Recomendado deixar ligado.</AmberHint>
             )}

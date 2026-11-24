@@ -5,7 +5,7 @@ import { publishEvent } from '@/lib/realtime'
 import { generateEmbedding, resolveOpenAiKey } from '@/lib/ai/embeddings'
 import { searchFaq } from '@/lib/vector-db'
 import { registrarReserva } from './post-actions'
-import { consultarEventos, registrarInscricaoEvento } from './eventos'
+import { consultarAgenda } from './agenda'
 import { abrirSolicitacao, regrasDaIA, respostaParaIA, type DadosSolicitacao } from '@/lib/solicitacoes/servico'
 import { REGRA_ATENDIMENTO_PADRAO, REGRA_EVENTO_PADRAO } from '@/lib/solicitacoes/regras-padrao'
 import { valorEmReais } from '@/lib/solicitacoes/funis'
@@ -346,16 +346,15 @@ const registrarReservaNativa: NativeTool = {
   },
 }
 
-export const NATIVE_TOOLS: NativeTool[] = [buscarConhecimento, transferirParaHumano, encaminharParaEventos]
+export const NATIVE_TOOLS: NativeTool[] = [buscarConhecimento, consultarAgenda, transferirParaHumano, encaminharParaEventos]
 
 /**
- * Aposentadas no produto restaurante: reservas (normais e especiais) e as
- * datas com eventos especiais vem do Reserve Maya (MCP). O CRM fica com os
- * eventos PERSONALIZADOS e os encaminhamentos. Fora de NATIVE_TOOLS, nao
- * aparecem na tela nem chegam a IA, mesmo para quem as tinha ligado. O codigo
- * e os dados ficam, caso voltem.
+ * Aposentadas no produto restaurante: reservas (normais e especiais) vem do
+ * Reserve Maya (MCP). Fora de NATIVE_TOOLS, nao aparecem na tela nem chegam a
+ * IA, mesmo para quem as tinha ligado. (Os eventos com fotos e inscricao do CRM
+ * sairam na v1.76: atracao e valores do dia ficam na Agenda da casa.)
  */
-export const NATIVE_TOOLS_APOSENTADAS: NativeTool[] = [registrarReservaNativa, consultarEventos, registrarInscricaoEvento]
+export const NATIVE_TOOLS_APOSENTADAS: NativeTool[] = [registrarReservaNativa]
 
 export const NATIVE_TOOL_NAMES = NATIVE_TOOLS.map((t) => t.name)
 

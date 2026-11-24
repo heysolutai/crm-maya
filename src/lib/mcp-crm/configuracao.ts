@@ -7,6 +7,7 @@ import { listarRegras } from '@/lib/solicitacoes/servico'
 import { limparCacheEquipe } from '@/lib/solicitacoes/avisos'
 import { enabledNativeNames, NATIVE_TOOLS, NATIVE_TOOL_NAMES } from '@/lib/ai-tools/native'
 import { listCompanyTools, modoDe } from '@/lib/ai-tools/registry'
+import { desfazerDaAgenda } from '@/lib/agenda/servico'
 
 /**
  * Configuracao do restaurante que o MCP do Hermes altera: base de
@@ -35,7 +36,7 @@ export class ErroConfig extends Error {
 
 export interface ResultadoAlteracao {
   simulado: boolean
-  entidade: 'faq' | 'regra' | 'ferramentas'
+  entidade: 'faq' | 'regra' | 'ferramentas' | 'agenda' | 'agenda_categoria'
   acao: string
   id: string | null
   antes: Record<string, unknown> | null
@@ -586,6 +587,8 @@ export async function desfazerAlteracao(companyId: string, e: EntradaDesfazer): 
   if (!c) throw new ErroConfig('Alteração não encontrada neste restaurante. Use listar_alteracoes.', 404)
   if (c.undoneAt) throw new ErroConfig('Esta alteração já foi desfeita.', 409)
   if (c.action === 'desfazer') throw new ErroConfig('Esta já é uma volta. Para refazer, faça a alteração de novo.', 409)
+  // Agenda da casa (regras e categorias): a volta mora com ela (src/lib/agenda/servico.ts).
+  if (c.entity === 'agenda' || c.entity === 'agenda_categoria') return desfazerDaAgenda(companyId, c, { motivo: e.motivo, simular: e.simular })
 
   const antes = c.before ? comoRecord(c.before) : null
   const depois = c.after ? comoRecord(c.after) : null

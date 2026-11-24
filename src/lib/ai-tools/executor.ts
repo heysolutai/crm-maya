@@ -7,6 +7,7 @@ import { ErroRpcMcp, mcpChamarFerramenta } from './mcp'
 import { validateArgs } from './params'
 import { runPostActions } from './post-actions'
 import { resolverAgenteDaConversa } from '@/lib/maestro/agente'
+import { comProgramacaoDoDia } from '@/lib/agenda/reserva'
 import { cabeNoModo, MODO_LEGIVEL, modoDe, resolveCompanyTool, type ResolvedTool } from './registry'
 import { decryptConfig, decryptHeaders } from './secrets'
 import { renderText, renderValue, type TemplateVars } from './template'
@@ -330,8 +331,16 @@ export async function executeTool(input: ExecuteInput): Promise<ExecuteResult> {
         : await tool.native.run(ctx, validacao.args as Record<string, string | number | boolean>)
       return registrar(r)
     }
-    if (tool.mcp) return registrar(await runMcp(tool, ctx, validacao.args))
-    return registrar(await runIntegration(tool, ctx, validacao.args as Record<string, string | number | boolean>, !input.test))
+    // Reserva confirmada: a programacao do dia (Agenda da casa) vem junto (src/lib/agenda/reserva.ts).
+    if (tool.mcp) return registrar(await comProgramacaoDoDia(input.companyId, tool, validacao.args, await runMcp(tool, ctx, validacao.args)))
+    return registrar(
+      await comProgramacaoDoDia(
+        input.companyId,
+        tool,
+        validacao.args,
+        await runIntegration(tool, ctx, validacao.args as Record<string, string | number | boolean>, !input.test)
+      )
+    )
   } catch (error) {
     console.error('[ai-tools] erro ao executar', tool.name, error)
     return registrar({

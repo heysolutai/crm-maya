@@ -1,0 +1,641 @@
+import { Prisma, type AgendaRule } from '@prisma/client'
+import { z } from 'zod'
+import { prisma } from '@/lib/db'
+import {
+  CATEGORIAS_PADRAO,
+  MAX_DIAS_CONSULTA,
+  dataValida,
+  descreverQuando,
+  diasEntre,
+  hojeNaCasa,
+  lerDiaDaSemana,
+  problemasDaRegra,
+  regraVencida,
+  regrasEmConflito,
+  resolverDia,
+  respostaDaConsulta,
+  somarDias,
+  type Categoria,
+  type DiaDaAgenda,
+  type RegraAgenda,
+  type TipoRegra,
+} from './regras'
+
+/**
+ * Agenda da casa com banco: ler, consultar por data e alterar (em lote, com
+ * previa, versao, historico e desfazer). Uma camada so, reutilizada pelo MCP do
+ * Hermes (super-admin) e, depois, pelo MCP dos donos e pela tela: quem chama
+ * decide a permissao; aqui tudo e filtrado pelo companyId recebido.
+ */
+
+/** Erro com frase pronta (validacao, conflito, versao): a rota devolve como esta. */
+export class ErroAgenda extends Error {
+  readonly status: 400 | 404 | 409
+
+  constructor(message: string, status: 400 | 404 | 409 = 400) {
+    super(message)
+    this.name = 'ErroAgenda'
+    this.status = status
+  }
+}
+
+/** Quem alterou: o historico guarda (Hermes hoje; o dono pelo MCP dele depois). */
+export type OrigemAlteracao = 'mcp' | 'dono' | 'tela'
+
+const MAX_CATEGORIAS_PROPRIAS = 20
+const versaoDe = (d: Date) => d.toISOString()
+const json = (v: unknown) => v as Prisma.InputJsonValue
+const paraBanco = (iso: string | null) => (iso ? new Date(`${iso}T00:00:00.000Z`) : null)
+const doBanco = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null)
+
+function daLinha(l: AgendaRule): RegraAgenda {
+  return {
+    id: l.id,
+    categoria: l.category,
+    tipo: l.kind as TipoRegra,
+    inicio: doBanco(l.startDate),
+    fim: doBanco(l.endDate),
+    diasSemana: [...l.weekdays].sort((a, b) => a - b),
+    textoCliente: l.clientText,
+    notaInterna: l.internalNote,
+    ativa: l.isActive,
+    atualizadaEm: l.updatedAt.toISOString(),
+  }
+}
+
+/** O que vai no historico (antes/depois) e na previa. */
+export interface FotoRegra {
+  categoria: string
+  tipo: TipoRegra
+  inicio: string | null
+  fim: string | null
+  diasSemana: number[]
+  textoCliente: string
+  notaInterna: string | null
+  ativa: boolean
+}
+
+function foto(r: Omit<RegraAgenda, 'id' | 'atualizadaEm'>): FotoRegra {
+  return {
+    categoria: r.categoria,
+    tipo: r.tipo,
+    inicio: r.inicio,
+    fim: r.fim,
+    diasSemana: [...r.diasSemana].sort((a, b) => a - b),
+    textoCliente: r.textoCliente,
+    notaInterna: r.notaInterna,
+    ativa: r.ativa,
+  }
+}
+
+const mesmaFoto = (a: FotoRegra, b: FotoRegra) => JSON.stringify(foto(a)) === JSON.stringify(foto(b))
+
+function dadosDaFoto(f: FotoRegra) {
+  return {
+    category: f.categoria,
+    kind: f.tipo,
+    startDate: paraBanco(f.inicio),
+    endDate: paraBanco(f.fim),
+    weekdays: f.diasSemana,
+    clientText: f.textoCliente,
+    internalNote: f.notaInterna,
+    isActive: f.ativa,
+  }
+}
+
+// ─── Leitura ────────────────────────────────────────────────────────────
+
+/** Categorias da casa: as padrao e as proprias (na ordem: padrao, depois por nome). */
+export async function categoriasDaCasa(companyId: string): Promise<Categoria[]> {
+  const proprias = await prisma.agendaCategory.findMany({ where: { companyId }, orderBy: { name: 'asc' } })
+  return [
+    ...CATEGORIAS_PADRAO.map((c) => ({ chave: c.chave, nome: c.nome, padrao: true })),
+    ...proprias.map((c) => ({ chave: c.key, nome: c.name, padrao: false })),
+  ]
+}
+
+async function regrasDaCasa(companyId: string, so: { ativas?: boolean } = {}): Promise<RegraAgenda[]> {
+  const linhas = await prisma.agendaRule.findMany({
+    where: { companyId, ...(so.ativas ? { isActive: true } : {}) },
+    orderBy: { createdAt: 'asc' },
+  })
+  return linhas.map(daLinha)
+}
+
+/** O dia resolvido (para o bloco da confirmacao de reserva). */
+export async function diaDaAgenda(companyId: string, iso: string): Promise<DiaDaAgenda> {
+  const [regras, categorias] = await Promise.all([regrasDaCasa(companyId, { ativas: true }), categoriasDaCasa(companyId)])
+  return resolverDia(regras, iso, categorias)
+}
+
+/**
+ * consultar_agenda (IA e MCP): uma data, ou um periodo de ate 7 dias. Nunca
+ * devolve data passada (periodo que comeca no passado comeca hoje).
+ */
+export async function consultarAgendaParaIA(
+  companyId: string,
+  args: { data?: unknown; data_inicio?: unknown; data_fim?: unknown },
+  agora: Date = new Date()
+): Promise<{ ok: boolean; result: string; error?: string; dias?: DiaDaAgenda[] }> {
+  const hoje = hojeNaCasa(agora)
+  const data = typeof args.data === 'string' ? args.data.trim() : ''
+  const ini = typeof args.data_inicio === 'string' ? args.data_inicio.trim() : ''
+  const fimBruto = typeof args.data_fim === 'string' ? args.data_fim.trim() : ''
+  let inicio = data || ini || fimBruto
+  let fim = data || fimBruto || ini
+  if (!inicio) {
+    return { ok: false, result: 'Informe a data que o cliente disse (AAAA-MM-DD). Se ele não disse, pergunte qual dia interessa.', error: 'sem data' }
+  }
+  if (!dataValida(inicio) || !dataValida(fim)) {
+    return { ok: false, result: 'Data inválida. Use AAAA-MM-DD, convertendo pelo calendário o que o cliente disse.', error: 'data invalida' }
+  }
+  if (fim < inicio) [inicio, fim] = [fim, inicio]
+  if (diasEntre(inicio, fim) + 1 > MAX_DIAS_CONSULTA) {
+    return {
+      ok: false,
+      result: `Período longo demais (no máximo ${MAX_DIAS_CONSULTA} dias). Pergunte ao cliente qual data ou semana interessa.`,
+      error: 'periodo longo',
+    }
+  }
+  if (fim < hoje) {
+    return { ok: false, result: 'Essa data já passou. Pergunte ao cliente qual data interessa.', error: 'data passada' }
+  }
+  if (inicio < hoje) inicio = hoje
+
+  const [regras, categorias] = await Promise.all([regrasDaCasa(companyId, { ativas: true }), categoriasDaCasa(companyId)])
+  const dias: DiaDaAgenda[] = []
+  for (let d = inicio; d <= fim; d = somarDias(d, 1)) dias.push(resolverDia(regras, d, categorias))
+  return { ok: true, result: respostaDaConsulta(dias), dias }
+}
+
+/** A regra vale em algum dia de [de, ate]? (filtro da listagem) */
+function cruzaPeriodo(r: RegraAgenda, de: string, ate: string): boolean {
+  if (r.tipo === 'data') return !!r.inicio && de <= r.inicio && r.inicio <= ate
+  return (r.inicio ?? '0000-01-01') <= ate && de <= (r.fim ?? '9999-12-31')
+}
+
+export async function listarAgenda(
+  companyId: string,
+  filtros: { categoria?: string; de?: string; ate?: string; incluirVencidas?: boolean } = {}
+) {
+  const hoje = hojeNaCasa()
+  const [regras, categorias] = await Promise.all([regrasDaCasa(companyId), categoriasDaCasa(companyId)])
+  const nome = new Map(categorias.map((c) => [c.chave, c.nome]))
+  const de = filtros.de && dataValida(filtros.de) ? filtros.de : null
+  const ate = filtros.ate && dataValida(filtros.ate) ? filtros.ate : de
+  return {
+    hoje,
+    categorias,
+    regras: regras
+      .filter((r) => !filtros.categoria || r.categoria === filtros.categoria)
+      .filter((r) => filtros.incluirVencidas || !regraVencida(r, hoje))
+      .filter((r) => !de || !ate || cruzaPeriodo(r, de, ate))
+      .map((r) => ({
+        id: r.id,
+        // A versao e o updatedAt (o mesmo que atualizadaEm): e o que editar/remover exige.
+        versao: r.atualizadaEm,
+        categoria: r.categoria,
+        nomeCategoria: nome.get(r.categoria) ?? r.categoria,
+        tipo: r.tipo,
+        quando: descreverQuando(r),
+        inicio: r.inicio,
+        fim: r.fim,
+        diasSemana: r.diasSemana,
+        textoCliente: r.textoCliente,
+        notaInterna: r.notaInterna,
+        ativa: r.ativa,
+        vencida: regraVencida(r, hoje),
+      })),
+  }
+}
+
+// ─── Alteracao das regras (em lote) ─────────────────────────────────────
+
+const dataOpcional = z.string().trim().max(10).nullable().optional()
+const camposDaRegra = {
+  categoria: z.string().trim().min(1).max(60),
+  tipo: z.enum(['data', 'periodo', 'semanal']),
+  /** tipo data: o dia (o mesmo que `inicio`). */
+  data: dataOpcional,
+  inicio: dataOpcional,
+  fim: dataOpcional,
+  dias_semana: z.array(z.union([z.string().max(20), z.number().int()])).max(7).optional(),
+  texto_cliente: z.string().trim().min(1).max(500),
+  nota_interna: z.string().trim().max(500).nullable().optional(),
+  ativa: z.boolean().optional(),
+}
+
+const operacaoSchema = z.discriminatedUnion('acao', [
+  z.object({ acao: z.literal('criar'), ...camposDaRegra }),
+  z.object({
+    acao: z.literal('editar'),
+    id: z.string().uuid(),
+    versao: z.string().min(10).max(40),
+    categoria: camposDaRegra.categoria.optional(),
+    tipo: camposDaRegra.tipo.optional(),
+    data: dataOpcional,
+    inicio: dataOpcional,
+    fim: dataOpcional,
+    dias_semana: camposDaRegra.dias_semana,
+    texto_cliente: camposDaRegra.texto_cliente.optional(),
+    nota_interna: camposDaRegra.nota_interna,
+    ativa: camposDaRegra.ativa,
+  }),
+  z.object({ acao: z.literal('remover'), id: z.string().uuid(), versao: z.string().min(10).max(40) }),
+])
+
+export const alterarAgendaSchema = z.object({
+  motivo: z.string().trim().min(3).max(300),
+  simular: z.boolean().default(true),
+  /** Ate 50 de uma vez (migracao de tabela): todas ou nenhuma. */
+  operacoes: z.array(operacaoSchema).min(1).max(50),
+})
+export type EntradaAgenda = z.infer<typeof alterarAgendaSchema>
+type Operacao = z.infer<typeof operacaoSchema>
+
+export interface PassoAgenda {
+  acao: 'criar' | 'editar' | 'remover'
+  /** null na previa de criar (o id nasce ao gravar). */
+  id: string | null
+  antes: FotoRegra | null
+  depois: FotoRegra | null
+  quando?: string
+  /** Id da ConfigChange (so aplicada): e o que desfazer_alteracao recebe. */
+  alteracaoId?: string
+  versao?: string
+}
+
+export interface ResultadoAgenda {
+  simulado: boolean
+  passos: PassoAgenda[]
+}
+
+/** Dias da semana do pedido -> 0..6 (problema se algum nao for reconhecido). */
+function lerDias(lista: (string | number)[] | undefined, problemas: string[], rotulo: string): number[] | undefined {
+  if (!lista) return undefined
+  const dias: number[] = []
+  for (const v of lista) {
+    const d = lerDiaDaSemana(v)
+    if (d === null) problemas.push(`${rotulo}: dia da semana "${v}" não reconhecido (use domingo, segunda... sábado)`)
+    else dias.push(d)
+  }
+  return dias
+}
+
+/** Pedido de criar/editar -> regra completa (editar parte da atual). */
+function montarRegra(op: Exclude<Operacao, { acao: 'remover' }>, atual: FotoRegra | null, problemas: string[], rotulo: string): FotoRegra {
+  const tipo = (op.tipo ?? atual?.tipo ?? 'data') as TipoRegra
+  const mudouTipo = !!atual && !!op.tipo && op.tipo !== atual.tipo
+  const base = mudouTipo ? null : atual
+  const dataDoPedido = op.data ?? op.inicio
+  const inicio = dataDoPedido !== undefined ? dataDoPedido || null : (base?.inicio ?? null)
+  const fim = tipo === 'data' ? null : op.fim !== undefined ? op.fim || null : (base?.fim ?? null)
+  const dias = tipo === 'semanal' ? (lerDias(op.dias_semana, problemas, rotulo) ?? base?.diasSemana ?? []) : []
+  return {
+    categoria: op.categoria ?? atual?.categoria ?? '',
+    tipo,
+    inicio,
+    fim,
+    diasSemana: [...dias].sort((a, b) => a - b),
+    textoCliente: op.texto_cliente ?? atual?.textoCliente ?? '',
+    notaInterna: op.nota_interna !== undefined ? op.nota_interna || null : (atual?.notaInterna ?? null),
+    ativa: op.ativa ?? atual?.ativa ?? true,
+  }
+}
+
+/** "Entrada, toda sexta: R$ 30" (para citar a regra que conflita). */
+function citarRegra(r: RegraAgenda, categorias: Categoria[]): string {
+  const nome = categorias.find((c) => c.chave === r.categoria)?.nome ?? r.categoria
+  const id = r.id.startsWith('nova-') ? `nova regra do pedido (${r.id.slice(5)})` : `id ${r.id}`
+  return `"${nome}, ${descreverQuando(r)}: ${r.textoCliente}" (${id})`
+}
+
+/**
+ * Cria, edita ou remove regras. Todas as operacoes sao conferidas juntas
+ * (inclusive conflito entre elas) e gravadas juntas: ou todas, ou nenhuma.
+ * `simular` (padrao) so devolve a previa.
+ */
+export async function alterarAgenda(companyId: string, e: EntradaAgenda, origem: OrigemAlteracao = 'mcp'): Promise<ResultadoAgenda> {
+  const [categorias, linhas] = await Promise.all([categoriasDaCasa(companyId), prisma.agendaRule.findMany({ where: { companyId } })])
+  const porId = new Map(linhas.map((l) => [l.id, l]))
+  let estado: RegraAgenda[] = linhas.map(daLinha)
+  const tocadas = new Set<string>()
+  const problemas: string[] = []
+  const passos: (PassoAgenda & { linha?: AgendaRule })[] = []
+
+  e.operacoes.forEach((op, i) => {
+    const rotulo = `operação ${i + 1}`
+    if (op.acao !== 'criar') {
+      const linha = porId.get(op.id)
+      if (!linha) return void problemas.push(`${rotulo}: regra ${op.id} não encontrada neste restaurante (use listar_agenda)`)
+      if (versaoDe(linha.updatedAt) !== op.versao) {
+        return void problemas.push(`${rotulo}: a regra ${op.id} mudou depois da sua leitura; leia de novo (listar_agenda)`)
+      }
+      if (tocadas.has(op.id)) return void problemas.push(`${rotulo}: a regra ${op.id} aparece mais de uma vez no pedido`)
+      tocadas.add(op.id)
+      if (op.acao === 'remover') {
+        estado = estado.filter((r) => r.id !== op.id)
+        passos.push({ acao: 'remover', id: op.id, antes: foto(daLinha(linha)), depois: null, quando: descreverQuando(daLinha(linha)), linha })
+        return
+      }
+    }
+
+    const linha = op.acao === 'editar' ? porId.get(op.id)! : null
+    const antes = linha ? foto(daLinha(linha)) : null
+    const depois = montarRegra(op, antes, problemas, rotulo)
+    for (const p of problemasDaRegra(depois, categorias)) problemas.push(`${rotulo}: ${p}`)
+    if (antes && mesmaFoto(antes, depois)) problemas.push(`${rotulo}: os valores são iguais aos atuais (nada a alterar)`)
+    const id = linha?.id ?? `nova-${i + 1}`
+    for (const c of regrasEmConflito({ ...depois, id }, estado)) {
+      problemas.push(`${rotulo}: já existe ${citarRegra(c, categorias)} na mesma categoria e no mesmo tipo de data. Edite ou desative essa antes.`)
+    }
+    estado = [...estado.filter((r) => r.id !== id), { ...depois, id, atualizadaEm: new Date().toISOString() }]
+    passos.push({ acao: op.acao, id: linha?.id ?? null, antes, depois, quando: descreverQuando(depois), ...(linha ? { linha } : {}) })
+  })
+
+  if (problemas.length) throw new ErroAgenda(`Nada foi gravado. ${problemas.join(' | ')}`)
+  const limpar = (p: PassoAgenda & { linha?: AgendaRule }): PassoAgenda => {
+    const { linha: _linha, ...resto } = p
+    void _linha
+    return resto
+  }
+  if (e.simular) return { simulado: true, passos: passos.map(limpar) }
+
+  const gravados = await prisma.$transaction(async (tx) => {
+    const saida: PassoAgenda[] = []
+    for (const p of passos) {
+      if (p.acao === 'criar') {
+        const nova = await tx.agendaRule.create({ data: { companyId, ...dadosDaFoto(p.depois!) } })
+        const mudanca = await tx.configChange.create({
+          data: { companyId, entity: 'agenda', entityId: nova.id, action: 'criar', after: json(p.depois), reason: e.motivo, origin: origem },
+        })
+        saida.push({ ...limpar(p), id: nova.id, alteracaoId: mudanca.id, versao: versaoDe(nova.updatedAt) })
+        continue
+      }
+      const linha = p.linha!
+      if (p.acao === 'remover') {
+        const n = await tx.agendaRule.deleteMany({ where: { id: linha.id, companyId, updatedAt: linha.updatedAt } })
+        if (n.count === 0) throw new ErroAgenda('Uma regra mudou enquanto a alteração era gravada. Nada foi gravado; leia de novo.', 409)
+        const mudanca = await tx.configChange.create({
+          data: { companyId, entity: 'agenda', entityId: linha.id, action: 'apagar', before: json(p.antes), reason: e.motivo, origin: origem },
+        })
+        saida.push({ ...limpar(p), alteracaoId: mudanca.id })
+        continue
+      }
+      const n = await tx.agendaRule.updateMany({ where: { id: linha.id, companyId, updatedAt: linha.updatedAt }, data: dadosDaFoto(p.depois!) })
+      if (n.count === 0) throw new ErroAgenda('Uma regra mudou enquanto a alteração era gravada. Nada foi gravado; leia de novo.', 409)
+      const atual = await tx.agendaRule.findFirstOrThrow({ where: { id: linha.id, companyId } })
+      const mudanca = await tx.configChange.create({
+        data: { companyId, entity: 'agenda', entityId: linha.id, action: 'editar', before: json(p.antes), after: json(p.depois), reason: e.motivo, origin: origem },
+      })
+      saida.push({ ...limpar(p), alteracaoId: mudanca.id, versao: versaoDe(atual.updatedAt) })
+    }
+    return saida
+  })
+  return { simulado: false, passos: gravados }
+}
+
+// ─── Categorias proprias ────────────────────────────────────────────────
+
+export const alterarCategoriaSchema = z.object({
+  motivo: z.string().trim().min(3).max(300),
+  simular: z.boolean().default(true),
+  alteracao: z.discriminatedUnion('acao', [
+    z.object({ acao: z.literal('criar'), nome: z.string().trim().min(2).max(40) }),
+    z.object({ acao: z.literal('renomear'), chave: z.string().trim().min(1).max(60), nome: z.string().trim().min(2).max(40) }),
+    z.object({ acao: z.literal('apagar'), chave: z.string().trim().min(1).max(60) }),
+  ]),
+})
+export type EntradaCategoria = z.infer<typeof alterarCategoriaSchema>
+
+export interface ResultadoCategoria {
+  simulado: boolean
+  acao: 'criar' | 'renomear' | 'apagar'
+  chave: string
+  antes: { nome: string } | null
+  depois: { nome: string } | null
+  alteracaoId?: string
+}
+
+/** "Couvert artístico" -> "couvert_artistico" */
+function chaveDoNome(nome: string): string {
+  return (
+    nome
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '')
+      .slice(0, 50) || 'categoria'
+  )
+}
+
+export async function alterarCategoria(companyId: string, e: EntradaCategoria, origem: OrigemAlteracao = 'mcp'): Promise<ResultadoCategoria> {
+  const a = e.alteracao
+  const ehPadrao = (chave: string) => CATEGORIAS_PADRAO.some((c) => c.chave === chave)
+
+  if (a.acao === 'criar') {
+    const chave = chaveDoNome(a.nome)
+    if (ehPadrao(chave)) throw new ErroAgenda(`"${a.nome}" já é uma categoria padrão. Use a chave "${chave}".`, 409)
+    const [existe, total] = await Promise.all([
+      prisma.agendaCategory.findFirst({ where: { companyId, key: chave } }),
+      prisma.agendaCategory.count({ where: { companyId } }),
+    ])
+    if (existe) throw new ErroAgenda(`Já existe a categoria "${existe.name}" (chave ${chave}).`, 409)
+    if (total >= MAX_CATEGORIAS_PROPRIAS) throw new ErroAgenda(`No máximo ${MAX_CATEGORIAS_PROPRIAS} categorias próprias.`)
+    if (e.simular) return { simulado: true, acao: 'criar', chave, antes: null, depois: { nome: a.nome } }
+    const mudanca = await prisma.$transaction(async (tx) => {
+      const c = await tx.agendaCategory.create({ data: { companyId, key: chave, name: a.nome } })
+      return tx.configChange.create({
+        data: { companyId, entity: 'agenda_categoria', entityId: c.id, action: 'criar', after: json({ chave, nome: a.nome }), reason: e.motivo, origin: origem },
+      })
+    })
+    return { simulado: false, acao: 'criar', chave, antes: null, depois: { nome: a.nome }, alteracaoId: mudanca.id }
+  }
+
+  if (ehPadrao(a.chave)) throw new ErroAgenda('As categorias padrão (entrada, rodizio, atracao, observacao) não mudam.', 409)
+  const atual = await prisma.agendaCategory.findFirst({ where: { companyId, key: a.chave } })
+  if (!atual) throw new ErroAgenda(`Categoria "${a.chave}" não encontrada neste restaurante.`, 404)
+
+  if (a.acao === 'renomear') {
+    if (atual.name === a.nome) throw new ErroAgenda('O nome é igual ao atual. Nada foi alterado.')
+    if (e.simular) return { simulado: true, acao: 'renomear', chave: a.chave, antes: { nome: atual.name }, depois: { nome: a.nome } }
+    const mudanca = await prisma.$transaction(async (tx) => {
+      const n = await tx.agendaCategory.updateMany({ where: { id: atual.id, companyId, name: atual.name }, data: { name: a.nome } })
+      if (n.count === 0) throw new ErroAgenda('A categoria mudou enquanto a alteração era gravada. Leia de novo.', 409)
+      return tx.configChange.create({
+        data: {
+          companyId,
+          entity: 'agenda_categoria',
+          entityId: atual.id,
+          action: 'editar',
+          before: json({ chave: a.chave, nome: atual.name }),
+          after: json({ chave: a.chave, nome: a.nome }),
+          reason: e.motivo,
+          origin: origem,
+        },
+      })
+    })
+    return { simulado: false, acao: 'renomear', chave: a.chave, antes: { nome: atual.name }, depois: { nome: a.nome }, alteracaoId: mudanca.id }
+  }
+
+  const emUso = await prisma.agendaRule.count({ where: { companyId, category: a.chave } })
+  if (emUso) throw new ErroAgenda(`A categoria "${atual.name}" tem ${emUso} regra(s). Remova ou mude a categoria delas antes.`, 409)
+  if (e.simular) return { simulado: true, acao: 'apagar', chave: a.chave, antes: { nome: atual.name }, depois: null }
+  const mudanca = await prisma.$transaction(async (tx) => {
+    await tx.agendaCategory.deleteMany({ where: { id: atual.id, companyId } })
+    return tx.configChange.create({
+      data: { companyId, entity: 'agenda_categoria', entityId: atual.id, action: 'apagar', before: json({ chave: a.chave, nome: atual.name }), reason: e.motivo, origin: origem },
+    })
+  })
+  return { simulado: false, acao: 'apagar', chave: a.chave, antes: { nome: atual.name }, depois: null, alteracaoId: mudanca.id }
+}
+
+// ─── Desfazer (chamado por desfazerAlteracao, em mcp-crm/configuracao) ──
+
+const MUDOU_DEPOIS =
+  'O registro mudou depois desta alteração. Desfazer agora apagaria essa mudança: confira o estado atual (listar_agenda) e altere direto.'
+
+export interface ResultadoDesfazerAgenda {
+  simulado: boolean
+  entidade: 'agenda' | 'agenda_categoria'
+  acao: 'desfazer'
+  id: string | null
+  antes: Record<string, unknown> | null
+  depois: Record<string, unknown> | null
+  alteracaoId?: string
+  versao?: string
+}
+
+function comoFoto(v: Prisma.JsonValue | null): FotoRegra | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  return {
+    categoria: String(o.categoria ?? ''),
+    tipo: (o.tipo as TipoRegra) ?? 'data',
+    inicio: typeof o.inicio === 'string' ? o.inicio : null,
+    fim: typeof o.fim === 'string' ? o.fim : null,
+    diasSemana: Array.isArray(o.diasSemana) ? (o.diasSemana as number[]) : [],
+    textoCliente: String(o.textoCliente ?? ''),
+    notaInterna: typeof o.notaInterna === 'string' ? o.notaInterna : null,
+    ativa: o.ativa !== false,
+  }
+}
+
+/** Volta uma alteracao da agenda (regra ou categoria), so se nada mudou depois dela. */
+export async function desfazerDaAgenda(
+  companyId: string,
+  c: { id: string; entity: string; entityId: string | null; action: string; before: Prisma.JsonValue | null; after: Prisma.JsonValue | null },
+  e: { motivo: string; simular: boolean }
+): Promise<ResultadoDesfazerAgenda> {
+  const marcar = async (tx: Prisma.TransactionClient, novaId: string) => {
+    await tx.configChange.updateMany({ where: { id: c.id, companyId, undoneAt: null }, data: { undoneAt: new Date(), undoneById: novaId } })
+  }
+
+  if (c.entity === 'agenda_categoria') {
+    const antes = c.before as { chave?: string; nome?: string } | null
+    const depois = c.after as { chave?: string; nome?: string } | null
+    if (c.action === 'apagar') {
+      if (!antes?.chave || !antes.nome) throw new ErroAgenda('Sem o conteúdo anterior para recriar.', 409)
+      if (await prisma.agendaCategory.findFirst({ where: { companyId, key: antes.chave } })) {
+        throw new ErroAgenda('Já existe uma categoria com essa chave. Nada a desfazer.', 409)
+      }
+      if (e.simular) return { simulado: true, entidade: 'agenda_categoria', acao: 'desfazer', id: null, antes: null, depois: antes }
+      const nova = await prisma.$transaction(async (tx) => {
+        const cat = await tx.agendaCategory.create({ data: { companyId, key: antes.chave!, name: antes.nome! } })
+        const nova = await tx.configChange.create({
+          data: { companyId, entity: 'agenda_categoria', entityId: cat.id, action: 'desfazer', after: json(antes), reason: e.motivo },
+        })
+        await marcar(tx, nova.id)
+        return nova
+      })
+      return { simulado: false, entidade: 'agenda_categoria', acao: 'desfazer', id: null, antes: null, depois: antes, alteracaoId: nova.id }
+    }
+    const atual = c.entityId ? await prisma.agendaCategory.findFirst({ where: { id: c.entityId, companyId } }) : null
+    if (!atual || atual.name !== depois?.nome) throw new ErroAgenda(MUDOU_DEPOIS, 409)
+    if (c.action === 'criar') {
+      if (await prisma.agendaRule.count({ where: { companyId, category: atual.key } })) {
+        throw new ErroAgenda('A categoria já tem regras. Remova ou mude a categoria delas antes.', 409)
+      }
+      if (e.simular) return { simulado: true, entidade: 'agenda_categoria', acao: 'desfazer', id: atual.id, antes: { chave: atual.key, nome: atual.name }, depois: null }
+      const nova = await prisma.$transaction(async (tx) => {
+        await tx.agendaCategory.deleteMany({ where: { id: atual.id, companyId } })
+        const nova = await tx.configChange.create({
+          data: { companyId, entity: 'agenda_categoria', entityId: atual.id, action: 'desfazer', before: json({ chave: atual.key, nome: atual.name }), reason: e.motivo },
+        })
+        await marcar(tx, nova.id)
+        return nova
+      })
+      return { simulado: false, entidade: 'agenda_categoria', acao: 'desfazer', id: atual.id, antes: { chave: atual.key, nome: atual.name }, depois: null, alteracaoId: nova.id }
+    }
+    if (!antes?.nome) throw new ErroAgenda('Sem o nome anterior para voltar.', 409)
+    if (e.simular) return { simulado: true, entidade: 'agenda_categoria', acao: 'desfazer', id: atual.id, antes: { nome: atual.name }, depois: { nome: antes.nome } }
+    const nova = await prisma.$transaction(async (tx) => {
+      await tx.agendaCategory.updateMany({ where: { id: atual.id, companyId }, data: { name: antes.nome! } })
+      const nova = await tx.configChange.create({
+        data: { companyId, entity: 'agenda_categoria', entityId: atual.id, action: 'desfazer', before: json({ chave: atual.key, nome: atual.name }), after: json(antes), reason: e.motivo },
+      })
+      await marcar(tx, nova.id)
+      return nova
+    })
+    return { simulado: false, entidade: 'agenda_categoria', acao: 'desfazer', id: atual.id, antes: { nome: atual.name }, depois: { nome: antes.nome }, alteracaoId: nova.id }
+  }
+
+  // Regra.
+  const antes = comoFoto(c.before)
+  const depois = comoFoto(c.after)
+  const [categorias, todas] = await Promise.all([categoriasDaCasa(companyId), regrasDaCasa(companyId)])
+  const semConflito = (f: FotoRegra, id?: string) => {
+    const conflito = regrasEmConflito({ ...f, id }, todas)[0]
+    if (conflito) throw new ErroAgenda(`Desfazer criaria conflito com ${citarRegra(conflito, categorias)}. Edite ou desative essa antes.`, 409)
+  }
+
+  if (c.action === 'apagar') {
+    if (!antes) throw new ErroAgenda('Sem o conteúdo anterior para recriar.', 409)
+    semConflito(antes)
+    if (e.simular) return { simulado: true, entidade: 'agenda', acao: 'desfazer', id: null, antes: null, depois: { ...antes } }
+    const { regra, nova } = await prisma.$transaction(async (tx) => {
+      const regra = await tx.agendaRule.create({ data: { companyId, ...dadosDaFoto(antes) } })
+      const nova = await tx.configChange.create({
+        data: { companyId, entity: 'agenda', entityId: regra.id, action: 'desfazer', after: json(antes), reason: e.motivo },
+      })
+      await marcar(tx, nova.id)
+      return { regra, nova }
+    })
+    return { simulado: false, entidade: 'agenda', acao: 'desfazer', id: regra.id, antes: null, depois: { ...antes }, alteracaoId: nova.id, versao: versaoDe(regra.updatedAt) }
+  }
+
+  const linha = c.entityId ? await prisma.agendaRule.findFirst({ where: { id: c.entityId, companyId } }) : null
+  if (!linha) throw new ErroAgenda('A regra já não existe (foi removida depois). Nada a desfazer.', 409)
+  const agora = foto(daLinha(linha))
+  if (!depois || !mesmaFoto(agora, depois)) throw new ErroAgenda(MUDOU_DEPOIS, 409)
+
+  if (c.action === 'criar') {
+    if (e.simular) return { simulado: true, entidade: 'agenda', acao: 'desfazer', id: linha.id, antes: { ...agora }, depois: null }
+    const nova = await prisma.$transaction(async (tx) => {
+      const n = await tx.agendaRule.deleteMany({ where: { id: linha.id, companyId, updatedAt: linha.updatedAt } })
+      if (n.count === 0) throw new ErroAgenda(MUDOU_DEPOIS, 409)
+      const nova = await tx.configChange.create({
+        data: { companyId, entity: 'agenda', entityId: linha.id, action: 'desfazer', before: json(agora), reason: e.motivo },
+      })
+      await marcar(tx, nova.id)
+      return nova
+    })
+    return { simulado: false, entidade: 'agenda', acao: 'desfazer', id: linha.id, antes: { ...agora }, depois: null, alteracaoId: nova.id }
+  }
+
+  if (!antes) throw new ErroAgenda('Sem o conteúdo anterior para voltar.', 409)
+  semConflito(antes, linha.id)
+  if (e.simular) return { simulado: true, entidade: 'agenda', acao: 'desfazer', id: linha.id, antes: { ...agora }, depois: { ...antes } }
+  const { atual, nova } = await prisma.$transaction(async (tx) => {
+    const n = await tx.agendaRule.updateMany({ where: { id: linha.id, companyId, updatedAt: linha.updatedAt }, data: dadosDaFoto(antes) })
+    if (n.count === 0) throw new ErroAgenda(MUDOU_DEPOIS, 409)
+    const atual = await tx.agendaRule.findFirstOrThrow({ where: { id: linha.id, companyId } })
+    const nova = await tx.configChange.create({
+      data: { companyId, entity: 'agenda', entityId: linha.id, action: 'desfazer', before: json(agora), after: json(antes), reason: e.motivo },
+    })
+    await marcar(tx, nova.id)
+    return { atual, nova }
+  })
+  return { simulado: false, entidade: 'agenda', acao: 'desfazer', id: linha.id, antes: { ...agora }, depois: { ...antes }, alteracaoId: nova.id, versao: versaoDe(atual.updatedAt) }
+}

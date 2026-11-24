@@ -4,6 +4,7 @@ import { authenticate } from '@/lib/api/auth'
 import { isCompanyAdmin } from '@/lib/api/company-admin'
 import { handleApiError } from '@/lib/api/errors'
 import { ErroConfig } from './configuracao'
+import { ErroAgenda } from '@/lib/agenda/servico'
 
 /**
  * Guarda das rotas /api/mcp-config (configuracao que o MCP do Hermes altera).
@@ -35,8 +36,8 @@ export function dadosInvalidos(error: z.ZodError): NextResponse {
   return NextResponse.json({ error: `Dados invalidos. ${problemas.join(' | ')}` }, { status: 400 })
 }
 
-/** ErroConfig traz frase nossa (pode ir pro cliente); o resto vira erro generico. */
+/** ErroConfig/ErroAgenda trazem frase nossa (pode ir pro cliente); o resto vira erro generico. */
 export function responderErro(error: unknown, contexto: string): NextResponse {
-  if (error instanceof ErroConfig) return NextResponse.json({ error: error.message }, { status: error.status })
+  if (error instanceof ErroConfig || error instanceof ErroAgenda) return NextResponse.json({ error: error.message }, { status: error.status })
   return handleApiError(error, contexto)
 }

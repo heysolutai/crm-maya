@@ -3,7 +3,6 @@ import { prisma } from '@/lib/db'
 import { resolveOpenAiKey } from '@/lib/ai/embeddings'
 import { ESPERA_RESPOSTA_DA_IA, SEM_RESPOSTA_APOS_MS } from '@/lib/ai/motivos'
 import { falhasRecentesDeFerramentas, quandoFoi } from '@/lib/ai-tools/falhas'
-import { enabledNativeNames } from '@/lib/ai-tools/native'
 import { parseConfigFields } from '@/lib/ai-tools/secrets'
 import { collectPaths } from '@/lib/ai-tools/template'
 import { explicarErroConexao } from '@/lib/erros/envio'
@@ -398,43 +397,6 @@ const ferramentas: Verificacao = async (ctx) => {
   return itens
 }
 
-// ─── g. Eventos ligados sem evento cadastrado ───────────────────────────────
-
-const FERRAMENTAS_EVENTO = ['consultar_eventos', 'registrar_inscricao_evento']
-
-function inicioDeHojeSaoPaulo(): Date {
-  const dia = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) // AAAA-MM-DD
-  return new Date(`${dia}T00:00:00-03:00`)
-}
-
-const eventos: Verificacao = async (ctx) => {
-  const company = await prisma.company.findUnique({ where: { id: ctx.companyId }, select: { settings: true } })
-  const ligadas = enabledNativeNames(company?.settings)
-  if (!ligadas.some((n) => FERRAMENTAS_EVENTO.includes(n))) return []
-
-  // Mesmo criterio da IA (src/lib/ai-tools/eventos.ts): ativo e ainda nao passou.
-  const futuros = await prisma.specialEvent.count({
-    where: {
-      companyId: ctx.companyId,
-      isActive: true,
-      OR: [{ eventDate: null }, { eventDate: { gte: inicioDeHojeSaoPaulo() } }],
-    },
-  })
-  if (futuros > 0) return []
-
-  return [
-    {
-      id: 'eventos_sem_cadastro',
-      nivel: 'aviso',
-      titulo: 'Nenhum próximo evento cadastrado',
-      detalhe: 'Os eventos estão ligados para a IA, mas se um cliente perguntar, ela vai responder que não há nenhum.',
-      oQueFazer:
-        'Cadastre os próximos eventos do restaurante. Se não tiver eventos agora, desligue as opções de eventos em "Agente de IA" > "Ferramentas".',
-      acao: { label: 'Cadastrar evento', href: '/app/events' },
-    },
-  ]
-}
-
 /** Na ordem em que aparecem na tela (problemas sobem depois, na rota). */
 export const VERIFICACOES: { nome: string; rodar: Verificacao }[] = [
   { nome: 'conexao', rodar: conexao },
@@ -443,5 +405,4 @@ export const VERIFICACOES: { nome: string; rodar: Verificacao }[] = [
   { nome: 'entregas', rodar: entregas },
   { nome: 'integracoes', rodar: integracoes },
   { nome: 'ferramentas', rodar: ferramentas },
-  { nome: 'eventos', rodar: eventos },
 ]

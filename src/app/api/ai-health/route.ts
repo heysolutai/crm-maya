@@ -22,7 +22,7 @@ import { SELECT_INBOX, VERIFICACOES, type Contexto, type InboxVerificada } from 
 const querySchema = z.object({ inboxId: z.string().uuid().optional() })
 
 /** Telas que só o administrador abre (menu "Gestão"). */
-const SO_ADMIN = ['/app/inboxes', '/app/ai-registro', '/app/events']
+const SO_ADMIN = ['/app/inboxes', '/app/ai-registro']
 /** Atendimentos: administrador, gerente e atendente. */
 const ATENDIMENTO = ['/app/conversations']
 

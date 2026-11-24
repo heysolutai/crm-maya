@@ -5,6 +5,7 @@ import { buildTestContext } from '@/lib/ai-tools/context'
 import { validateArgs } from '@/lib/ai-tools/params'
 import { collectPaths } from '@/lib/ai-tools/template'
 import { papelDe } from '@/lib/ai-tools/roteiro'
+import { comProgramacaoDoDia } from '@/lib/agenda/reserva'
 import { explicarFalhaFerramenta, type FalhaFerramentaExplicada } from '@/lib/erros/ferramentas'
 import { resolverChave } from './agente'
 import { comoRecord, lerConfigMaestro, motivoModeloForaDoMaestro, type ConfigMaestro } from './config'
@@ -306,7 +307,12 @@ async function executarNoPlayground(
   // Simulacao sem acoes: o que nao e consulta nao executa (mostra o que seria feito).
   if (ctx.acoesReais === false && !ehConsulta(tool)) {
     return {
-      r: { ok: true, texto: textoAcaoSimulada(tool, validacao.args), simulada: true },
+      // Igual ao real: reserva confirmada ganha a programacao do dia (Agenda da casa).
+      r: {
+        ok: true,
+        texto: (await comProgramacaoDoDia(ctx.companyId, tool, validacao.args, { ok: true, result: textoAcaoSimulada(tool, validacao.args) })).result,
+        simulada: true,
+      },
       erro: null,
       httpStatus: null,
       ...base,

@@ -1,0 +1,29 @@
+import { consultarAgendaParaIA } from '@/lib/agenda/servico'
+import { MAX_DIAS_CONSULTA } from '@/lib/agenda/regras'
+import type { NativeTool } from './native'
+
+/**
+ * consultar_agenda: o que vale numa data (entrada, rodizio, atracao/DJ,
+ * observacao), ja resolvido pelo codigo (src/lib/agenda). Nunca horario, vaga
+ * ou reserva: isso e do sistema de reservas.
+ */
+export const consultarAgenda: NativeTool = {
+  name: 'consultar_agenda',
+  label: 'Consultar a Agenda da casa',
+  help: 'A IA consulta o que vale em cada data (entrada, rodízio, atração, DJ), cadastrado na Agenda da casa.',
+  description:
+    'Consulta a Agenda da casa: o que vale numa data (valor de entrada ou de rodízio, atração, DJ, banda, observação do dia). ' +
+    `Informe a data que o cliente disse (data, AAAA-MM-DD) ou um período de até ${MAX_DIAS_CONSULTA} dias (data_inicio e data_fim). ` +
+    'Não serve para horário, vaga, dia fechado ou reserva: isso é do sistema de reservas.',
+  promptHint: 'O que acontece num dia e valores que mudam por data vêm de consultar_agenda. Nunca responda de memória.',
+  parameters: [
+    { key: 'data', type: 'date', description: 'O dia que o cliente disse (AAAA-MM-DD)', required: false },
+    { key: 'data_inicio', type: 'date', description: `Início de um período (até ${MAX_DIAS_CONSULTA} dias)`, required: false },
+    { key: 'data_fim', type: 'date', description: 'Fim do período', required: false },
+  ],
+  isWrite: false,
+  async run(ctx, args) {
+    const r = await consultarAgendaParaIA(ctx.empresa.id, args)
+    return { ok: r.ok, result: r.result, ...(r.error ? { error: r.error } : {}) }
+  },
+}

@@ -76,11 +76,19 @@ PROMPT DO AGENTE
 ONDE FICA CADA INFORMAÇÃO
 - Restaurante Reserve Maya: horários, turnos, regras e limites de reserva e eventos especiais (com reserva paga) vêm SÓ do Reserve Maya, em tempo real, pelas ferramentas. Nunca escreva isso no prompt nem na base de conhecimento (esses campos ficam bloqueados).
 - Preços da casa (entrada, couvert, consumação mínima, taxa de serviço): ficam SÓ aqui, no campo precos do modo simples ou na base de conhecimento. O Reserve Maya informa só os valores de eventos especiais.
+- Valores que MUDAM POR DATA (entrada de sexta, rodízio de feriado) e a programação do dia (atração, DJ, banda): Agenda da casa (alterar_agenda), não o prompt nem a base.
 - Endereço: o Reserve Maya vale primeiro; se lá estiver vazio, a IA usa o campo endereco do prompt ou a base de conhecimento. Preencha aqui só se o Reserve Maya ainda não tiver (confira lá antes).
 - Base de conhecimento: perguntas e respostas fixas da casa (pagamento, pet, estacionamento, rolha, capacidade de eventos...). É a do Chat; o FAQ do link de reservas é outro, do Reserve Maya.
 - Saudação inicial, tom, limitações, links e o jeito da casa: campos do modo simples.
 - Quando encaminhar para eventos personalizados ou para um atendente, o que perguntar antes e o que responder: regras de encaminhamento (listar_regras / alterar_regra), não o prompt.
-- Reservas (criar, consultar, alterar, cancelar) não passam por este MCP: são do Reserve Maya.`;
+- Reservas (criar, consultar, alterar, cancelar) não passam por este MCP: são do Reserve Maya.
+
+AGENDA DA CASA (o que vale em cada data)
+- Guarda só informação de atendimento por data: valor de entrada, rodízio, atração/DJ/banda, observação. NUNCA horário, vaga, dia fechado, reserva ou evento com reserva paga: isso é do Reserve Maya.
+- Quando vale: tipo "data" (um dia), "periodo" (início e fim) ou "semanal" (dias da semana, com vigência opcional). No mesmo dia, por categoria: data > período > semanal. Categorias diferentes se somam (entrada + DJ).
+- Duas regras da mesma categoria e do mesmo tipo valendo no mesmo dia são recusadas: edite ou desative a que já existe.
+- Texto para o cliente: só o valor ou a atração ("R$ 30 por pessoa", "DJ Fulano a partir das 21h"); a IA fala "Entrada: R$ 30 por pessoa". Nota interna: a IA lê, mas não conta ao cliente (nunca coloque nada que não pode vazar).
+- Para a IA usar, ligue consultar_agenda em ligar_ferramentas. Para migrar uma tabela do NicoChat: todas as regras numa chamada de alterar_agenda (até 50), prévia, aprovação e aplicar. Confira com consultar_agenda o que a IA recebe numa data.`;
 
 /**
  * Monta um servidor MCP ja com as ferramentas registradas.
@@ -196,7 +204,13 @@ function linhasDaMudanca(r) {
   return linhas;
 }
 
-const ENTIDADE = { faq: 'Base de conhecimento', regra: 'Regra de encaminhamento', ferramentas: 'Ferramentas nativas' };
+const ENTIDADE = {
+  faq: 'Base de conhecimento',
+  regra: 'Regra de encaminhamento',
+  ferramentas: 'Ferramentas nativas',
+  agenda: 'Agenda da casa (regra)',
+  agenda_categoria: 'Agenda da casa (categoria)',
+};
 const ACAO = { criar: 'criar', editar: 'editar', apagar: 'apagar', desfazer: 'voltar ao que era antes' };
 
 /** Texto da resposta de uma alteracao (previa ou aplicada). */
@@ -1189,6 +1203,175 @@ registrar(
   { escreve: true, soAdmin: true }
 );
 
+// ─── Agenda da casa ──────────────────────────────────────────
+
+/** "Entrada, toda sexta → "R$ 30 por pessoa"" de um passo/regra da agenda. */
+function resumoDaRegra(f, quando) {
+  if (!f) return '';
+  const nota = f.notaInterna ? ` | nota interna: ${f.notaInterna}` : '';
+  return `${f.categoria}, ${quando || f.tipo} → "${f.textoCliente}"${f.ativa === false ? ' (DESATIVADA)' : ''}${nota}`;
+}
+
+registrar(
+  'listar_agenda',
+  {
+    title: 'Listar a Agenda da casa',
+    description:
+      'Regras da Agenda da casa (o que vale em cada data: entrada, rodízio, atração/DJ, observação), ' +
+      'com id, versão, quando vale, texto para o cliente e nota interna, e as categorias do restaurante. ' +
+      'Regras vencidas ficam de fora (a não ser com incluir_vencidas). Editar e remover exigem a versão daqui.',
+    inputSchema: {
+      categoria: z.string().optional().describe('Chave da categoria (ex.: "entrada", "atracao" ou uma própria).'),
+      de: z.string().optional().describe('Só regras que valem a partir desta data (AAAA-MM-DD).'),
+      ate: z.string().optional().describe('Até esta data (AAAA-MM-DD). Com "de".'),
+      incluir_vencidas: z.boolean().optional().describe('true = mostra também as que já não valem para nenhum dia futuro.'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  async ({ categoria, de, ate, incluir_vencidas }) => {
+    const r = await api('/api/mcp-config/agenda', { categoria, de, ate, vencidas: incluir_vencidas ? '1' : undefined });
+    const cats = (r.categorias || []).map((c) => `${c.chave} (${c.nome}${c.padrao ? '' : ', própria'})`).join(', ');
+    const itens = r.regras || [];
+    const linhas = itens.map((g) =>
+      [
+        `- id: ${g.id} | versao: ${g.versao} | ${g.nomeCategoria} | ${g.quando}${g.ativa ? '' : ' | DESATIVADA'}${g.vencida ? ' | VENCIDA' : ''}`,
+        `  texto para o cliente: ${g.textoCliente}`,
+        g.notaInterna ? `  nota interna (a IA não conta): ${g.notaInterna}` : null,
+      ]
+        .filter(Boolean)
+        .join('\n')
+    );
+    return texto(
+      [
+        `Agenda da casa (hoje: ${data(`${r.hoje}T12:00:00Z`).slice(0, 10)}). Categorias: ${cats}.`,
+        itens.length ? `${itens.length} regra(s):\n\n${linhas.join('\n\n')}` : 'Nenhuma regra cadastrada com esse filtro.',
+      ].join('\n\n')
+    );
+  }
+);
+
+registrar(
+  'consultar_agenda',
+  {
+    title: 'Consultar a Agenda da casa (o que a IA recebe)',
+    description:
+      'Mostra exatamente o que a IA recebe de consultar_agenda numa data ou num período de até 7 dias, ' +
+      'já com a regra que vale em cada dia. Use para auditar antes e depois de alterar. Datas passadas não voltam.',
+    inputSchema: {
+      data: z.string().optional().describe('Um dia (AAAA-MM-DD).'),
+      data_inicio: z.string().optional().describe('Início de um período (até 7 dias).'),
+      data_fim: z.string().optional().describe('Fim do período.'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  async ({ data: dia, data_inicio, data_fim }) => {
+    const r = await api('/api/mcp-config/agenda/consultar', { data: dia, inicio: data_inicio, fim: data_fim });
+    const dias = (r.dias || []).map((d) =>
+      [
+        `- ${d.rotulo} (${d.data}): ${d.itens.length ? '' : 'sem programação especial'}`,
+        ...d.itens.map((i) => `  ${i.nomeCategoria}: ${i.texto} [regra ${i.regraId}, ${i.tipo}]${i.notaInterna ? ` | nota interna: ${i.notaInterna}` : ''}`),
+      ].join('\n')
+    );
+    return texto(
+      [r.ok ? null : 'A ferramenta RECUSOU o pedido (é o que a IA receberia):', dias.length ? dias.join('\n') : null, `O que a IA recebe:\n${r.paraIA}`]
+        .filter(Boolean)
+        .join('\n\n')
+    );
+  }
+);
+
+registrar(
+  'alterar_agenda',
+  {
+    title: 'Alterar a Agenda da casa',
+    description:
+      'Cria, edita ou remove regras da Agenda da casa, até 50 numa chamada (para migrar uma tabela inteira): ' +
+      'todas são conferidas juntas e gravadas juntas, ou nenhuma. Regra: categoria + quando vale (tipo "data" ' +
+      'com data; "periodo" com inicio e fim; "semanal" com dias_semana e vigência opcional inicio/fim) + ' +
+      'texto_cliente (só o valor ou a atração) + nota_interna opcional. NUNCA horário, vaga, dia fechado ou ' +
+      'reserva (isso é do Reserve Maya). Conflito na mesma categoria e no mesmo tipo é recusado. Sem ' +
+      'aplicar=true devolve a prévia. Editar e remover exigem id e versao de listar_agenda.',
+    inputSchema: {
+      operacoes: z
+        .array(
+          z.object({
+            acao: z.enum(['criar', 'editar', 'remover']),
+            id: z.string().uuid().optional().describe('editar/remover: id da regra.'),
+            versao: z.string().optional().describe('editar/remover: versao lida em listar_agenda.'),
+            categoria: z.string().optional().describe('criar (obrigatória) / editar: chave da categoria.'),
+            tipo: z.enum(['data', 'periodo', 'semanal']).optional().describe('criar (obrigatório) / editar.'),
+            data: z.string().optional().describe('tipo data: o dia (AAAA-MM-DD).'),
+            inicio: z.string().nullable().optional().describe('periodo: início. semanal: início da vigência (opcional).'),
+            fim: z.string().nullable().optional().describe('periodo: fim. semanal: fim da vigência (opcional).'),
+            dias_semana: z.array(z.string()).optional().describe('semanal: ["sexta", "sábado"].'),
+            texto_cliente: z.string().optional().describe('criar (obrigatório) / editar: o que a IA fala, exatamente como o dono escreveu.'),
+            nota_interna: z.string().nullable().optional().describe('A IA sabe, mas não conta ao cliente. null limpa.'),
+            ativa: z.boolean().optional().describe('false = desativa sem remover.'),
+          })
+        )
+        .min(1)
+        .max(50),
+      motivo: MOTIVO,
+      aplicar: APLICAR,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  },
+  async ({ operacoes, motivo, aplicar }) => {
+    const r = await api('/api/mcp-config/agenda', {}, { metodo: 'POST', corpo: { motivo, simular: !aplicar, operacoes } });
+    const passos = (r.passos || []).map((p, i) => {
+      const cabeca = `${i + 1}. ${p.acao}${p.id ? ` (id ${p.id})` : ''}`;
+      if (p.acao === 'criar') return `${cabeca}: ${resumoDaRegra(p.depois, p.quando)}`;
+      if (p.acao === 'remover') return `${cabeca}: ${resumoDaRegra(p.antes, p.quando)}`;
+      return [`${cabeca}: ${resumoDaRegra(p.depois, p.quando)}`, ...linhasDaMudanca(p)].join('\n');
+    });
+    if (r.simulado) {
+      return texto(
+        [
+          `PRÉVIA — nada foi gravado. ${passos.length} operação(ões) na Agenda da casa:`,
+          passos.join('\n'),
+          'Mostre esta prévia para aprovação. Para gravar, repita a mesma chamada com aplicar=true.',
+        ].join('\n\n')
+      );
+    }
+    const desfazer = (r.passos || [])
+      .filter((p) => p.alteracaoId)
+      .map((p, i) => `  ${i + 1}. ${p.acao}${p.id ? ` ${p.id}` : ''}: alteracao_id=${p.alteracaoId}${p.versao ? ` | versão nova ${p.versao}` : ''}`);
+    return texto(
+      [`Aplicado. ${passos.length} operação(ões) na Agenda da casa:`, passos.join('\n'), `Para desfazer uma delas, desfazer_alteracao com:\n${desfazer.join('\n')}`].join('\n\n')
+    );
+  },
+  { escreve: true, soAdmin: true }
+);
+
+registrar(
+  'alterar_categoria_agenda',
+  {
+    title: 'Categorias da Agenda da casa',
+    description:
+      'Cria, renomeia ou apaga uma categoria própria do restaurante na Agenda da casa (ex.: "Happy hour", ' +
+      '"Couvert artístico"). As padrão (entrada, rodizio, atracao, observacao) não mudam. Apagar só sem regras ' +
+      'na categoria. Sem aplicar=true devolve a prévia.',
+    inputSchema: {
+      acao: z.enum(['criar', 'renomear', 'apagar']),
+      nome: z.string().optional().describe('criar / renomear: o nome que aparece (2 a 40 caracteres).'),
+      chave: z.string().optional().describe('renomear / apagar: a chave da categoria (listar_agenda).'),
+      motivo: MOTIVO,
+      aplicar: APLICAR,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  },
+  async ({ acao, nome, chave, motivo, aplicar }) => {
+    if (acao !== 'criar' && !chave) throw new Error('Para renomear ou apagar, informe a chave (listar_agenda).');
+    if (acao !== 'apagar' && !nome) throw new Error('Informe o nome da categoria.');
+    const alteracao = acao === 'criar' ? { acao, nome } : acao === 'renomear' ? { acao, chave, nome } : { acao, chave };
+    const r = await api('/api/mcp-config/agenda/categorias', {}, { metodo: 'POST', corpo: { motivo, simular: !aplicar, alteracao } });
+    const oQue = `Categoria "${r.depois?.nome || r.antes?.nome}" (chave ${r.chave}): ${r.acao}${r.antes && r.depois ? ` (antes "${r.antes.nome}")` : ''}`;
+    if (r.simulado) return texto(`PRÉVIA — nada foi gravado. ${oQue}.\nPara gravar, repita a mesma chamada com aplicar=true.`);
+    return texto(`Aplicado. ${oQue}.${r.alteracaoId ? `\nPara desfazer: desfazer_alteracao com alteracao_id=${r.alteracaoId}.` : ''}`);
+  },
+  { escreve: true, soAdmin: true }
+);
+
 // ─── Regras de encaminhamento ────────────────────────────────
 
 registrar(
@@ -1567,7 +1750,7 @@ registrar(
       'ferramentas, com o antes, o depois e o motivo. O id de cada uma é o que ' +
       'desfazer_alteracao recebe. O prompt tem histórico próprio (ver_prompt).',
     inputSchema: {
-      entidade: z.enum(['faq', 'regra', 'ferramentas']).optional(),
+      entidade: z.enum(['faq', 'regra', 'ferramentas', 'agenda', 'agenda_categoria']).optional(),
       limite: z.number().int().min(1).max(100).optional().describe('Padrão 30.'),
     },
     annotations: { readOnlyHint: true, openWorldHint: true },

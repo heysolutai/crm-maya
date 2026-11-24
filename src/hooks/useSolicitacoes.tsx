@@ -178,7 +178,7 @@ export type RegraEditavel = Pick<
 export async function enviarFoto(arquivo: File): Promise<string> {
   const form = new FormData();
   form.append('file', arquivo);
-  const r = await json<{ url: string }>(await apiFetch('/api/events/upload', { method: 'POST', body: form }), 'Não foi possível enviar a foto.');
+  const r = await json<{ url: string }>(await apiFetch('/api/solicitacoes/regras/fotos', { method: 'POST', body: form }), 'Não foi possível enviar a foto.');
   return r.url;
 }
 

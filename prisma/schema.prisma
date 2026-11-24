@@ -143,6 +143,8 @@ model Company {
   handoffRequests        HandoffRequest[]
   handoffNotifies        HandoffNotify[]
   configChanges          ConfigChange[]
+  agendaRules            AgendaRule[]
+  agendaCategories       AgendaCategory[]
 
   @@index([planId], map: "idx_companies_plan")
   @@index([isActive], map: "idx_companies_active")
@@ -879,9 +881,10 @@ model CompanyIntegration {
   @@map("company_integrations")
 }
 
-/// Evento especial do restaurante (aniversario, confraternizacao, noite tematica...).
-/// A IA consulta pela ferramenta consultar_eventos (manda as fotos pro cliente)
-/// e registra inscritos por registrar_inscricao_evento.
+/// LEGADO, sem uso desde a v1.76 (o codigo saiu: tela, rotas e ferramentas).
+/// A tabela fica so ate confirmar que esta vazia em producao; tirar o model
+/// daqui faz o `prisma db push` da subida APAGAR a tabela.
+/// Era: evento especial do restaurante com fotos e inscritos.
 model SpecialEvent {
   id          String    @id @default(uuid()) @db.Uuid
   companyId   String    @map("company_id") @db.Uuid
@@ -907,7 +910,8 @@ model SpecialEvent {
   @@map("special_events")
 }
 
-/// Pessoa inscrita num evento (coletada pela IA na conversa ou cadastrada a mao).
+/// LEGADO, sem uso desde a v1.76 (ver SpecialEvent): fica so ate confirmar que esta vazia.
+/// Era: pessoa inscrita num evento.
 model EventRegistration {
   id             String   @id @default(uuid()) @db.Uuid
   companyId      String   @map("company_id") @db.Uuid
@@ -1753,4 +1757,52 @@ model PipelineStage {
 
   @@index([pipelineId], map: "idx_pipeline_stages_pipeline")
   @@map("pipeline_stages")
+}
+
+/// Agenda da casa: o que vale em cada data no atendimento (entrada, rodizio,
+/// atracao, observacao...). NUNCA horario, vaga, dia fechado ou reserva: isso e
+/// do sistema de reservas (Reserve Maya). A ferramenta consultar_agenda resolve
+/// o dia por categoria: data especifica > periodo > toda semana (src/lib/agenda).
+model AgendaRule {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @map("company_id") @db.Uuid
+  /// Chave da categoria: padrao (entrada, rodizio, atracao, observacao) ou do restaurante (AgendaCategory.key).
+  category     String
+  /// 'data' | 'periodo' | 'semanal'
+  kind         String
+  /// data: o dia. periodo: o inicio. semanal: inicio da vigencia (opcional).
+  startDate    DateTime? @map("start_date") @db.Date
+  /// periodo: o fim. semanal: fim da vigencia (opcional). data: vazio.
+  endDate      DateTime? @map("end_date") @db.Date
+  /// semanal: dias da semana (0 = domingo ... 6 = sabado).
+  weekdays     Int[]     @default([])
+  /// O que a IA fala ao cliente, exatamente como o dono escreveu.
+  clientText   String    @map("client_text")
+  /// A IA sabe, mas nunca conta ao cliente.
+  internalNote String?   @map("internal_note")
+  isActive     Boolean   @default(true) @map("is_active")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, isActive], map: "idx_agenda_rules_company")
+  @@map("agenda_rules")
+}
+
+/// Categoria propria do restaurante na Agenda da casa ("Happy hour", "Couvert
+/// artistico"). As padrao (entrada, rodizio, atracao, observacao) ficam no codigo.
+model AgendaCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  /// Chave estavel (do nome), usada em AgendaRule.category.
+  key       String
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, key], map: "uq_agenda_categories_company_key")
+  @@map("agenda_categories")
 }
