@@ -9,11 +9,14 @@ import {
   type FormatoChamada,
   type NivelRaciocinio,
 } from '@/lib/aiConfig'
+import { buildPromptCompleto, normalizeSimpleForm } from '@/lib/agentSimpleConfig'
 import { consolidatePrompt } from '@/lib/promptConsolidation'
+import { geradoPeloModoSimples } from '@/lib/promptModo'
 
 /**
  * Config do Maestro = o que o AiAgent ja tem. Nao existe config separada:
- *   - prompt     -> AiAgent.prompts.prompt_completo (consolidatePrompt)
+ *   - prompt     -> AiAgent.prompts.prompt_completo (consolidatePrompt); no modo
+ *                   simples, montado na hora pelos campos (ver textoDoAgente)
  *   - modelo etc -> AiAgent.behaviorSettings (ver src/lib/aiConfig.ts)
  *   - chave      -> AiAgent.apiKeys.<fornecedor> (OpenAI: senao a padrao do sistema)
  */
@@ -87,6 +90,19 @@ export function resolverRaciocinio(modelo: string, escolhido: unknown): NivelRac
   return aceitos.includes(escolhido as NivelRaciocinio) ? (escolhido as NivelRaciocinio) : aceitos[0]
 }
 
+/**
+ * Texto do agente que a IA recebe (parte 1 do prompt). Modo simples: montado
+ * na hora pelos campos salvos, sempre com o texto fixo ATUAL do formulario
+ * (agente salvo com a versao anterior ja recebe as frases novas, sem precisar
+ * salvar de novo). Modo avancado: o texto salvo, como esta.
+ */
+export function textoDoAgente(prompts: unknown): string {
+  const p = comoRecord(prompts)
+  const salvo = consolidatePrompt(p)
+  if (salvo.trim() && geradoPeloModoSimples(p, salvo)) return buildPromptCompleto(normalizeSimpleForm(p.simple))
+  return salvo
+}
+
 function numeroEntre(v: unknown, min: number, max: number, padrao: number): number {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN
   if (!Number.isFinite(n)) return padrao
@@ -124,7 +140,7 @@ export function lerConfigMaestro(
     usarEmojis: typeof b.use_emojis === 'boolean' ? b.use_emojis : DEFAULT_BEHAVIOR_SETTINGS.use_emojis,
     digitandoMs: numeroEntre(b.typing_indicator_delay_ms, 0, 30_000, DEFAULT_BEHAVIOR_SETTINGS.typing_indicator_delay_ms),
     mensagemErro: (erro || MENSAGEM_ERRO_PADRAO).slice(0, 500),
-    promptBase: consolidatePrompt(comoRecord(agente.prompts)),
+    promptBase: textoDoAgente(agente.prompts),
   }
 }
 

@@ -59,7 +59,7 @@ export const VERBOSITY = [
 export const CAPABILITIES = [
   { value: 'duvidas', label: 'Tirar dúvidas', promptText: 'Responder dúvidas gerais dos clientes sobre o restaurante.' },
   { value: 'cardapio', label: 'Informar cardápio e preços', promptText: 'Informar pratos, cardápio e preços quando o cliente perguntar.' },
-  { value: 'reservas', label: 'Registrar reservas', promptText: 'Ajudar o cliente a reservar uma mesa, coletando nome, data, horário e número de pessoas, e confirmando antes de registrar.' },
+  { value: 'reservas', label: 'Registrar reservas', promptText: 'Ajudar o cliente a reservar uma mesa pelas ferramentas, seguindo o roteiro de reservas.' },
   { value: 'agendar', label: 'Agendar com as ferramentas', promptText: 'Usar as ferramentas (tools) disponíveis para consultar disponibilidade, criar e confirmar reservas/agendamentos diretamente no sistema. Sempre conclua a ação pelas ferramentas: nunca invente uma confirmação.' },
   { value: 'localizacao', label: 'Informar endereço e como chegar', promptText: 'Informar o endereço, a localização e como chegar ao restaurante.' },
 ] as const
@@ -206,6 +206,34 @@ export const CAMPOS_MCP: { nome: string; campo: CampoEditavel }[] = [
 ]
 
 /**
+ * Versao do texto fixo do modo simples. 'v1' = ate a v1.74: mandava confirmar
+ * com o cliente antes de reservar. Desde a v1.75 o roteiro de reservas segue o
+ * sistema de reservas (com os dados completos, reserva direto), e as duas
+ * frases sairam. A 'v1' fica SO para reconhecer os textos ja salvos como modo
+ * simples (ver textoDoFormulario); nada novo e gerado com ela.
+ */
+export type VersaoDoTexto = 'atual' | 'v1'
+
+const CAPACIDADE_RESERVAS_V1 =
+  'Ajudar o cliente a reservar uma mesa, coletando nome, data, horário e número de pessoas, e confirmando antes de registrar.'
+const REGRA_CONFIRMAR_V1 = '- Antes de registrar uma reserva, confirme com o cliente: nome, data, horário e número de pessoas.'
+
+/** Mesma comparacao da tela: ignora \r\n e espacos nas pontas. */
+function limparTexto(texto: string): string {
+  return texto.replace(/\r\n/g, '\n').trim()
+}
+
+/**
+ * O texto e o que este formulario gera (na versao atual ou na anterior)? E
+ * assim que a tela e o MCP reconhecem o modo simples: o texto salvo bate com o
+ * gerado pelos campos salvos.
+ */
+export function textoDoFormulario(s: SimpleForm, texto: string): boolean {
+  const t = limparTexto(texto)
+  return t === limparTexto(buildPromptCompleto(s)) || t === limparTexto(buildPromptCompleto(s, 'v1'))
+}
+
+/**
  * Monta o prompt_completo a partir das escolhas do modo simples.
  *
  * Duas regras de ouro aqui:
@@ -221,13 +249,13 @@ export const CAMPOS_MCP: { nome: string; campo: CampoEditavel }[] = [
  *    preco sao a mesma coisa pro modelo: dados do restaurante: e agrupados
  *    ficam mais faceis de consultar do que picotados.
  */
-export function buildPromptCompleto(s: SimpleForm): string {
+export function buildPromptCompleto(s: SimpleForm, versao: VersaoDoTexto = 'atual'): string {
   const tone = TONES.find((t) => t.value === s.tone)?.promptText || ''
   const verb = VERBOSITY.find((v) => v.value === s.verbosity)?.promptText || ''
   const estilo = [tone, verb].filter(Boolean).join(' ')
 
   const caps = CAPABILITIES.filter((c) => s.capabilities.includes(c.value))
-    .map((c) => `- ${c.promptText}`)
+    .map((c) => `- ${versao === 'v1' && c.value === 'reservas' ? CAPACIDADE_RESERVAS_V1 : c.promptText}`)
     .join('\n')
 
   const nome = s.aiName.trim() || 'o atendente virtual'
@@ -247,7 +275,7 @@ export function buildPromptCompleto(s: SimpleForm): string {
     '- Responda em português do Brasil, de forma clara e direta.',
     s.reservationHours.trim() &&
       '- Só ofereça e registre reservas dentro dos horários para reserva informados acima.',
-    '- Antes de registrar uma reserva, confirme com o cliente: nome, data, horário e número de pessoas.',
+    versao === 'v1' && REGRA_CONFIRMAR_V1,
     '- Para consultar disponibilidade, reservar ou agendar, use SEMPRE as ferramentas (tools) disponíveis. Nunca invente confirmação, horário ou número de reserva.',
     '- Se a informação não estiver aqui, diga que vai verificar e ofereça encaminhar para um atendente humano. Não invente.',
   ].filter(Boolean)

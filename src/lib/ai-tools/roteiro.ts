@@ -102,18 +102,24 @@ function secaoReservas(p: Nomes, tem: (n: string) => boolean): string[] {
 
   const linhas = ['### Reservas']
   let n = 1
-  linhas.push(
-    `${n++}. Junte data, horário e número de pessoas. Pergunte só o que faltar, uma coisa por vez. Converta "hoje", "amanhã", "sábado", "sexta que vem" para a data AAAA-MM-DD do calendário abaixo; horário em HH:MM (24h, ex.: 20:00).`
-  )
+  // Data so do que o cliente disse: o calendario converte, nunca escolhe por ele.
+  const converter =
+    'Converta "hoje", "amanhã", "sábado", "sexta que vem" para a data AAAA-MM-DD pelo calendário abaixo; ele serve só para converter o que o cliente disse, nunca escolha uma data por ele.'
   if (disp) {
     linhas.push(
-      `${n++}. Assim que tiver os dados que ${disp} pede, chame-a ANTES de oferecer ou prometer qualquer horário. Ofereça só os horários que ela devolver livres. Sem vaga: ofereça as alternativas que ela trouxer; se não trouxer nenhuma, pergunte outro horário ou dia.`
+      `${n++}. Para consultar, chame ${disp} com a data e o número de pessoas que o cliente disse nesta conversa e, se ele disse, o horário (HH:MM, 24h, ex.: 20:00). Se faltar data ou pessoas, pergunte o que falta numa mensagem só. ${converter} "Noite", "almoço", "brunch" ou "uma mesa" não são horário: consulte sem horário.`,
+      // O sistema de reservas (MCP do Reserve Maya) devolve o texto pronto de cada caso: ele manda.
+      `${n++}. Siga sempre a instrução (instruction) que a ferramenta devolver, em toda consulta, criação, alteração e cancelamento: ela já diz o que responder e o próximo passo. Sem instrução, ofereça só os horários que ${disp} devolver livres; sem vaga, ofereça as alternativas que ela trouxer ou pergunte outro horário ou dia. Nunca ofereça nem prometa horário sem consultar.`
+    )
+  } else {
+    linhas.push(
+      `${n++}. Junte a data, o horário e o número de pessoas que o cliente disse nesta conversa. Pergunte o que faltar numa mensagem só. ${converter} Horário em HH:MM (24h, ex.: 20:00).`
     )
   }
   if (criar) {
     linhas.push(
-      `${n++}. Com vaga, confirme numa frase: data com o dia da semana, como está no calendário, horário, número de pessoas e o nome da reserva (se não souber o nome, pergunte). Pergunte se pode reservar.`,
-      `${n++}. Só depois do "sim" do cliente, chame ${criar} (o telefone do cliente vai sozinho; não peça). Mande ao cliente a confirmação e o link, o código ou o Pix que a ferramenta devolveu, exatamente como vieram.`
+      `${n++}. O nome da reserva é o que o cliente escreveu nesta conversa, nunca o nome do perfil do WhatsApp; se ele ainda não disse, peça o nome completo. Com data, horário, número de pessoas e nome, chame ${criar} direto, sem pedir outra confirmação (o telefone do cliente vai sozinho; não peça).`,
+      `${n++}. Chame ${criar} uma única vez por reserva: se ela já confirmou nesta conversa, não chame de novo. Mande ao cliente a confirmação, o link, o código ou o Pix que a ferramenta devolveu, exatamente como vieram.`
     )
   } else if (registrar) {
     linhas.push(

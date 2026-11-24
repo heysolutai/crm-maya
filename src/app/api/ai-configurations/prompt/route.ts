@@ -95,6 +95,8 @@ const selectAgente = (companyId: string) =>
     engine: true,
     prompts: true,
     behaviorSettings: true,
+    // So para saber qual modelo roda (o fornecedor tem chave?); o valor nunca sai desta rota.
+    apiKeys: true,
     inboxes: {
       where: { companyId, isActive: true },
       orderBy: { createdAt: 'asc' },
@@ -270,7 +272,8 @@ export async function GET(req: NextRequest) {
       tipoExplicado: PERFIS[tipo].hint,
       modelo: config.modelo,
       temperatura: config.temperatura,
-      prompt: consolidatePrompt(prompts),
+      // O texto que a IA recebe: no modo simples, montado pelos campos com o texto fixo atual.
+      prompt: config.promptBase,
       campos: camposDoAgente(prompts, tipo),
       historico: historico.map((v, i) => ({
         numero: i + 1,

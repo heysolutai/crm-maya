@@ -154,16 +154,22 @@ export function argsComoObjeto(bruto: string): Record<string, unknown> {
 
 // ─── Chamada HTTP ───────────────────────────────────────────────────────────
 
-/** Codigo do erro do fornecedor (ex: insufficient_quota): curto e sem dado sensivel. */
-async function codigoDoErro(res: Response): Promise<string> {
+/**
+ * Codigo do erro do fornecedor (ex: insufficient_quota) e o parametro recusado
+ * (ex: reasoning_effort), quando ele diz: curtos e sem dado sensivel (nunca a
+ * mensagem inteira, que pode repetir parte do pedido).
+ */
+async function codigoDoErro(res: Response): Promise<{ codigo: string; param: string }> {
+  const curto = (v: unknown) => (typeof v === 'string' && /^[a-z0-9_.[\]-]{1,60}$/i.test(v) ? v : '')
   try {
-    const corpo = (await res.json()) as { error?: { code?: unknown; type?: unknown } }
-    const codigo = corpo?.error?.code ?? corpo?.error?.type
-    if (typeof codigo === 'string' && /^[a-z0-9_.-]{1,60}$/i.test(codigo)) return codigo
+    const bruto = (await res.json()) as unknown
+    // Gemini (compativel) as vezes manda o erro dentro de uma lista.
+    const corpo = (Array.isArray(bruto) ? bruto[0] : bruto) as { error?: { code?: unknown; type?: unknown; param?: unknown } }
+    return { codigo: curto(corpo?.error?.code) || curto(corpo?.error?.type), param: curto(corpo?.error?.param) }
   } catch {
     // corpo nao-JSON: fica so o status
   }
-  return ''
+  return { codigo: '', param: '' }
 }
 
 function segundosDeEspera(res: Response): number | null {
@@ -188,8 +194,9 @@ async function postarJson(url: string, corpo: string, apiKey: string, timeoutMs:
   }
 
   if (!res.ok) {
-    const codigo = await codigoDoErro(res)
-    const sufixo = codigo ? ` (${codigo})` : ''
+    const { codigo, param } = await codigoDoErro(res)
+    const detalhe = [codigo, param && `parâmetro ${param}`].filter(Boolean).join(', ')
+    const sufixo = detalhe ? ` (${detalhe})` : ''
     if (res.status === 401 || res.status === 403) {
       throw new ErroModelo(`modelo: HTTP ${res.status}${sufixo}`, 'chave_recusada', false, res.status)
     }

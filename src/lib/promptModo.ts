@@ -1,4 +1,4 @@
-import { buildPromptCompleto, normalizeSimpleForm } from './agentSimpleConfig'
+import { normalizeSimpleForm, textoDoFormulario } from './agentSimpleConfig'
 import { consolidatePrompt } from './promptConsolidation'
 
 /**
@@ -21,11 +21,15 @@ function limpar(texto: string): string {
   return texto.replace(/\r\n/g, '\n').trim()
 }
 
-/** O texto e exatamente o que o formulario do modo simples (gravado em `prompts.simple`) gera? */
+/**
+ * O texto e exatamente o que o formulario do modo simples (gravado em
+ * `prompts.simple`) gera? Vale a versao atual do texto fixo ou a anterior
+ * (agentes salvos antes da troca continuam no modo simples).
+ */
 export function geradoPeloModoSimples(prompts: unknown, texto: string): boolean {
   const simple = comoRecord(prompts).simple
   if (!simple || typeof simple !== 'object') return false
-  return limpar(buildPromptCompleto(normalizeSimpleForm(simple))) === limpar(texto)
+  return textoDoFormulario(normalizeSimpleForm(simple), texto)
 }
 
 export function modoDoPrompt(prompts: unknown): ModoPrompt {

@@ -22,6 +22,7 @@ import {
   DEFAULT_SIMPLE_FORM as DEFAULT_FORM,
   buildPromptCompleto,
   normalizeSimpleForm,
+  textoDoFormulario,
   type CampoTextoSimples,
   type SimpleForm,
 } from '@/lib/agentSimpleConfig';
@@ -143,7 +144,8 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange }: Props) 
     if (!atual) return false;
     const snapshot = (existingConfig.prompts as PromptsComSimple).simple;
     if (!snapshot || typeof snapshot !== 'object') return true;
-    return atual !== limpar(buildPromptCompleto(normalizeSimpleForm(snapshot)));
+    // Gerado por este formulário (versão atual ou anterior do texto fixo): não veio de fora.
+    return !textoDoFormulario(normalizeSimpleForm(snapshot), atual);
   };
 
   const salvar = () => {

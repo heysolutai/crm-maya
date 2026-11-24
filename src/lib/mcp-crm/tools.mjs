@@ -1469,7 +1469,8 @@ registrar(
       'as respostas da IA e as ferramentas que ela chamou, com os parâmetros. Consultas são ' +
       'REAIS (disponibilidade, informações da casa, base de conhecimento). AÇÕES NÃO EXECUTAM ' +
       '(reservar, alterar, cancelar, transferir, encaminhar para eventos): aparecem como "não ' +
-      'executada", com os dados que iriam. Nada sai no WhatsApp e nada fica no CRM; funciona com ' +
+      'executada", com os dados que iriam; para a IA, a reserva simulada volta confirmada como no ' +
+      'sistema real, com o código fictício TESTE-4821. Nada sai no WhatsApp e nada fica no CRM; funciona com ' +
       'a IA desligada. Use para testar a saudação (com nomes diferentes ou sem nome), o fluxo de ' +
       'reserva e os encaminhamentos antes de ligar a IA. Com modelo=..., testa outro modelo só nesta ' +
       'simulação (confirme com o André antes; listar_modelos mostra os que podem). Mostra tokens e ' +

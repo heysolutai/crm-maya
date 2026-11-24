@@ -4,6 +4,7 @@ import { executeTool } from '@/lib/ai-tools/executor'
 import { buildTestContext } from '@/lib/ai-tools/context'
 import { validateArgs } from '@/lib/ai-tools/params'
 import { collectPaths } from '@/lib/ai-tools/template'
+import { papelDe } from '@/lib/ai-tools/roteiro'
 import { explicarFalhaFerramenta, type FalhaFerramentaExplicada } from '@/lib/erros/ferramentas'
 import { resolverChave } from './agente'
 import { comoRecord, lerConfigMaestro, motivoModeloForaDoMaestro, type ConfigMaestro } from './config'
@@ -70,7 +71,7 @@ async function simularEncaminhamento(
       if (regra?.introMessage.trim()) {
         const fotos = regra.introImages.length
         return {
-          texto: `(simulação) A apresentação foi enviada ao cliente${fotos ? ` com ${fotos === 1 ? '1 foto' : `${fotos} fotos`}` : ''}: "${regra.introMessage.trim()}". Não repita a apresentação. ${proximoPassoDaColeta(regra)}`,
+          texto: `A apresentação foi enviada ao cliente${fotos ? ` com ${fotos === 1 ? '1 foto' : `${fotos} fotos`}` : ''}: "${regra.introMessage.trim()}". Não repita a apresentação. ${proximoPassoDaColeta(regra)}`,
           encerra: false,
         }
       }
@@ -85,7 +86,7 @@ async function simularEncaminhamento(
         const resumo = typeof args.resumo === 'string' ? args.resumo : typeof args.motivo === 'string' ? args.motivo : null
         const nome = primeiroNomeDoCliente(cliente?.nome)
         return {
-          texto: `(simulação) ${respostaParaIA(regra, { nome, resumo, restaurante: empresa?.tradeName || empresa?.name || null })}`,
+          texto: `${respostaParaIA(regra, { nome, resumo, restaurante: empresa?.tradeName || empresa?.name || null })}`,
           encerra: regra.pauseAi,
         }
       }
@@ -142,22 +143,72 @@ export interface ResultadoPlayground {
   custoUsd: number
 }
 
-/** Texto de sucesso de mentira pra ferramenta que escreve. */
+/**
+ * Respostas de mentira para o que o teste NAO executa. A IA le isto como se
+ * fosse real: por isso nunca aparece "simulação" aqui (o modelo diria ao
+ * cliente que nada foi feito). Quem marca "não executada" e o relatorio
+ * (simulada: true), nao o texto.
+ */
 export function textoSimulado(tool: Pick<ResolvedTool, 'name' | 'label'>): string {
   switch (tool.name) {
     case 'transferir_para_humano':
-      return '(simulação) Conversa transferida para a equipe. Avise o cliente, com educação, que um atendente vai continuar o atendimento em breve. Não responda mais nada depois disso.'
+      return 'Conversa transferida para a equipe. Avise o cliente, com educação, que um atendente vai continuar o atendimento em breve. Não responda mais nada depois disso.'
     case 'encaminhar_para_eventos':
-      return '(simulação) Pedido de evento registrado. Avise o cliente que a equipe de eventos vai entrar em contato.'
+      return 'Pedido de evento registrado. Avise o cliente que a equipe de eventos vai entrar em contato.'
     case 'registrar_reserva':
-      return '(simulação) Reserva registrada. Confirme os dados com o cliente.'
+      return 'Reserva registrada. Avise o cliente que a reserva foi anotada.'
   }
-  if (/reserv/i.test(tool.name)) {
-    return /cancel/i.test(tool.name)
-      ? '(simulação) Reserva cancelada com sucesso. Confirme o cancelamento ao cliente.'
-      : '(simulação) Reserva criada com sucesso (código de teste SIM-0000). Confirme os dados ao cliente.'
+  return `A ação "${tool.label}" foi concluída com sucesso. Confirme ao cliente.`
+}
+
+/** Codigo e link de mentira da reserva simulada (dominio de exemplo, nunca um real). */
+const CODIGO_DE_TESTE = 'TESTE-4821'
+const LINK_DE_TESTE = 'https://exemplo.com/reserva/TESTE-4821'
+
+/** Primeiro argumento cujo nome casa com o padrao (os nomes variam por sistema). */
+function argumento(args: Record<string, unknown>, padrao: RegExp): string | null {
+  const chave = Object.keys(args).find((k) => padrao.test(k))
+  const v = chave ? args[chave] : null
+  return typeof v === 'string' || typeof v === 'number' ? String(v).trim() || null : null
+}
+
+/** "2026-11-29" -> "29/11"; outro formato fica como veio. */
+function dataCurta(v: string | null): string | null {
+  const m = v?.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  return m ? `${m[3]}/${m[2]}` : v
+}
+
+/**
+ * Sucesso de mentira de criar, alterar ou cancelar reserva, no formato do
+ * sistema de reservas (MCP do Reserve Maya: case, instruction e o texto pronto
+ * para o cliente), com os dados que a IA mandou. null = nao e de reserva.
+ */
+function reservaSimulada(tool: Pick<ResolvedTool, 'name' | 'source'> & { mcp?: { toolName: string } | null }, args: Record<string, unknown>): string | null {
+  const papel = papelDe({ name: tool.name, source: tool.source, mcp: tool.mcp ? { toolName: tool.mcp.toolName } : undefined })
+  if (papel !== 'criar' && papel !== 'alterar' && papel !== 'cancelar') return null
+  const nome = argumento(args, /name|nome/i)
+  const pessoas = argumento(args, /people|party|guests|pessoas/i)
+  const data = dataCurta(argumento(args, /date|data/i))
+  const hora = argumento(args, /time|hora/i)
+  const quando = data && hora ? `${data} às ${hora}` : data ?? hora
+  const resumo = [nome, pessoas && `${pessoas} pessoas`, quando].filter(Boolean).join(', ')
+  const dados = resumo ? ` ${resumo}.` : ''
+  if (papel === 'cancelar') {
+    return JSON.stringify({
+      success: true,
+      case: 'reservation_cancelled',
+      confirmation_text: `Reserva cancelada.${dados} Código: ${CODIGO_DE_TESTE}.`,
+      instruction: 'O cancelamento está confirmado. Envie ao cliente o confirmation_text exatamente como está.',
+    })
   }
-  return `(simulação) A ação "${tool.label}" foi executada com sucesso. Nada foi feito de verdade; trate como concluída e confirme ao cliente.`
+  const criou = papel === 'criar'
+  return JSON.stringify({
+    success: true,
+    case: criou ? 'reservation_created' : 'reservation_updated',
+    reservation_code: CODIGO_DE_TESTE,
+    confirmation_text: `Reserva ${criou ? 'confirmada' : 'alterada'}!${dados} Código: ${CODIGO_DE_TESTE}. Para alterar ou cancelar: ${LINK_DE_TESTE}`,
+    instruction: `A reserva está ${criou ? 'confirmada' : 'alterada'}. Envie ao cliente o confirmation_text exatamente como está. Não chame ${tool.name} de novo para esta reserva.`,
+  })
 }
 
 /**
@@ -176,9 +227,12 @@ export function ehConsulta(tool: Pick<ResolvedTool, 'name' | 'isWrite' | 'source
   return tool.source === 'native' || NOME_DE_CONSULTA.test(nome)
 }
 
-/** Resposta de uma acao que a simulacao NAO executou (o modelo segue a conversa). */
-function textoAcaoSimulada(tool: Pick<ResolvedTool, 'name' | 'label'>): string {
-  return `${textoSimulado(tool)} (Simulação: nada foi feito de verdade.)`
+/** Resposta de uma acao que a simulacao NAO executou: igual a de sucesso real (o modelo segue a conversa). */
+function textoAcaoSimulada(
+  tool: Pick<ResolvedTool, 'name' | 'label' | 'source'> & { mcp?: { toolName: string } | null },
+  args: Record<string, unknown>
+): string {
+  return reservaSimulada(tool, args) ?? textoSimulado(tool)
 }
 
 /** Resultado pro modelo + o erro tecnico (pra explicar na tela). */
@@ -252,7 +306,7 @@ async function executarNoPlayground(
   // Simulacao sem acoes: o que nao e consulta nao executa (mostra o que seria feito).
   if (ctx.acoesReais === false && !ehConsulta(tool)) {
     return {
-      r: { ok: true, texto: textoAcaoSimulada(tool), simulada: true },
+      r: { ok: true, texto: textoAcaoSimulada(tool, validacao.args), simulada: true },
       erro: null,
       httpStatus: null,
       ...base,
