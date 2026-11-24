@@ -114,7 +114,7 @@ const navGroups: NavGroup[] = [
       { name: 'CRM', href: '/app/crm', icon: Kanban, roles: ['agent', 'manager', 'company_admin'] },
       { name: 'Clientes', href: '/app/clients', icon: Users, roles: ['viewer', 'agent', 'manager', 'company_admin'], requirePermission: 'can_access_crm' },
       // O que a IA informa em cada data (entrada, rodízio, atração): o dono mantém aqui.
-      { name: 'Agenda da casa', href: '/app/agenda', icon: CalendarDays, roles: ['company_admin'] },
+      { name: 'Agenda da Casa', href: '/app/agenda', icon: CalendarDays, roles: ['company_admin'] },
       { name: 'Avaliações', href: '/app/reviews', icon: Star, roles: ['agent', 'manager', 'company_admin'], requireReviewModule: true },
       { name: 'Relatórios', href: '/app/reports', icon: BarChart3, roles: ['manager', 'company_admin'] },
     ],

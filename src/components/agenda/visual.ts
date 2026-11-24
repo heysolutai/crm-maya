@@ -2,7 +2,7 @@ import type { Categoria } from '@/hooks/useAgenda';
 
 /**
  * Identidade visual da Agenda da casa: uma cor por categoria (a mesma no
- * calendario, na lista, no painel do dia e no formulario) e exemplos de texto.
+ * calendario, na lista, no painel do dia e no formulario), dicas e exemplos.
  * Classes completas (o Tailwind so gera o que aparece escrito).
  */
 
@@ -99,6 +99,18 @@ export function corDaCategoria(chave: string, categorias: Categoria[]): CorCateg
   if (CORES_PADRAO[chave]) return CORES_PADRAO[chave];
   const i = categorias.filter((c) => !c.padrao).findIndex((c) => c.chave === chave);
   return CORES_PROPRIAS[(i < 0 ? 0 : i) % CORES_PROPRIAS.length];
+}
+
+/** O que é cada categoria, em uma linha (aparece embaixo da escolhida no formulário). */
+const DICAS: Record<string, string> = {
+  entrada: 'Quanto se paga para entrar na casa nesse dia. Não é prato de entrada.',
+  rodizio: 'O valor do rodízio nesse dia.',
+  atracao: 'Quem se apresenta: DJ, banda, música ao vivo.',
+  observacao: 'Um aviso do dia, como promoção ou menu especial.',
+};
+
+export function dicaDaCategoria(chave: string): string | null {
+  return DICAS[chave] ?? null;
 }
 
 const EXEMPLOS: Record<string, string> = {

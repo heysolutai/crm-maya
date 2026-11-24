@@ -89,7 +89,8 @@ AGENDA DA CASA (o que vale em cada data)
 - Quando vale: tipo "data" (um dia), "periodo" (início e fim) ou "semanal" (dias da semana, com vigência opcional). No mesmo dia, por categoria: data > período > semanal. Categorias diferentes se somam (entrada + DJ).
 - Duas regras da mesma categoria e do mesmo tipo valendo no mesmo dia são recusadas: edite ou desative a que já existe.
 - Texto para o cliente: só o valor ou a atração ("R$ 30,00 por pessoa", "DJ Fulano a partir das 21h"), um assunto por regra (atração numa, entrada em outra). A IA abre com uma frase dela e passa o texto completo e fiel, sem o rótulo da categoria. Nota interna: a IA lê, mas não conta ao cliente (nunca coloque nada que não pode vazar).
-- Avisos: texto que parece horário, dia fechado, vaga ou reserva; atração com valor em reais; "toda semana" nos 7 dias sem período (regra geral: vai na base). A prévia mostra; para gravar com aviso, mostre ao André e repita com confirmar_avisos=true.
+- Categorias padrão: entrada ("Valor de Entrada": quanto se paga para entrar na casa, não é prato de entrada), rodizio, atracao, observacao.
+- Avisos: texto que parece dia fechado, horário, vaga, reserva ou pagamento antecipado (não muda o calendário: ajuste em reservemaya.com.br/login); atração com valor em reais; "toda semana" nos 7 dias sem período (regra geral: vai na base). A prévia mostra; para gravar com aviso, mostre ao André e repita com confirmar_avisos=true.
 - Para a IA usar, ligue consultar_agenda em ligar_ferramentas. Para migrar uma tabela do NicoChat: todas as regras numa chamada de alterar_agenda (até 50), prévia, aprovação e aplicar. Confira com consultar_agenda o que a IA recebe numa data.`;
 
 /**

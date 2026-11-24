@@ -14,6 +14,7 @@ import { FormularioDeRegra, type ModoDoFormulario } from '@/components/agenda/Fo
 import { ListaDeRegras } from '@/components/agenda/ListaDeRegras';
 import { PainelDoDia } from '@/components/agenda/PainelDoDia';
 import { hojeSP } from '@/components/agenda/visual';
+import { LINK_RESERVE_MAYA } from '@/lib/agenda/regras';
 
 type Aba = 'calendario' | 'regras';
 
@@ -79,9 +80,9 @@ export default function Agenda() {
         <div className="min-w-0">
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight md:text-3xl">
             <CalendarDays className="h-7 w-7 shrink-0 text-primary" />
-            Agenda da casa
+            Agenda da Casa
           </h1>
-          <p className="mt-1 text-muted-foreground">O que a IA informa em cada data: entrada, rodízio, atração e avisos do dia.</p>
+          <p className="mt-1 text-muted-foreground">O que a IA informa em cada data: valor de entrada, rodízio, atração e avisos do dia.</p>
         </div>
         <Button onClick={() => abrir('criar')} disabled={!data}>
           <Plus className="mr-2 h-4 w-4" />
@@ -91,7 +92,13 @@ export default function Agenda() {
 
       <div className="flex gap-2.5 rounded-xl border border-sky-500/20 bg-sky-50/70 px-4 py-3 text-sm text-sky-900 dark:bg-sky-500/[0.07] dark:text-sky-200">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-300" />
-        <p>Horários, vagas, dias fechados e reservas ficam no Reserve Maya. Aqui vai só o que a IA informa em cada data.</p>
+        <p>
+          Aqui vai só o que a IA informa em cada data. Horários, vagas, dias fechados e reservas, com ou sem pagamento antecipado, ficam no{' '}
+          <a href={LINK_RESERVE_MAYA} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-2 hover:no-underline">
+            Reserve Maya
+          </a>
+          .
+        </p>
       </div>
 
       {data && !data.iaConsulta && (

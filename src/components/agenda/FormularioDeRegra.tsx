@@ -1,18 +1,18 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AlertCircle, AlertTriangle, Loader2, Lock, MessageSquareQuote, Plus, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Check, ExternalLink, Info, Loader2, Lock, MessageSquareQuote, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { DateInputBR } from '@/components/ui/date-input-br';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { useAlterarAgenda, useAlterarCategoria, type Categoria, type OperacaoAgenda, type RegraDaTela, type TipoRegra } from '@/hooks/useAgenda';
-import { avisosDaRegra } from '@/lib/agenda/regras';
-import { corDaCategoria, DIAS_LETRA, DIAS_NOME, exemploDoTexto } from './visual';
+import { alertasDaRegra, LINK_RESERVE_MAYA } from '@/lib/agenda/regras';
+import { corDaCategoria, DIAS_LETRA, DIAS_NOME, dicaDaCategoria, exemploDoTexto } from './visual';
 
 export type ModoDoFormulario = 'criar' | 'editar' | 'duplicar';
 
@@ -135,11 +135,11 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
   const original = useMemo(() => JSON.stringify(estadoInicial(regra, dataInicial)), [regra, dataInicial]);
   const semMudanca = modo === 'editar' && JSON.stringify(e) === original;
   const texto = e.texto.trim();
-  // Mesmos avisos do MCP (horário, fechado, vaga, reserva...): aparecem enquanto digita e não impedem salvar.
-  const avisos = useMemo(
+  // Mesmos alertas do MCP (dia fechado, vaga, reserva...): aparecem enquanto digita e não impedem salvar.
+  const alertas = useMemo(
     () =>
       texto
-        ? avisosDaRegra({
+        ? alertasDaRegra({
             categoria: e.categoria,
             tipo: e.tipo,
             inicio: e.vigencia ? e.inicio || null : null,
@@ -150,6 +150,9 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
         : [],
     [texto, e.categoria, e.tipo, e.vigencia, e.inicio, e.fim, e.dias]
   );
+  const conflito = alertas.find((a) => a.tipo === 'reservas');
+  const outrosAlertas = alertas.filter((a) => a.tipo !== 'reservas');
+  const dica = dicaDaCategoria(e.categoria);
 
   const enviar = () => {
     if (bloqueio) return setErro(bloqueio);
@@ -186,11 +189,35 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
         <DialogHeader className="space-y-1 border-b px-6 py-5 text-left">
           <DialogTitle className="text-xl">{titulo}</DialogTitle>
           <DialogDescription>
-            {modo === 'duplicar' ? 'Ajuste o dia ou a categoria da cópia.' : 'O que a IA informa aos clientes, e em quais datas.'}
+            {modo === 'duplicar' ? 'Ajuste o dia ou a categoria da cópia.' : 'O que a IA conta ao cliente em cada data.'}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-6 px-6 py-5">
+          {/* O que cabe aqui (e o que é do calendário de reservas). */}
+          <div className="space-y-1.5 rounded-xl border bg-muted/30 px-4 py-3 text-[13px] leading-snug">
+            <p className="flex gap-2">
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+              <span>
+                <span className="font-medium">Use para:</span>{' '}
+                <span className="text-muted-foreground">valor de entrada, rodízio, atração, promoção ou aviso.</span>
+              </span>
+            </p>
+            <p className="flex gap-2">
+              <X className="mt-0.5 h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400" aria-hidden />
+              <span>
+                <span className="font-medium">Não use para:</span>{' '}
+                <span className="text-muted-foreground">
+                  horários, dias fechados, vagas e reservas, com ou sem pagamento antecipado. Isso fica no{' '}
+                </span>
+                <a href={LINK_RESERVE_MAYA} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline-offset-2 hover:underline">
+                  Reserve Maya
+                </a>
+                .
+              </span>
+            </p>
+          </div>
+
           {/* Categoria */}
           <div className="space-y-2.5">
             <Rotulo>Categoria</Rotulo>
@@ -250,6 +277,7 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
                 </div>
               )}
             </div>
+            {dica && <p className="text-xs text-muted-foreground">{dica}</p>}
           </div>
 
           {/* Quando vale */}
@@ -277,18 +305,27 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
             </div>
 
             {e.tipo === 'data' && (
-              <Input type="date" aria-label="Dia" value={e.data} min={criando ? hoje : undefined} onChange={(ev) => set({ data: ev.target.value })} />
+              <div>
+                <Label htmlFor="agenda-dia" className="sr-only">
+                  Dia
+                </Label>
+                <DateInputBR id="agenda-dia" value={e.data} min={criando ? hoje : undefined} onChange={(ev) => set({ data: ev.target.value })} />
+              </div>
             )}
 
             {e.tipo === 'periodo' && (
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <span className="text-xs text-muted-foreground">De</span>
-                  <Input type="date" aria-label="Início do período" value={e.inicio} onChange={(ev) => set({ inicio: ev.target.value })} />
+                  <Label htmlFor="agenda-periodo-inicio" className="text-xs font-normal text-muted-foreground">
+                    De
+                  </Label>
+                  <DateInputBR id="agenda-periodo-inicio" value={e.inicio} onChange={(ev) => set({ inicio: ev.target.value })} />
                 </div>
                 <div className="space-y-1.5">
-                  <span className="text-xs text-muted-foreground">Até</span>
-                  <Input type="date" aria-label="Fim do período" value={e.fim} min={e.inicio || undefined} onChange={(ev) => set({ fim: ev.target.value })} />
+                  <Label htmlFor="agenda-periodo-fim" className="text-xs font-normal text-muted-foreground">
+                    Até
+                  </Label>
+                  <DateInputBR id="agenda-periodo-fim" value={e.fim} min={e.inicio || undefined} onChange={(ev) => set({ fim: ev.target.value })} />
                 </div>
               </div>
             )}
@@ -325,12 +362,16 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
                 {e.vigencia && (
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <span className="text-xs text-muted-foreground">A partir de</span>
-                      <Input type="date" aria-label="Início da vigência" value={e.inicio} onChange={(ev) => set({ inicio: ev.target.value })} />
+                      <Label htmlFor="agenda-vigencia-inicio" className="text-xs font-normal text-muted-foreground">
+                        A partir de
+                      </Label>
+                      <DateInputBR id="agenda-vigencia-inicio" value={e.inicio} onChange={(ev) => set({ inicio: ev.target.value })} />
                     </div>
                     <div className="space-y-1.5">
-                      <span className="text-xs text-muted-foreground">Até (opcional)</span>
-                      <Input type="date" aria-label="Fim da vigência" value={e.fim} min={e.inicio || undefined} onChange={(ev) => set({ fim: ev.target.value })} />
+                      <Label htmlFor="agenda-vigencia-fim" className="text-xs font-normal text-muted-foreground">
+                        Até (opcional)
+                      </Label>
+                      <DateInputBR id="agenda-vigencia-fim" value={e.fim} min={e.inicio || undefined} onChange={(ev) => set({ fim: ev.target.value })} />
                     </div>
                   </div>
                 )}
@@ -351,17 +392,35 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
               className="resize-none"
             />
             <p className="text-xs text-muted-foreground">Escreva só o valor ou a atração, um assunto por regra. A IA repete exatamente assim.</p>
-            {avisos.length > 0 && (
-              <div role="status" className="space-y-1.5 rounded-lg border border-amber-500/30 bg-amber-50 px-3.5 py-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-                {avisos.map((a) => (
-                  <p key={a} className="flex gap-2">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{a.charAt(0).toUpperCase() + a.slice(1)}</span>
-                  </p>
-                ))}
-                <p className="pl-6 text-xs opacity-80">Se estiver certo assim, pode salvar.</p>
+            {conflito && (
+              <div
+                role="status"
+                className="flex gap-3 rounded-lg border border-l-4 border-amber-500/40 border-l-amber-500 bg-amber-50 px-3.5 py-3 text-amber-950 shadow-sm dark:bg-amber-500/10 dark:text-amber-100"
+              >
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+                <div className="min-w-0 space-y-1 text-sm">
+                  <p className="font-semibold leading-snug">{conflito.titulo}</p>
+                  <p className="leading-snug">{conflito.texto}</p>
+                  <a
+                    href={LINK_RESERVE_MAYA}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 pt-0.5 font-medium underline underline-offset-2 hover:no-underline"
+                  >
+                    Ajustar no Reserve Maya
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                  </a>
+                </div>
               </div>
             )}
+            {outrosAlertas.map((a) => (
+              <p key={a.tipo} role="status" className="flex gap-2 text-xs text-amber-800 dark:text-amber-300">
+                <Info className="mt-px h-3.5 w-3.5 shrink-0" />
+                <span>
+                  <span className="font-medium">{a.titulo}.</span> {a.texto}
+                </span>
+              </p>
+            ))}
             {texto && (
               <div className="flex gap-2.5 rounded-lg border border-primary/15 bg-primary/[0.04] px-3.5 py-3 text-sm">
                 <MessageSquareQuote className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
@@ -419,7 +478,7 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
           </Button>
           <Button onClick={enviar} disabled={salvar.isPending}>
             {salvar.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {modo === 'editar' ? 'Salvar' : 'Criar regra'}
+            {conflito ? (modo === 'editar' ? 'Salvar mesmo assim' : 'Criar mesmo assim') : modo === 'editar' ? 'Salvar' : 'Criar regra'}
           </Button>
         </DialogFooter>
       </DialogContent>

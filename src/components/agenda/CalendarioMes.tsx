@@ -90,7 +90,7 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
 
         <div className="grid grid-cols-7 gap-px bg-border/70">
           {Array.from({ length: primeiroDiaDaSemana }, (_, i) => (
-            <div key={`vazio-${i}`} className="bg-muted/30" aria-hidden />
+            <div key={`vazio-${i}`} className="bg-card bg-gradient-to-b from-muted/30 to-muted/30" aria-hidden />
           ))}
 
           {dias === null
@@ -114,11 +114,13 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
                     className={cn(
                       'group relative flex min-h-[64px] flex-col gap-1.5 p-1.5 text-left transition-colors sm:min-h-[112px] sm:p-2',
                       'focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                      // Fundo opaco (bg-card) com o tom por cima em degradê: transparente direto, somaria com a cor das linhas da grade.
+                      'bg-card bg-gradient-to-b',
                       passado
-                        ? 'cursor-default bg-muted/40'
+                        ? 'cursor-default from-muted/50 to-muted/50'
                         : ehHoje
-                          ? 'bg-primary/[0.045] hover:bg-primary/[0.07]'
-                          : 'bg-card hover:bg-primary/[0.035]'
+                          ? 'from-primary/[0.09] to-primary/[0.02] hover:from-primary/[0.13] hover:to-primary/[0.04]'
+                          : 'from-transparent to-transparent hover:from-primary/[0.06] hover:to-primary/[0.02]'
                     )}
                   >
                     <span className="flex items-center justify-between">
@@ -172,7 +174,7 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
           {/* Completa a última semana (sem buraco no fim da grade). */}
           {dias !== null &&
             Array.from({ length: (7 - ((primeiroDiaDaSemana + dias.length) % 7)) % 7 }, (_, i) => (
-              <div key={`fim-${i}`} className="bg-muted/30" aria-hidden />
+              <div key={`fim-${i}`} className="bg-card bg-gradient-to-b from-muted/30 to-muted/30" aria-hidden />
             ))}
         </div>
       </div>

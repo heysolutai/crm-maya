@@ -11,8 +11,12 @@ import type { DiaDaAgenda } from './regras'
 
 const primeiraMaiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
+/** Categorias padrao que mudaram de nome na tela depois da v1.77: o n8n segue com o nome antigo. */
+const NOMES_V177: Record<string, string> = { entrada: 'Entrada' }
+const nomeDaCategoria = (i: DiaDaAgenda['itens'][number]) => NOMES_V177[i.categoria] ?? i.nomeCategoria
+
 function frasesDoDia(dia: DiaDaAgenda): string {
-  return dia.itens.map((i) => (i.categoria === 'observacao' ? i.texto : `${i.nomeCategoria}: ${i.texto}`)).join('; ')
+  return dia.itens.map((i) => (i.categoria === 'observacao' ? i.texto : `${nomeDaCategoria(i)}: ${i.texto}`)).join('; ')
 }
 
 function notasDoDia(dia: DiaDaAgenda): string[] {
@@ -40,7 +44,7 @@ export function respostaDaConsultaN8n(dias: DiaDaAgenda[]): string {
     dias: dias.map((d) => ({
       date: d.data,
       date_label: d.rotulo,
-      programacao: d.itens.map((i) => ({ categoria: i.nomeCategoria, texto: i.texto })),
+      programacao: d.itens.map((i) => ({ categoria: nomeDaCategoria(i), texto: i.texto })),
       ...(notasDoDia(d).length ? { nota_interna_NAO_DIZER_AO_CLIENTE: notasDoDia(d) } : {}),
     })),
     instruction: instrucao,

@@ -333,7 +333,7 @@ function montarRegra(op: Exclude<Operacao, { acao: 'remover' }>, atual: FotoRegr
   }
 }
 
-/** "Entrada, toda sexta: R$ 30" (para citar a regra que conflita). */
+/** "Valor de Entrada, toda sexta: R$ 30" (para citar a regra que conflita). */
 function citarRegra(r: RegraAgenda, categorias: Categoria[]): string {
   const nome = categorias.find((c) => c.chave === r.categoria)?.nome ?? r.categoria
   const id = r.id.startsWith('nova-') ? `nova regra do pedido (${r.id.slice(5)})` : `id ${r.id}`
@@ -380,9 +380,9 @@ export async function alterarAgenda(companyId: string, e: EntradaAgenda, origem:
       problemas.push(`${rotulo}: já existe ${citarRegra(c, categorias)} na mesma categoria e no mesmo tipo de data. Edite ou desative essa antes.`)
     }
     estado = [...estado.filter((r) => r.id !== id), { ...depois, id, atualizadaEm: new Date().toISOString() }]
-    // Na edicao, so os avisos que a alteracao traz (ligar/desligar nao avisa de novo).
-    const jaTinha = new Set(antes ? avisosDaRegra(antes) : [])
-    const avisos = avisosDaRegra(depois).filter((a) => !jaTinha.has(a))
+    // Na edicao, so quando o conteudo muda (ligar/desligar ou mexer na nota interna nao avisa de novo).
+    const conteudo = (f: FotoRegra) => JSON.stringify([f.categoria, f.tipo, f.inicio, f.fim, f.diasSemana, f.textoCliente])
+    const avisos = antes && conteudo(antes) === conteudo(depois) ? [] : avisosDaRegra(depois)
     passos.push({
       acao: op.acao,
       id: linha?.id ?? null,
@@ -481,11 +481,13 @@ function chaveDoNome(nome: string): string {
 
 export async function alterarCategoria(companyId: string, e: EntradaCategoria, origem: OrigemAlteracao = 'mcp'): Promise<ResultadoCategoria> {
   const a = e.alteracao
-  const ehPadrao = (chave: string) => CATEGORIAS_PADRAO.some((c) => c.chave === chave)
+  // Pela chave ou pelo nome que aparece ("Valor de Entrada" e a padrao "entrada").
+  const padraoDe = (chave: string) => CATEGORIAS_PADRAO.find((c) => c.chave === chave || chaveDoNome(c.nome) === chave)
 
   if (a.acao === 'criar') {
     const chave = chaveDoNome(a.nome)
-    if (ehPadrao(chave)) throw new ErroAgenda(`"${a.nome}" já é uma categoria padrão. Use a chave "${chave}".`, 409)
+    const padrao = padraoDe(chave)
+    if (padrao) throw new ErroAgenda(`"${padrao.nome}" já é uma categoria padrão. Use a chave "${padrao.chave}".`, 409)
     const [existe, total] = await Promise.all([
       prisma.agendaCategory.findFirst({ where: { companyId, key: chave } }),
       prisma.agendaCategory.count({ where: { companyId } }),
@@ -502,7 +504,7 @@ export async function alterarCategoria(companyId: string, e: EntradaCategoria, o
     return { simulado: false, acao: 'criar', chave, antes: null, depois: { nome: a.nome }, alteracaoId: mudanca.id }
   }
 
-  if (ehPadrao(a.chave)) throw new ErroAgenda('As categorias padrão (entrada, rodizio, atracao, observacao) não mudam.', 409)
+  if (CATEGORIAS_PADRAO.some((c) => c.chave === a.chave)) throw new ErroAgenda('As categorias padrão (entrada, rodizio, atracao, observacao) não mudam.', 409)
   const atual = await prisma.agendaCategory.findFirst({ where: { companyId, key: a.chave } })
   if (!atual) throw new ErroAgenda(`Categoria "${a.chave}" não encontrada neste restaurante.`, 404)
 

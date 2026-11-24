@@ -19,7 +19,7 @@ export const FUSO_DA_CASA = 'America/Sao_Paulo'
 export const MAX_DIAS_CONSULTA = 7
 
 export const CATEGORIAS_PADRAO = [
-  { chave: 'entrada', nome: 'Entrada' },
+  { chave: 'entrada', nome: 'Valor de Entrada' },
   { chave: 'rodizio', nome: 'Rodízio' },
   { chave: 'atracao', nome: 'Atração / DJ' },
   { chave: 'observacao', nome: 'Observação' },
@@ -248,38 +248,80 @@ function normalizar(t: string): string {
     .toLowerCase()
 }
 
-/** Indicios de horario, dia fechado, vaga ou reserva (isso e do sistema de reservas). */
-const SINAIS_DE_RESERVA: { padrao: RegExp; termo: string }[] = [
-  { padrao: /\bfechad[oa]s?\b|\bfecha(mos|remos|ra)?\b/, termo: 'fechado' },
-  { padrao: /\bnao (abre|abrimos|abriremos|abrira|funciona|funcionamos|funcionara|atende|atendemos)\b/, termo: 'não abre' },
-  { padrao: /\b(abre|abrimos|abriremos|abrira)\b/, termo: 'abrimos' },
-  { padrao: /\bhorario de funcionamento\b|\bfuncionamento\b/, termo: 'funcionamento' },
-  { padrao: /\bvagas?\b|\blotad[oa]s?\b/, termo: 'vaga' },
-  { padrao: /\breserv(a|as|ar|e|ado|ada|ados|adas)\b/, termo: 'reserva' },
-]
+/** Onde o dono ajusta o calendario de reservas (o alerta da tela leva para la). */
+export const LINK_RESERVE_MAYA = 'https://reservemaya.com.br/login'
+
+export interface AvisoDaRegra {
+  /** reservas = pode conflitar com o calendario de reservas (o alerta traz o link do Reserve Maya). */
+  tipo: 'reservas' | 'valor_na_atracao' | 'todo_dia'
+  titulo: string
+  texto: string
+}
 
 /**
- * Avisos de uma regra (vazio = nada a avisar). Nao bloqueiam: a tela mostra
- * enquanto o dono digita; no MCP, gravar com aviso exige confirmar_avisos.
- * Palavras como "reserva" aparecem em texto legitimo ("entrada gratis para
- * quem tem reserva"), por isso e aviso e nao recusa.
+ * Indicios de que o dono quer mudar o calendario de reservas por aqui, na ordem
+ * de gravidade. O alerta mostra UM so (o primeiro): pouca informacao, direto.
  */
-export function avisosDaRegra(r: Pick<RegraAgenda, 'categoria' | 'tipo' | 'inicio' | 'fim' | 'diasSemana' | 'textoCliente'>): string[] {
-  const avisos: string[] = []
-  const texto = normalizar(r.textoCliente)
-  const termos = [...new Set(SINAIS_DE_RESERVA.filter((s) => s.padrao.test(texto)).map((s) => s.termo))]
-  if (termos.length) {
-    avisos.push(
-      `o texto parece falar de horário, dia fechado, vaga ou reserva (${termos.map((t) => `"${t}"`).join(', ')}). Isso é do sistema de reservas: a Agenda guarda só o que a IA informa na data (valor, atração, aviso do dia).`
-    )
-  }
+const CONFLITOS_COM_RESERVAS: { padrao: RegExp; titulo: string; texto: string }[] = [
+  {
+    padrao:
+      /\bfechad[oa]s?\b|\b(fechamos|fecharemos)\b|\b(casa|restaurante) fecha(ra)?\b|\bnao (abre|abrimos|abriremos|abrira|funciona|funcionamos|funcionara|atende|atendemos)\b/,
+    titulo: 'Isto não fecha o dia para reservas',
+    texto: 'Para não receber reservas nessa data, bloqueie no Reserve Maya.',
+  },
+  {
+    padrao: /\bpagamento antecipado\b|\bpre ?-?pag[oa]s?\b|\bpag(ar|o|a|amento) antecipad[oa]?(mente)?\b|\breservas? (pag|antecipad)[a-z]*\b/,
+    titulo: 'Isto não cria reserva com pagamento antecipado',
+    texto: 'Valor e cobrança de reserva paga são cadastrados no Reserve Maya.',
+  },
+  {
+    padrao:
+      /\b(abrimos|abriremos)\b|\babr(e|ira) (as|so|somente|apenas|mais|a partir|normal)|\b(casa|restaurante) abre\b|\bhorario de (funcionamento|reserva|reservas)\b|\bfuncionamento\b/,
+    titulo: 'Isto não muda o horário das reservas',
+    texto: 'Os horários do dia são ajustados no Reserve Maya.',
+  },
+  {
+    padrao: /\bvagas?\b|\blotad[oa]s?\b|\besgotad[oa]s?\b|\bsem mesas?\b/,
+    titulo: 'Isto não muda as vagas',
+    texto: 'A disponibilidade de mesas é ajustada no Reserve Maya.',
+  },
+  {
+    padrao: /\breserv(a|as|ar|e|ado|ada|ados|adas)\b/,
+    titulo: 'Isto não altera as reservas',
+    texto: 'Se for uma regra de reserva, ajuste no Reserve Maya.',
+  },
+]
+
+/** Usos comuns no cardapio que nao falam do calendario ("menu fechado", "vinho reserva"). */
+const USOS_LIVRES = /\b(cardapio|menu|pacote|preco|valor)s? fechad[oa]s?\b|\b(gran|vinhos?|whisky|uisque) reserva\b/g
+
+/**
+ * Alertas de uma regra (vazio = nada a alertar). Nao bloqueiam: a tela mostra
+ * enquanto o dono digita; no MCP, gravar com alerta exige confirmar_avisos.
+ * Palavras como "reserva" aparecem em texto legitimo ("gratis para quem tem
+ * reserva"), por isso e alerta e nao recusa.
+ */
+export function alertasDaRegra(r: Pick<RegraAgenda, 'categoria' | 'tipo' | 'inicio' | 'fim' | 'diasSemana' | 'textoCliente'>): AvisoDaRegra[] {
+  const alertas: AvisoDaRegra[] = []
+  const texto = normalizar(r.textoCliente).replace(USOS_LIVRES, ' ')
+  const conflito = CONFLITOS_COM_RESERVAS.find((c) => c.padrao.test(texto))
+  if (conflito) alertas.push({ tipo: 'reservas', titulo: conflito.titulo, texto: conflito.texto })
   if (r.categoria === 'atracao' && /r\$\s*\d|\d+([.,]\d+)?\s*reais\b/.test(texto)) {
-    avisos.push('atração com valor em reais: se for o valor da entrada, cadastre em Entrada, numa regra própria.')
+    alertas.push({
+      tipo: 'valor_na_atracao',
+      titulo: 'Valor junto da atração',
+      texto: 'Se for o preço para entrar, crie outra regra em Valor de Entrada.',
+    })
   }
   if (r.tipo === 'semanal' && new Set(r.diasSemana).size === 7 && !r.inicio && !r.fim) {
-    avisos.push('vale todos os dias da semana, sem período: isso é regra geral da casa e fica melhor na base de conhecimento.')
+    alertas.push({ tipo: 'todo_dia', titulo: 'Vale todos os dias', texto: 'O que vale sempre fica melhor na base de conhecimento.' })
   }
-  return avisos
+  return alertas
+}
+
+/** Os mesmos alertas em texto corrido (MCP do Hermes: previa e recusa). */
+export function avisosDaRegra(r: Parameters<typeof alertasDaRegra>[0]): string[] {
+  return alertasDaRegra(r).map((a) => `${a.titulo}. ${a.texto}${a.tipo === 'reservas' ? ` (${LINK_RESERVE_MAYA.replace('https://', '')})` : ''}`)
 }
 
 // ─── Texto para a IA ────────────────────────────────────────────────────
@@ -354,7 +396,7 @@ export function blocoDaReserva(dia: DiaDaAgenda): string | null {
   const itens = dia.itens.map((i) => `${i.nomeCategoria}: "${i.texto.trim()}"`).join('; ')
   return [
     `\n\nProgramação de ${dia.rotulo} (Agenda da casa) — ${itens}.`,
-    'Depois de enviar a confirmação acima, conte isso ao cliente uma única vez, numa frase curta e natural: o texto entre aspas vai completo e fiel; o nome antes dele (ex.: Entrada) serve só para a frase fazer sentido, não copie como rótulo. Se a programação desse dia já foi dita nesta conversa, não repita.',
+    'Depois de enviar a confirmação acima, conte isso ao cliente uma única vez, numa frase curta e natural: o texto entre aspas vai completo e fiel; o nome antes dele (ex.: Valor de Entrada) serve só para a frase fazer sentido, não copie como rótulo. Se a programação desse dia já foi dita nesta conversa, não repita.',
     notas.length ? `Nota interna (NÃO diga ao cliente): ${notas.join(' | ')}` : null,
   ]
     .filter(Boolean)

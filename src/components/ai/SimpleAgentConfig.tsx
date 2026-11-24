@@ -255,7 +255,7 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange }: Props) 
             as regras do WhatsApp e a data de hoje. Se voltar para o modo simples e salvar o formulário, este texto é
             substituído.
             {reserveMaya &&
-              ' Restaurante do Reserve Maya: horários, turnos e regras de reserva já vêm do Reserve Maya; não precisam estar neste texto. Endereço: o do Reserve Maya vale primeiro. Preços gerais da casa (rolha, couvert, consumação) ficam na base de conhecimento; o que muda numa data, na Agenda da casa. O Reserve Maya informa só valores de eventos especiais.'}
+              ' Restaurante do Reserve Maya: horários, turnos e regras de reserva já vêm do Reserve Maya; não precisam estar neste texto. Endereço: o do Reserve Maya vale primeiro. Preços gerais da casa (rolha, couvert, consumação) ficam na base de conhecimento; o que muda numa data, na Agenda da Casa. O Reserve Maya informa só valores de eventos especiais.'}
           </AlertDescription>
         </Alert>
         {existingConfig ? (
@@ -433,7 +433,7 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange }: Props) 
             ) : (
               <p className="rounded-lg border border-dashed px-3 py-2.5 text-xs text-muted-foreground">
                 <span className="font-medium text-foreground/80">Preços:</span> valores gerais da casa (rolha, couvert, taxa de
-                serviço) → Base de conhecimento. Valor de uma data → Agenda da casa.
+                serviço) → Base de conhecimento. Valor de uma data → Agenda da Casa.
               </p>
             )}
 

@@ -155,7 +155,7 @@ export const CAMPOS_TEXTO: Record<CampoTextoSimples, InfoCampo> = {
     // v1.78: valores gerais da casa vao na base de conhecimento; o que muda numa data, na Agenda da casa.
     notaReserveMaya: 'O Reserve Maya informa só os valores de eventos especiais.',
     saindo:
-      'Este campo está saindo. Passe os valores gerais da casa (rolha, couvert, taxa de serviço, entrada de sempre) para a base de conhecimento e o que muda numa data para a Agenda da casa. Depois, apague daqui.',
+      'Este campo está saindo. Passe os valores gerais da casa (rolha, couvert, taxa de serviço, entrada de sempre) para a base de conhecimento e o que muda numa data para a Agenda da Casa. Depois, apague daqui.',
   },
   about: {
     rotulo: 'Sobre a casa',
