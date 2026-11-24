@@ -16,13 +16,13 @@ const MAX_SIZE = 5 * 1024 * 1024
 const ALLOWED = new Set(['image/jpeg', 'image/png', 'image/webp'])
 
 export async function POST(req: NextRequest) {
-  const auth = await authenticate(req)
-  if (!auth.companyId) return NextResponse.json({ error: 'Empresa nao encontrada' }, { status: 403 })
-  if (!(await isCompanyAdmin(auth))) {
-    return NextResponse.json({ error: 'Apenas o administrador pode fazer isso' }, { status: 403 })
-  }
-
+  // authenticate lanca AuthError sem sessao: dentro do try, vira 401 (handleApiError).
   try {
+    const auth = await authenticate(req)
+    if (!auth.companyId) return NextResponse.json({ error: 'Empresa nao encontrada' }, { status: 403 })
+    if (!(await isCompanyAdmin(auth))) {
+      return NextResponse.json({ error: 'Apenas o administrador pode fazer isso' }, { status: 403 })
+    }
     const form = await req.formData().catch(() => null)
     const file = form?.get('file')
     if (!(file instanceof File)) {

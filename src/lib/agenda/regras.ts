@@ -252,6 +252,14 @@ function notasDoDia(dia: DiaDaAgenda): string[] {
 }
 
 /**
+ * Dia sem regra: nao inventar atracao nem valor, MAS os precos fixos da casa
+ * (campo Precos, base de conhecimento) continuam valendo. Sem isso, a agenda
+ * ligada e ainda vazia faria a IA deixar de informar a entrada de sempre.
+ */
+const SEM_PROGRAMACAO =
+  'Não invente atração nem valor. Para preços fixos da casa, use os dados do restaurante ou a base de conhecimento.'
+
+/**
  * Resposta de consultar_agenda: os dias resolvidos e a instrucao pronta. A nota
  * interna vai num campo separado, marcado para nao dizer ao cliente.
  */
@@ -262,9 +270,13 @@ export function respostaDaConsulta(dias: DiaDaAgenda[]): string {
         ...dias.map((d) =>
           d.itens.length ? `${primeiraMaiuscula(d.rotulo)}: ${frasesDoDia(d)}.` : `${primeiraMaiuscula(d.rotulo)}: sem programação especial cadastrada.`
         ),
-        'Informe ao cliente exatamente assim, sem completar com outra informação. Nunca diga ao cliente o que vier em nota interna.',
-      ].join(' ')
-    : `Sem programação especial cadastrada para ${dias.length === 1 ? 'esta data' : 'estas datas'}. Não complete com outra informação.`
+        'Informe ao cliente exatamente assim.',
+        comAlgo.length < dias.length ? `Nos dias sem programação: ${SEM_PROGRAMACAO.charAt(0).toLowerCase()}${SEM_PROGRAMACAO.slice(1)}` : null,
+        'Nunca diga ao cliente o que vier em nota interna.',
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : `Sem programação especial cadastrada para ${dias.length === 1 ? 'esta data' : 'estas datas'}. ${SEM_PROGRAMACAO}`
   return JSON.stringify({
     dias: dias.map((d) => ({
       date: d.data,

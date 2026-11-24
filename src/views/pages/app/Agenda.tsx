@@ -1,0 +1,209 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import { CalendarDays, Info, Plus, RefreshCw, Sparkles } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { EmptyState } from '@/components/ui/empty-state';
+import { cn } from '@/lib/utils';
+import { useAgendaDoMes, useAlterarAgenda, type RegraDaTela } from '@/hooks/useAgenda';
+import { CalendarioMes } from '@/components/agenda/CalendarioMes';
+import { FormularioDeRegra, type ModoDoFormulario } from '@/components/agenda/FormularioDeRegra';
+import { ListaDeRegras } from '@/components/agenda/ListaDeRegras';
+import { PainelDoDia } from '@/components/agenda/PainelDoDia';
+import { hojeSP } from '@/components/agenda/visual';
+
+type Aba = 'calendario' | 'regras';
+
+interface EstadoDoFormulario {
+  aberto: boolean;
+  modo: ModoDoFormulario;
+  regra: RegraDaTela | null;
+  data: string | null;
+}
+
+/**
+ * Agenda da casa: o que a IA informa em cada data (entrada, rodízio, atração,
+ * avisos do dia). O dono mantém aqui; a IA consulta pela ferramenta
+ * consultar_agenda. Horário, vaga e reserva ficam no Reserve Maya.
+ */
+export default function Agenda() {
+  const hoje = hojeSP();
+  const mesAtual = hoje.slice(0, 7);
+  const [mes, setMes] = useState(mesAtual);
+  const [aba, setAba] = useState<Aba>('calendario');
+  const [diaAberto, setDiaAberto] = useState<string | null>(null);
+  const [form, setForm] = useState<EstadoDoFormulario>({ aberto: false, modo: 'criar', regra: null, data: null });
+  const [remover, setRemover] = useState<RegraDaTela | null>(null);
+  const [salvandoId, setSalvandoId] = useState<string | null>(null);
+
+  const { data, isLoading, isError, refetch, isFetching } = useAgendaDoMes(mes);
+  const alterar = useAlterarAgenda();
+
+  const regras = data?.regras ?? [];
+  const categorias = data?.categorias ?? [];
+  const dia = data?.dias.find((d) => d.data === diaAberto) ?? null;
+  const ativas = regras.filter((r) => !r.vencida).length;
+
+  const abrir = (modo: ModoDoFormulario, regra: RegraDaTela | null = null, dataDoDia: string | null = null) =>
+    setForm({ aberto: true, modo, regra, data: dataDoDia });
+
+  const alternarAtiva = (r: RegraDaTela, ativa: boolean) => {
+    setSalvandoId(r.id);
+    alterar.mutate(
+      { acao: 'editar', id: r.id, versao: r.versao, ativa },
+      {
+        onSuccess: () => toast.success(ativa ? 'Regra ativada' : 'Regra desativada', { duration: 1500 }),
+        onError: (err) => toast.error(err instanceof Error ? err.message : 'Não foi possível salvar.'),
+        onSettled: () => setSalvandoId(null),
+      }
+    );
+  };
+
+  const confirmarRemocao = async () => {
+    if (!remover) return;
+    try {
+      await alterar.mutateAsync({ acao: 'remover', id: remover.id, versao: remover.versao });
+      toast.success('Regra removida');
+      setRemover(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível remover.');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight md:text-3xl">
+            <CalendarDays className="h-7 w-7 shrink-0 text-primary" />
+            Agenda da casa
+          </h1>
+          <p className="mt-1 text-muted-foreground">O que a IA informa em cada data: entrada, rodízio, atração e avisos do dia.</p>
+        </div>
+        <Button onClick={() => abrir('criar')} disabled={!data}>
+          <Plus className="mr-2 h-4 w-4" />
+          Nova regra
+        </Button>
+      </div>
+
+      <div className="flex gap-2.5 rounded-xl border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+        <Info className="mt-0.5 h-4 w-4 shrink-0" />
+        <p>Horários, vagas, dias fechados e reservas ficam no Reserve Maya. Aqui vai só o que a IA informa em cada data.</p>
+      </div>
+
+      {data && !data.iaConsulta && (
+        <div className="flex gap-2.5 rounded-xl border border-amber-500/30 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+          <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            A IA ainda não consulta esta agenda. Ligue <strong>Consultar a Agenda da casa</strong> em{' '}
+            <Link href="/app/inboxes" className="font-medium underline underline-offset-2">
+              Conexões
+            </Link>{' '}
+            › WhatsApp › Agente de IA › Ferramentas.
+          </p>
+        </div>
+      )}
+
+      {isError && !data ? (
+        <EmptyState
+          icon={RefreshCw}
+          title="Não foi possível carregar a agenda"
+          description="Confira a conexão e tente de novo."
+          actionLabel="Tentar de novo"
+          onAction={() => refetch()}
+          className="rounded-xl border border-dashed"
+        />
+      ) : (
+        <>
+          <div role="tablist" aria-label="Visão da agenda" className="inline-flex gap-1 rounded-lg bg-muted p-1">
+            {(
+              [
+                { valor: 'calendario', rotulo: 'Calendário' },
+                { valor: 'regras', rotulo: `Regras${ativas ? ` (${ativas})` : ''}` },
+              ] as { valor: Aba; rotulo: string }[]
+            ).map((t) => {
+              const ativo = aba === t.valor;
+              return (
+                <button
+                  key={t.valor}
+                  type="button"
+                  role="tab"
+                  aria-selected={ativo}
+                  onClick={() => setAba(t.valor)}
+                  className={cn(
+                    'min-h-9 whitespace-nowrap rounded-md px-4 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    ativo ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
+                  )}
+                >
+                  {t.rotulo}
+                </button>
+              );
+            })}
+          </div>
+
+          {aba === 'calendario' ? (
+            <div className={cn('transition-opacity', isFetching && !isLoading && 'opacity-70')}>
+              <CalendarioMes
+                mes={mes}
+                mesAtual={mesAtual}
+                hoje={data?.hoje ?? hoje}
+                dias={data && data.mes === mes ? data.dias : null}
+                categorias={categorias}
+                onMes={setMes}
+                onDia={(d) => setDiaAberto(d.data)}
+              />
+            </div>
+          ) : isLoading ? null : (
+            <ListaDeRegras
+              regras={regras}
+              categorias={categorias}
+              podeEditar
+              salvandoId={salvandoId}
+              onNova={() => abrir('criar')}
+              onEditar={(r) => abrir('editar', r)}
+              onDuplicar={(r) => abrir('duplicar', r)}
+              onRemover={setRemover}
+              onAtiva={alternarAtiva}
+            />
+          )}
+        </>
+      )}
+
+      <PainelDoDia
+        dia={dia}
+        regras={regras}
+        categorias={categorias}
+        podeEditar
+        onFechar={() => setDiaAberto(null)}
+        onEditar={(r) => abrir('editar', r)}
+        onAdicionar={(d) => abrir('criar', null, d)}
+      />
+
+      {data && (
+        <FormularioDeRegra
+          aberto={form.aberto}
+          modo={form.modo}
+          regra={form.regra}
+          dataInicial={form.data}
+          categorias={categorias}
+          hoje={data.hoje}
+          onFechar={() => setForm((f) => ({ ...f, aberto: false }))}
+        />
+      )}
+
+      <ConfirmDialog
+        open={!!remover}
+        onOpenChange={(v) => !v && setRemover(null)}
+        title="Remover esta regra?"
+        description={remover ? `${remover.nomeCategoria}, ${remover.quando}: "${remover.textoCliente}". A IA deixa de informar isso. Se for só uma pausa, desative em vez de remover.` : ''}
+        confirmLabel="Remover"
+        variant="destructive"
+        isLoading={alterar.isPending}
+        onConfirm={confirmarRemocao}
+      />
+    </div>
+  );
+}

@@ -70,6 +70,7 @@ import {
   Sparkles,
   TrendingUp,
   ScrollText,
+  CalendarDays,
   PartyPopper,
   ClipboardList,
   type LucideIcon,
@@ -121,6 +122,8 @@ const navGroups: NavGroup[] = [
     items: [
       { name: 'Equipe', href: '/app/team', icon: UserCog, roles: ['company_admin'] },
       { name: 'Conexões', href: '/app/inboxes', icon: Inbox, roles: ['company_admin'] },
+      // O que a IA informa em cada data (entrada, rodízio, atração): o dono mantém aqui.
+      { name: 'Agenda da casa', href: '/app/agenda', icon: CalendarDays, roles: ['company_admin'] },
       { name: 'Registro da IA', href: '/app/ai-registro', icon: ScrollText, roles: ['company_admin'] },
     ],
   },

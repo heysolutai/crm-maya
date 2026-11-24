@@ -168,6 +168,22 @@ export async function consultarAgendaParaIA(
   return { ok: true, result: respostaDaConsulta(dias), dias }
 }
 
+/**
+ * O mes inteiro resolvido, para o calendario da tela (sem o limite de 7 dias da
+ * IA). Dias passados voltam vazios: a tela mostra apagados, sem conteudo.
+ */
+export async function mesDaAgenda(companyId: string, mes: string): Promise<{ hoje: string; mes: string; dias: DiaDaAgenda[] }> {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) throw new ErroAgenda('Mês inválido (use AAAA-MM).')
+  const hoje = hojeNaCasa()
+  const [regras, categorias] = await Promise.all([regrasDaCasa(companyId, { ativas: true }), categoriasDaCasa(companyId)])
+  const dias: DiaDaAgenda[] = []
+  for (let d = `${mes}-01`; d.startsWith(mes); d = somarDias(d, 1)) {
+    const dia = resolverDia(regras, d, categorias)
+    dias.push(d < hoje ? { ...dia, itens: [] } : dia)
+  }
+  return { hoje, mes, dias }
+}
+
 /** A regra vale em algum dia de [de, ate]? (filtro da listagem) */
 function cruzaPeriodo(r: RegraAgenda, de: string, ate: string): boolean {
   if (r.tipo === 'data') return !!r.inicio && de <= r.inicio && r.inicio <= ate
@@ -225,7 +241,7 @@ const camposDaRegra = {
   ativa: z.boolean().optional(),
 }
 
-const operacaoSchema = z.discriminatedUnion('acao', [
+export const operacaoAgendaSchema = z.discriminatedUnion('acao', [
   z.object({ acao: z.literal('criar'), ...camposDaRegra }),
   z.object({
     acao: z.literal('editar'),
@@ -248,10 +264,10 @@ export const alterarAgendaSchema = z.object({
   motivo: z.string().trim().min(3).max(300),
   simular: z.boolean().default(true),
   /** Ate 50 de uma vez (migracao de tabela): todas ou nenhuma. */
-  operacoes: z.array(operacaoSchema).min(1).max(50),
+  operacoes: z.array(operacaoAgendaSchema).min(1).max(50),
 })
 export type EntradaAgenda = z.infer<typeof alterarAgendaSchema>
-type Operacao = z.infer<typeof operacaoSchema>
+type Operacao = z.infer<typeof operacaoAgendaSchema>
 
 export interface PassoAgenda {
   acao: 'criar' | 'editar' | 'remover'
@@ -397,14 +413,16 @@ export async function alterarAgenda(companyId: string, e: EntradaAgenda, origem:
 
 // ─── Categorias proprias ────────────────────────────────────────────────
 
+export const alteracaoCategoriaSchema = z.discriminatedUnion('acao', [
+  z.object({ acao: z.literal('criar'), nome: z.string().trim().min(2).max(40) }),
+  z.object({ acao: z.literal('renomear'), chave: z.string().trim().min(1).max(60), nome: z.string().trim().min(2).max(40) }),
+  z.object({ acao: z.literal('apagar'), chave: z.string().trim().min(1).max(60) }),
+])
+
 export const alterarCategoriaSchema = z.object({
   motivo: z.string().trim().min(3).max(300),
   simular: z.boolean().default(true),
-  alteracao: z.discriminatedUnion('acao', [
-    z.object({ acao: z.literal('criar'), nome: z.string().trim().min(2).max(40) }),
-    z.object({ acao: z.literal('renomear'), chave: z.string().trim().min(1).max(60), nome: z.string().trim().min(2).max(40) }),
-    z.object({ acao: z.literal('apagar'), chave: z.string().trim().min(1).max(60) }),
-  ]),
+  alteracao: alteracaoCategoriaSchema,
 })
 export type EntradaCategoria = z.infer<typeof alterarCategoriaSchema>
 
