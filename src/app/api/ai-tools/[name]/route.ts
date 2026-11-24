@@ -12,6 +12,9 @@ import { executeTool } from '@/lib/ai-tools/executor'
  * { ok, result }: `result` e o texto pra devolver ao modelo como saida da
  * ferramenta, inclusive quando deu errado (com instrucao do que fazer).
  * 4xx so pra chamada mal formada (bug do orquestrador, nao da IA).
+ *
+ * Quem chama esta rota e o n8n (o Maestro executa direto): n8n: true mantem
+ * o motor n8n intacto (textos da Agenda como na v1.77).
  */
 
 const bodySchema = z.object({
@@ -48,6 +51,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ nam
       name,
       rawArgs: validation.data.arguments ?? {},
       runId: validation.data.run_id ?? validation.data.runId ?? null,
+      n8n: true,
     })
 
     return NextResponse.json({ ok: result.ok, result: result.result, ...(result.repeated ? { repeated: true } : {}) })

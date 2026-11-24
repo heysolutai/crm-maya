@@ -89,8 +89,8 @@ export default function Agenda() {
         </Button>
       </div>
 
-      <div className="flex gap-2.5 rounded-xl border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
-        <Info className="mt-0.5 h-4 w-4 shrink-0" />
+      <div className="flex gap-2.5 rounded-xl border border-sky-500/20 bg-sky-50/70 px-4 py-3 text-sm text-sky-900 dark:bg-sky-500/[0.07] dark:text-sky-200">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-300" />
         <p>Horários, vagas, dias fechados e reservas ficam no Reserve Maya. Aqui vai só o que a IA informa em cada data.</p>
       </div>
 

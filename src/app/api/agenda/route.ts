@@ -59,9 +59,10 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: 'Dados inválidos', details: parsed.error.flatten().fieldErrors }, { status: 400 })
     }
+    // A tela mostra os avisos (horário, fechado, vaga...) enquanto o dono digita: salvar já é a confirmação.
     const r = await alterarAgenda(
       auth.companyId,
-      { motivo: 'Alterado na tela Agenda da casa', simular: false, operacoes: [parsed.data.operacao] },
+      { motivo: 'Alterado na tela Agenda da casa', simular: false, confirmar_avisos: true, operacoes: [parsed.data.operacao] },
       'tela'
     )
     return NextResponse.json(r.passos[0] ?? null, { status: parsed.data.operacao.acao === 'criar' ? 201 : 200 })

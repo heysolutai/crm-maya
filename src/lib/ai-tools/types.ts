@@ -83,6 +83,11 @@ export interface ToolContext {
   agora: { data: string; hora: string; amanha: string; iso: string }
   /** Nome da tabela de conhecimento (pgvector) do agente da conversa. */
   knowledge: string | null
+  /**
+   * true = chamada do n8n (POST /api/ai-tools/{nome}): as nativas que mudaram
+   * de texto no Maestro (consultar_agenda) devolvem o texto congelado da v1.77.
+   */
+  n8n?: boolean
 }
 
 export interface ExecuteResult {

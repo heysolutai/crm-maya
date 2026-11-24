@@ -111,6 +111,12 @@ export interface InfoCampo {
   reserveMayaPrimeiro?: boolean
   /** Restaurante do Reserve Maya: observacao sobre o que fica aqui e o que vem de la. */
   notaReserveMaya?: string
+  /**
+   * Campo saindo (todos os restaurantes): vazio, some da tela; preenchido,
+   * continua (com este aviso) e so aceita ser limpo. O texto gerado NAO muda:
+   * quem tem o campo preenchido continua com ele no texto da IA e no modo simples.
+   */
+  saindo?: string
 }
 
 /**
@@ -146,8 +152,10 @@ export const CAMPOS_TEXTO: Record<CampoTextoSimples, InfoCampo> = {
     paraQueServe: 'Preço de entrada, couvert, consumação mínima, faixa de preço e taxa de serviço.',
     exemplo: 'Entrada R$ 30 após as 20h. Couvert R$ 18. Taxa de serviço 10%.',
     max: 600,
-    // Os precos da casa ficam na plataforma: o Reserve Maya informa so valores de eventos especiais.
-    notaReserveMaya: 'Os preços da casa ficam aqui (ou na base de conhecimento). O Reserve Maya informa só os valores de eventos especiais.',
+    // v1.78: valores gerais da casa vao na base de conhecimento; o que muda numa data, na Agenda da casa.
+    notaReserveMaya: 'O Reserve Maya informa só os valores de eventos especiais.',
+    saindo:
+      'Este campo está saindo. Passe os valores gerais da casa (rolha, couvert, taxa de serviço, entrada de sempre) para a base de conhecimento e o que muda numa data para a Agenda da casa. Depois, apague daqui.',
   },
   about: {
     rotulo: 'Sobre a casa',

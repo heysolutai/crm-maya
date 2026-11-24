@@ -219,6 +219,11 @@ export interface ExecuteInput {
   name: string
   rawArgs: unknown
   runId?: string | null
+  /**
+   * true = chamada do n8n (POST /api/ai-tools/{nome}). O motor n8n fica
+   * intacto: textos da Agenda (consultar_agenda e o bloco da reserva) como na v1.77.
+   */
+  n8n?: boolean
   /** Botao "Testar": sem conversa, ignora se esta ligada, NAO aplica acoes no CRM. */
   test?: {
     tool: ResolvedTool
@@ -296,11 +301,13 @@ export async function executeTool(input: ExecuteInput): Promise<ExecuteResult> {
   argsParaLog = validacao.args
 
   const config = tool.integration ? decryptConfig(tool.integration.configFields, tool.integration.companyConfig) : {}
-  const ctx = input.test
+  const ctxBase = input.test
     ? await buildTestContext(input.companyId, config, input.test.inboxId, input.test.cliente)
     : input.conversationId
       ? await buildConversationContext(input.companyId, input.conversationId, config)
       : null
+  const ctx = ctxBase && input.n8n ? { ...ctxBase, n8n: true } : ctxBase
+  const formato = input.n8n ? 'n8n' : 'maestro'
   if (!ctx) {
     return registrar({ ok: false, result: 'Conversa não encontrada.', error: 'conversa inexistente ou de outro restaurante' })
   }
@@ -332,13 +339,14 @@ export async function executeTool(input: ExecuteInput): Promise<ExecuteResult> {
       return registrar(r)
     }
     // Reserva confirmada: a programacao do dia (Agenda da casa) vem junto (src/lib/agenda/reserva.ts).
-    if (tool.mcp) return registrar(await comProgramacaoDoDia(input.companyId, tool, validacao.args, await runMcp(tool, ctx, validacao.args)))
+    if (tool.mcp) return registrar(await comProgramacaoDoDia(input.companyId, tool, validacao.args, await runMcp(tool, ctx, validacao.args), formato))
     return registrar(
       await comProgramacaoDoDia(
         input.companyId,
         tool,
         validacao.args,
-        await runIntegration(tool, ctx, validacao.args as Record<string, string | number | boolean>, !input.test)
+        await runIntegration(tool, ctx, validacao.args as Record<string, string | number | boolean>, !input.test),
+        formato
       )
     )
   } catch (error) {

@@ -75,8 +75,9 @@ PROMPT DO AGENTE
 
 ONDE FICA CADA INFORMAÇÃO
 - Restaurante Reserve Maya: horários, turnos, regras e limites de reserva e eventos especiais (com reserva paga) vêm SÓ do Reserve Maya, em tempo real, pelas ferramentas. Nunca escreva isso no prompt nem na base de conhecimento (esses campos ficam bloqueados).
-- Preços da casa (entrada, couvert, consumação mínima, taxa de serviço): ficam SÓ aqui, no campo precos do modo simples ou na base de conhecimento. O Reserve Maya informa só os valores de eventos especiais.
-- Valores que MUDAM POR DATA (entrada de sexta, rodízio de feriado) e a programação do dia (atração, DJ, banda): Agenda da casa (alterar_agenda), não o prompt nem a base.
+- Valor ou regra GERAL da casa, que vale sempre (taxa de rolha, couvert, taxa de serviço, consumação mínima, faixa de preço, entrada de sempre, pet, estacionamento): base de conhecimento (alterar_base_conhecimento). O campo precos do modo simples está saindo: não aceita valor novo (só "" para limpar).
+- O que MUDA numa data, dia da semana ou período (rolha diferente no Natal, entrada de sexta, rodízio de feriado) e a programação do dia (atração, DJ, banda): Agenda da casa (alterar_agenda), não o prompt nem a base. Na data em que a Agenda tem regra para o assunto, vale a Agenda; sem regra, vale a base.
+- Preço de prato e bebida: cardápio (link) ou base de conhecimento. Valor de evento com reserva paga (réveillon etc.): Reserve Maya. Valor de evento personalizado: nunca pela IA (equipe de eventos).
 - Endereço: o Reserve Maya vale primeiro; se lá estiver vazio, a IA usa o campo endereco do prompt ou a base de conhecimento. Preencha aqui só se o Reserve Maya ainda não tiver (confira lá antes).
 - Base de conhecimento: perguntas e respostas fixas da casa (pagamento, pet, estacionamento, rolha, capacidade de eventos...). É a do Chat; o FAQ do link de reservas é outro, do Reserve Maya.
 - Saudação inicial, tom, limitações, links e o jeito da casa: campos do modo simples.
@@ -87,7 +88,8 @@ AGENDA DA CASA (o que vale em cada data)
 - Guarda só informação de atendimento por data: valor de entrada, rodízio, atração/DJ/banda, observação. NUNCA horário, vaga, dia fechado, reserva ou evento com reserva paga: isso é do Reserve Maya.
 - Quando vale: tipo "data" (um dia), "periodo" (início e fim) ou "semanal" (dias da semana, com vigência opcional). No mesmo dia, por categoria: data > período > semanal. Categorias diferentes se somam (entrada + DJ).
 - Duas regras da mesma categoria e do mesmo tipo valendo no mesmo dia são recusadas: edite ou desative a que já existe.
-- Texto para o cliente: só o valor ou a atração ("R$ 30 por pessoa", "DJ Fulano a partir das 21h"); a IA fala "Entrada: R$ 30 por pessoa". Nota interna: a IA lê, mas não conta ao cliente (nunca coloque nada que não pode vazar).
+- Texto para o cliente: só o valor ou a atração ("R$ 30,00 por pessoa", "DJ Fulano a partir das 21h"), um assunto por regra (atração numa, entrada em outra). A IA abre com uma frase dela e passa o texto completo e fiel, sem o rótulo da categoria. Nota interna: a IA lê, mas não conta ao cliente (nunca coloque nada que não pode vazar).
+- Avisos: texto que parece horário, dia fechado, vaga ou reserva; atração com valor em reais; "toda semana" nos 7 dias sem período (regra geral: vai na base). A prévia mostra; para gravar com aviso, mostre ao André e repita com confirmar_avisos=true.
 - Para a IA usar, ligue consultar_agenda em ligar_ferramentas. Para migrar uma tabela do NicoChat: todas as regras numa chamada de alterar_agenda (até 50), prévia, aprovação e aplicar. Confira com consultar_agenda o que a IA recebe numa data.`;
 
 /**
@@ -725,7 +727,7 @@ registrar(
     const secao = (titulo, origem, corpo) => `════ ${titulo} ════\n(${origem})\n${corpo?.trim() || '(vazio)'}`;
     return texto(
       [
-        `Agente "${p.nome}" | motor: ${p.motor}${p.motor !== 'maestro' ? ' — este agente responde pelo n8n; abaixo está o que o Maestro mandaria' : ''}`,
+        `Agente "${p.nome}" | motor: ${p.motor}${p.motor !== 'maestro' ? ' — este agente responde pelo n8n (que segue com o roteiro e os textos da Agenda da v1.77); abaixo está o que o Maestro mandaria' : ''}`,
         secao('1. TEXTO DO AGENTE', `vem da aba Prompt (modo em uso: ${p.modo}); é a única parte que se altera`, partes.agente),
         secao('2. REGRAS DE CONVERSA NO WHATSAPP', 'fixas do sistema, iguais para todo agente: não repita no prompt', partes.regras),
         secao('3. FERRAMENTAS E ENCAMINHAMENTOS', 'montado sozinho das ferramentas ligadas e das regras de encaminhamento', partes.ferramentas),
@@ -734,8 +736,8 @@ registrar(
           'primeiro nome do cliente, se é a primeira resposta (decide a saudação) e o código da conversa. O telefone do ' +
           'cliente não entra no texto: vai direto para as ferramentas de reserva. Horários, turnos, limites e eventos ' +
           'do Reserve Maya são consultados na hora, pelas ferramentas. Endereço: a IA consulta o Reserve Maya primeiro e, ' +
-          'se não vier, usa o texto do agente ou a base. Preços da casa (entrada, couvert, consumação): só do texto do ' +
-          'agente ou da base; o Reserve Maya informa só valores de eventos especiais.',
+          'se não vier, usa o texto do agente ou a base. Preços gerais da casa: base de conhecimento; o que muda por ' +
+          'data: Agenda da casa; o Reserve Maya informa só valores de eventos especiais.',
       ].join('\n\n')
     );
   }
@@ -949,7 +951,8 @@ registrar(
       '(ver_agente); no avançado use alterar_prompt. Mande só os campos que mudam. Sem ' +
       'aplicar=true devolve a prévia (antes → depois) e nada é gravado. Em restaurante Reserve ' +
       'Maya, horario_funcionamento e horarios_reserva ficam bloqueados (vêm só do sistema de ' +
-      'reservas). precos é aqui mesmo (o Reserve Maya só informa valores de eventos especiais). ' +
+      'reservas). precos está saindo: não aceita valor novo (valores gerais da casa vão em ' +
+      'alterar_base_conhecimento; o que muda numa data, em alterar_agenda); mande "" para limpar. ' +
       'endereco: o Reserve Maya vale primeiro, preencha só se lá não tiver. O texto anterior vai ' +
       'para o histórico (restaurar_prompt volta).',
     inputSchema: {
@@ -970,7 +973,7 @@ registrar(
           horario_funcionamento: z.string().optional().describe('Só para quem NÃO usa Reserve Maya (lá é bloqueado).'),
           horarios_reserva: z.string().optional().describe('Só para quem NÃO usa Reserve Maya (lá é bloqueado).'),
           precos: z.string().optional()
-            .describe('Preço de entrada, couvert, consumação mínima, taxa de serviço: os preços da casa ficam aqui (o Reserve Maya só informa valores de eventos especiais).'),
+            .describe('Saindo: só aceita "" (limpar). Valores gerais da casa vão na base de conhecimento; o que muda numa data, na Agenda da casa.'),
           sobre_a_casa: z.string().optional().describe('A proposta e o jeito da casa. Perguntas e respostas vão na base de conhecimento.'),
           links: z.string().optional().describe('Um por linha: "Cardápio: https://...".'),
           limitacoes: z.string().optional().describe('O que a IA nunca diz nem faz, um por linha. Vale acima do resto do texto.'),
@@ -1170,9 +1173,10 @@ registrar(
       'Cria, edita ou apaga uma pergunta da base de conhecimento do Chat. A busca da IA é ' +
       'atualizada na hora (não precisa sincronizar). Uma pergunta por assunto; resposta pronta ' +
       'para o cliente. Em restaurante Reserve Maya: horários, turnos, limites de reserva e eventos ' +
-      'especiais vêm só do sistema, em tempo real: não cadastre. Preços da casa (entrada, couvert, ' +
-      'consumação) podem ficar aqui ou no campo precos do prompt: o Reserve Maya só informa valores ' +
-      'de eventos especiais. Endereço: o Reserve Maya vale primeiro; cadastre aqui só se lá não ' +
+      'especiais vêm só do sistema, em tempo real: não cadastre. Valores e regras gerais da casa ' +
+      '(rolha, couvert, taxa de serviço, consumação mínima, entrada de sempre) ficam aqui; o que muda ' +
+      'numa data vai na Agenda da casa (alterar_agenda). O Reserve Maya só informa valores de eventos ' +
+      'especiais. Endereço: o Reserve Maya vale primeiro; cadastre aqui só se lá não ' +
       'tiver. Sem aplicar=true devolve a prévia. Editar e apagar exigem a versao de ' +
       'listar_base_conhecimento. Para desligar sem apagar, edite com ativa=false.',
     inputSchema: {
@@ -1290,7 +1294,8 @@ registrar(
       'com data; "periodo" com inicio e fim; "semanal" com dias_semana e vigência opcional inicio/fim) + ' +
       'texto_cliente (só o valor ou a atração) + nota_interna opcional. NUNCA horário, vaga, dia fechado ou ' +
       'reserva (isso é do Reserve Maya). Conflito na mesma categoria e no mesmo tipo é recusado. Sem ' +
-      'aplicar=true devolve a prévia. Editar e remover exigem id e versao de listar_agenda.',
+      'aplicar=true devolve a prévia, com os avisos de cada regra; gravar com aviso exige ' +
+      'confirmar_avisos=true (mostre os avisos ao André antes). Editar e remover exigem id e versao de listar_agenda.',
     inputSchema: {
       operacoes: z
         .array(
@@ -1313,23 +1318,31 @@ registrar(
         .max(50),
       motivo: MOTIVO,
       aplicar: APLICAR,
+      confirmar_avisos: z
+        .boolean()
+        .optional()
+        .describe('true = grava mesmo com avisos (texto que parece horário/fechado/vaga/reserva, atração com valor, toda semana nos 7 dias). Só depois de mostrar os avisos ao André.'),
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
-  async ({ operacoes, motivo, aplicar }) => {
-    const r = await api('/api/mcp-config/agenda', {}, { metodo: 'POST', corpo: { motivo, simular: !aplicar, operacoes } });
+  async ({ operacoes, motivo, aplicar, confirmar_avisos }) => {
+    const r = await api('/api/mcp-config/agenda', {}, { metodo: 'POST', corpo: { motivo, simular: !aplicar, confirmar_avisos: !!confirmar_avisos, operacoes } });
     const passos = (r.passos || []).map((p, i) => {
       const cabeca = `${i + 1}. ${p.acao}${p.id ? ` (id ${p.id})` : ''}`;
-      if (p.acao === 'criar') return `${cabeca}: ${resumoDaRegra(p.depois, p.quando)}`;
+      const avisos = (p.avisos || []).map((a) => `   ⚠ aviso: ${a}`);
+      if (p.acao === 'criar') return [`${cabeca}: ${resumoDaRegra(p.depois, p.quando)}`, ...avisos].join('\n');
       if (p.acao === 'remover') return `${cabeca}: ${resumoDaRegra(p.antes, p.quando)}`;
-      return [`${cabeca}: ${resumoDaRegra(p.depois, p.quando)}`, ...linhasDaMudanca(p)].join('\n');
+      return [`${cabeca}: ${resumoDaRegra(p.depois, p.quando)}`, ...linhasDaMudanca(p), ...avisos].join('\n');
     });
+    const temAviso = (r.passos || []).some((p) => p.avisos?.length);
     if (r.simulado) {
       return texto(
         [
           `PRÉVIA — nada foi gravado. ${passos.length} operação(ões) na Agenda da casa:`,
           passos.join('\n'),
-          'Mostre esta prévia para aprovação. Para gravar, repita a mesma chamada com aplicar=true.',
+          temAviso
+            ? 'Há avisos (⚠). Mostre a prévia e os avisos para aprovação. Se estiver certo assim, repita a mesma chamada com aplicar=true e confirmar_avisos=true; se não, corrija o texto ou cadastre no lugar certo.'
+            : 'Mostre esta prévia para aprovação. Para gravar, repita a mesma chamada com aplicar=true.',
         ].join('\n\n')
       );
     }

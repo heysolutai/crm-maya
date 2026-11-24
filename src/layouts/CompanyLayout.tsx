@@ -113,6 +113,8 @@ const navGroups: NavGroup[] = [
       // reservas e datas especiais ficam no Reserve Maya (MCP).
       { name: 'CRM', href: '/app/crm', icon: Kanban, roles: ['agent', 'manager', 'company_admin'] },
       { name: 'Clientes', href: '/app/clients', icon: Users, roles: ['viewer', 'agent', 'manager', 'company_admin'], requirePermission: 'can_access_crm' },
+      // O que a IA informa em cada data (entrada, rodízio, atração): o dono mantém aqui.
+      { name: 'Agenda da casa', href: '/app/agenda', icon: CalendarDays, roles: ['company_admin'] },
       { name: 'Avaliações', href: '/app/reviews', icon: Star, roles: ['agent', 'manager', 'company_admin'], requireReviewModule: true },
       { name: 'Relatórios', href: '/app/reports', icon: BarChart3, roles: ['manager', 'company_admin'] },
     ],
@@ -122,8 +124,6 @@ const navGroups: NavGroup[] = [
     items: [
       { name: 'Equipe', href: '/app/team', icon: UserCog, roles: ['company_admin'] },
       { name: 'Conexões', href: '/app/inboxes', icon: Inbox, roles: ['company_admin'] },
-      // O que a IA informa em cada data (entrada, rodízio, atração): o dono mantém aqui.
-      { name: 'Agenda da casa', href: '/app/agenda', icon: CalendarDays, roles: ['company_admin'] },
       { name: 'Registro da IA', href: '/app/ai-registro', icon: ScrollText, roles: ['company_admin'] },
     ],
   },

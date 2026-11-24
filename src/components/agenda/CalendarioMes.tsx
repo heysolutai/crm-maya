@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
@@ -32,42 +32,71 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
   const podeAvancar = mes < somarMeses(mesAtual, MESES_A_FRENTE);
   const usadas = new Set((dias ?? []).flatMap((d) => d.itens.map((i) => i.categoria)));
   const legenda = categorias.filter((c) => usadas.has(c.chave));
+  const comProgramacao = (dias ?? []).filter((d) => d.data >= hoje && d.itens.length > 0).length;
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold tracking-tight">{nomeDoMes(mes)}</h2>
-        <div className="flex items-center gap-1">
+      <div className="flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold tracking-tight">{nomeDoMes(mes)}</h2>
+          {dias !== null && (
+            <p className="text-xs text-muted-foreground">
+              {comProgramacao === 0
+                ? 'Nenhum dia com programação'
+                : `${comProgramacao} ${comProgramacao === 1 ? 'dia' : 'dias'} com programação`}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5">
           {mes !== mesAtual && (
-            <Button variant="ghost" size="sm" onClick={() => onMes(mesAtual)}>
+            <Button variant="ghost" size="sm" className="h-8" onClick={() => onMes(mesAtual)}>
               Hoje
             </Button>
           )}
-          <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => onMes(somarMeses(mes, -1))} disabled={!podeVoltar} aria-label="Mês anterior">
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => onMes(somarMeses(mes, 1))} disabled={!podeAvancar} aria-label="Próximo mês">
-            <ChevronRight className="h-4 w-4" />
-          </Button>
+          <div className="flex items-center rounded-lg border bg-card shadow-sm">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 rounded-r-none"
+              onClick={() => onMes(somarMeses(mes, -1))}
+              disabled={!podeVoltar}
+              aria-label="Mês anterior"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <span className="h-4 w-px bg-border" aria-hidden />
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 rounded-l-none"
+              onClick={() => onMes(somarMeses(mes, 1))}
+              disabled={!podeAvancar}
+              aria-label="Próximo mês"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border bg-border shadow-sm">
-        <div className="grid grid-cols-7 gap-px">
+      <div className="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(0,0,0,0.08)] dark:shadow-none">
+        <div className="grid grid-cols-7 border-b border-border/80 bg-muted/50">
           {DIAS_CURTOS.map((d) => (
-            <div key={d} className="bg-muted/50 px-2 py-2 text-center text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            <div key={d} className="px-2 py-2.5 text-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               {d}
             </div>
           ))}
+        </div>
 
+        <div className="grid grid-cols-7 gap-px bg-border/70">
           {Array.from({ length: primeiroDiaDaSemana }, (_, i) => (
-            <div key={`vazio-${i}`} className="bg-muted/20" aria-hidden />
+            <div key={`vazio-${i}`} className="bg-muted/30" aria-hidden />
           ))}
 
           {dias === null
             ? Array.from({ length: 30 }, (_, i) => (
-                <div key={`carregando-${i}`} className="min-h-[64px] bg-card p-2 sm:min-h-[108px]">
-                  <Skeleton className="h-4 w-5" />
+                <div key={`carregando-${i}`} className="min-h-[64px] bg-card p-2 sm:min-h-[112px]">
+                  <Skeleton className="h-5 w-5 rounded-full" />
                 </div>
               ))
             : dias.map((dia) => {
@@ -83,38 +112,56 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
                     onClick={() => onDia(dia)}
                     aria-label={`${dia.rotulo}${dia.itens.length ? `: ${dia.itens.map((i) => i.texto).join(', ')}` : ', sem programação'}`}
                     className={cn(
-                      'group flex min-h-[64px] flex-col gap-1.5 bg-card p-1.5 text-left transition-colors sm:min-h-[108px] sm:p-2',
-                      'focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      passado ? 'cursor-default bg-muted/30' : 'hover:bg-muted/40'
+                      'group relative flex min-h-[64px] flex-col gap-1.5 p-1.5 text-left transition-colors sm:min-h-[112px] sm:p-2',
+                      'focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                      passado
+                        ? 'cursor-default bg-muted/40'
+                        : ehHoje
+                          ? 'bg-primary/[0.045] hover:bg-primary/[0.07]'
+                          : 'bg-card hover:bg-primary/[0.035]'
                     )}
                   >
-                    <span
-                      className={cn(
-                        'grid h-6 w-6 place-items-center rounded-full text-xs font-medium tabular-nums',
-                        ehHoje && 'bg-primary text-primary-foreground',
-                        passado && 'text-muted-foreground/50'
+                    <span className="flex items-center justify-between">
+                      <span
+                        className={cn(
+                          'grid h-6 w-6 place-items-center rounded-full text-xs font-medium tabular-nums transition-colors',
+                          ehHoje && 'bg-primary font-semibold text-primary-foreground shadow-sm',
+                          !ehHoje && !passado && 'text-foreground/80 group-hover:text-foreground',
+                          passado && 'text-muted-foreground/45'
+                        )}
+                      >
+                        {numero}
+                      </span>
+                      {!passado && (
+                        <Plus
+                          className="hidden h-3.5 w-3.5 text-muted-foreground/70 opacity-0 transition-opacity group-hover:opacity-100 sm:block"
+                          aria-hidden
+                        />
                       )}
-                    >
-                      {numero}
                     </span>
 
                     {!passado && dia.itens.length > 0 && (
                       <>
                         {/* Celular: só as bolinhas das categorias. */}
-                        <span className="flex flex-wrap gap-1 sm:hidden">
+                        <span className="flex flex-wrap gap-1 px-0.5 sm:hidden">
                           {dia.itens.map((i) => (
                             <span key={i.categoria} className={cn('h-1.5 w-1.5 rounded-full', corDaCategoria(i.categoria, categorias).ponto)} />
                           ))}
                         </span>
-                        {/* Tela maior: o texto de cada categoria. */}
+                        {/* Tela maior: um bloco suave por categoria. */}
                         <span className="hidden min-w-0 flex-col gap-1 sm:flex">
                           {dia.itens.slice(0, MAX_NA_CELULA).map((i) => (
-                            <span key={i.categoria} className="flex min-w-0 items-center gap-1.5 text-[11px] leading-tight text-foreground/80">
-                              <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', corDaCategoria(i.categoria, categorias).ponto)} />
-                              <span className="truncate">{i.texto}</span>
+                            <span
+                              key={i.categoria}
+                              className={cn(
+                                'truncate rounded-[5px] border-l-2 px-1.5 py-[3px] text-[11px] font-medium leading-tight',
+                                corDaCategoria(i.categoria, categorias).bloco
+                              )}
+                            >
+                              {i.texto}
                             </span>
                           ))}
-                          {extras > 0 && <span className="pl-3 text-[11px] text-muted-foreground">+{extras}</span>}
+                          {extras > 0 && <span className="px-1 text-[11px] font-medium text-muted-foreground">+{extras} mais</span>}
                         </span>
                       </>
                     )}
@@ -125,16 +172,19 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
           {/* Completa a última semana (sem buraco no fim da grade). */}
           {dias !== null &&
             Array.from({ length: (7 - ((primeiroDiaDaSemana + dias.length) % 7)) % 7 }, (_, i) => (
-              <div key={`fim-${i}`} className="bg-muted/20" aria-hidden />
+              <div key={`fim-${i}`} className="bg-muted/30" aria-hidden />
             ))}
         </div>
       </div>
 
       {legenda.length > 0 && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-1.5">
           {legenda.map((c) => (
-            <span key={c.chave} className="inline-flex items-center gap-1.5">
-              <span className={cn('h-2 w-2 rounded-full', corDaCategoria(c.chave, categorias).ponto)} />
+            <span
+              key={c.chave}
+              className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ring-inset', corDaCategoria(c.chave, categorias).etiqueta)}
+            >
+              <span className={cn('h-1.5 w-1.5 rounded-full', corDaCategoria(c.chave, categorias).ponto)} />
               {c.nome}
             </span>
           ))}

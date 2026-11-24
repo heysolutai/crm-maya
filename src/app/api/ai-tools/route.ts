@@ -14,6 +14,9 @@ import { resolverAgenteDaConversa } from '@/lib/maestro/agente'
  * OpenAI, mais o trecho de prompt com o que a IA pode fazer. O orquestrador
  * (Maestro, n8n) busca isto a cada conversa e passa pro modelo: um unico
  * assistente atende qualquer restaurante/segmento.
+ *
+ * Quem chama esta rota e o n8n (o Maestro monta o roteiro direto): o roteiro
+ * vai congelado na v1.77 (roteiro-n8n.ts), para o motor n8n ficar intacto.
  */
 
 const querySchema = z.object({
@@ -48,7 +51,7 @@ export async function GET(req: NextRequest) {
     const tools = await listCompanyTools(companyId, { agentId })
     return NextResponse.json({
       tools: toFunctions(tools),
-      prompt: buildCapabilitiesPrompt(tools),
+      prompt: buildCapabilitiesPrompt(tools, { n8n: true }),
     })
   } catch (error) {
     return handleApiError(error, 'Erro ao listar ferramentas')

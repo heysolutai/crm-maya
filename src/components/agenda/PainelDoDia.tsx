@@ -1,11 +1,11 @@
 'use client';
 
-import { Lock, MessageSquareQuote, Pencil, Plus } from 'lucide-react';
+import { CalendarDays, Lock, MessageSquareQuote, Pencil, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import type { Categoria, DiaDaAgenda, RegraDaTela } from '@/hooks/useAgenda';
-import { corDaCategoria, fraseDaIA } from './visual';
+import { corDaCategoria } from './visual';
 
 interface Props {
   dia: DiaDaAgenda | null;
@@ -22,7 +22,7 @@ const TIPO: Record<string, string> = { data: 'Data específica', periodo: 'Perí
 /** O que vale num dia e de onde veio cada informação. */
 export function PainelDoDia({ dia, regras, categorias, podeEditar, onFechar, onEditar, onAdicionar }: Props) {
   const titulo = dia ? dia.rotulo.charAt(0).toUpperCase() + dia.rotulo.slice(1) : '';
-  const frase = dia?.itens.map((i) => fraseDaIA(i.categoria, i.nomeCategoria, i.texto)).join('; ');
+  const temNota = !!dia?.itens.some((i) => i.notaInterna);
 
   return (
     <Sheet open={!!dia} onOpenChange={(v) => !v && onFechar()}>
@@ -32,18 +32,22 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, onFechar, onE
           <SheetDescription>O que a IA informa aos clientes neste dia.</SheetDescription>
         </SheetHeader>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+        <div className="flex-1 space-y-3 overflow-y-auto px-6 py-5">
           {dia && dia.itens.length === 0 && (
-            <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-              Nada cadastrado para este dia.
-            </p>
+            <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed bg-muted/20 px-4 py-10 text-center">
+              <span className="grid h-10 w-10 place-items-center rounded-full bg-muted text-muted-foreground">
+                <CalendarDays className="h-5 w-5" />
+              </span>
+              <p className="text-sm font-medium">Nada cadastrado para este dia</p>
+              <p className="text-xs text-muted-foreground">Sem programação, a IA informa só os dados de sempre da casa.</p>
+            </div>
           )}
 
           {dia?.itens.map((item) => {
             const regra = regras.find((r) => r.id === item.regraId);
             const cor = corDaCategoria(item.categoria, categorias);
             return (
-              <div key={item.categoria} className="space-y-3 rounded-xl border p-4">
+              <div key={item.categoria} className={cn('space-y-3 rounded-xl border border-l-[3px] p-4 shadow-sm', cor.cartao)}>
                 <div className="flex items-start justify-between gap-3">
                   <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', cor.etiqueta)}>
                     <span className={cn('h-1.5 w-1.5 rounded-full', cor.ponto)} />
@@ -72,13 +76,16 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, onFechar, onE
             );
           })}
 
-          {frase && (
-            <div className="rounded-xl bg-muted/50 p-4">
-              <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+          {dia && dia.itens.length > 0 && (
+            <div className="rounded-xl border border-primary/15 bg-primary/[0.04] p-4">
+              <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-primary">
                 <MessageSquareQuote className="h-3.5 w-3.5" />
-                A IA diz ao cliente
+                Como a IA informa
               </p>
-              <p className="text-sm leading-relaxed">{frase}.</p>
+              <p className="text-sm leading-relaxed">
+                Abre com uma frase dela, ligada ao que o cliente perguntou, e passa cada texto acima completo, sem mudar nada.
+                {temNota && ' A nota interna ela lê, mas não conta.'}
+              </p>
             </div>
           )}
         </div>

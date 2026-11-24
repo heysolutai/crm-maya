@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import {
   CATEGORIAS_PADRAO,
   MAX_DIAS_CONSULTA,
+  avisosDaRegra,
   dataValida,
   descreverQuando,
   diasEntre,
@@ -20,6 +21,7 @@ import {
   type RegraAgenda,
   type TipoRegra,
 } from './regras'
+import { respostaDaConsultaN8n } from './texto-n8n'
 
 /**
  * Agenda da casa com banco: ler, consultar por data e alterar (em lote, com
@@ -128,6 +130,9 @@ export async function diaDaAgenda(companyId: string, iso: string): Promise<DiaDa
   return resolverDia(regras, iso, categorias)
 }
 
+/** Quem le a resposta de consultar_agenda: o n8n recebe o texto congelado da v1.77. */
+export type FormatoDaConsulta = 'maestro' | 'n8n'
+
 /**
  * consultar_agenda (IA e MCP): uma data, ou um periodo de ate 7 dias. Nunca
  * devolve data passada (periodo que comeca no passado comeca hoje).
@@ -135,7 +140,8 @@ export async function diaDaAgenda(companyId: string, iso: string): Promise<DiaDa
 export async function consultarAgendaParaIA(
   companyId: string,
   args: { data?: unknown; data_inicio?: unknown; data_fim?: unknown },
-  agora: Date = new Date()
+  agora: Date = new Date(),
+  formato: FormatoDaConsulta = 'maestro'
 ): Promise<{ ok: boolean; result: string; error?: string; dias?: DiaDaAgenda[] }> {
   const hoje = hojeNaCasa(agora)
   const data = typeof args.data === 'string' ? args.data.trim() : ''
@@ -165,7 +171,7 @@ export async function consultarAgendaParaIA(
   const [regras, categorias] = await Promise.all([regrasDaCasa(companyId, { ativas: true }), categoriasDaCasa(companyId)])
   const dias: DiaDaAgenda[] = []
   for (let d = inicio; d <= fim; d = somarDias(d, 1)) dias.push(resolverDia(regras, d, categorias))
-  return { ok: true, result: respostaDaConsulta(dias), dias }
+  return { ok: true, result: formato === 'n8n' ? respostaDaConsultaN8n(dias) : respostaDaConsulta(dias), dias }
 }
 
 /**
@@ -263,6 +269,12 @@ export const operacaoAgendaSchema = z.discriminatedUnion('acao', [
 export const alterarAgendaSchema = z.object({
   motivo: z.string().trim().min(3).max(300),
   simular: z.boolean().default(true),
+  /**
+   * Gravar mesmo com avisos (texto que parece horario/fechado/vaga/reserva,
+   * atracao com valor, toda semana nos 7 dias). A previa sempre mostra os
+   * avisos; a tela mostra enquanto o dono digita e manda true.
+   */
+  confirmar_avisos: z.boolean().default(false),
   /** Ate 50 de uma vez (migracao de tabela): todas ou nenhuma. */
   operacoes: z.array(operacaoAgendaSchema).min(1).max(50),
 })
@@ -276,6 +288,8 @@ export interface PassoAgenda {
   antes: FotoRegra | null
   depois: FotoRegra | null
   quando?: string
+  /** Avisos desta regra (nao bloqueiam a previa; gravar exige confirmar_avisos). */
+  avisos?: string[]
   /** Id da ConfigChange (so aplicada): e o que desfazer_alteracao recebe. */
   alteracaoId?: string
   versao?: string
@@ -366,10 +380,27 @@ export async function alterarAgenda(companyId: string, e: EntradaAgenda, origem:
       problemas.push(`${rotulo}: já existe ${citarRegra(c, categorias)} na mesma categoria e no mesmo tipo de data. Edite ou desative essa antes.`)
     }
     estado = [...estado.filter((r) => r.id !== id), { ...depois, id, atualizadaEm: new Date().toISOString() }]
-    passos.push({ acao: op.acao, id: linha?.id ?? null, antes, depois, quando: descreverQuando(depois), ...(linha ? { linha } : {}) })
+    // Na edicao, so os avisos que a alteracao traz (ligar/desligar nao avisa de novo).
+    const jaTinha = new Set(antes ? avisosDaRegra(antes) : [])
+    const avisos = avisosDaRegra(depois).filter((a) => !jaTinha.has(a))
+    passos.push({
+      acao: op.acao,
+      id: linha?.id ?? null,
+      antes,
+      depois,
+      quando: descreverQuando(depois),
+      ...(avisos.length ? { avisos } : {}),
+      ...(linha ? { linha } : {}),
+    })
   })
 
   if (problemas.length) throw new ErroAgenda(`Nada foi gravado. ${problemas.join(' | ')}`)
+  const comAviso = passos.flatMap((p, i) => (p.avisos ?? []).map((a) => `operação ${i + 1}: ${a}`))
+  if (!e.simular && comAviso.length && !e.confirmar_avisos) {
+    throw new ErroAgenda(
+      `Nada foi gravado. Avisos: ${comAviso.join(' | ')} Mostre os avisos ao responsável; se estiver certo assim, repita com confirmar_avisos=true.`
+    )
+  }
   const limpar = (p: PassoAgenda & { linha?: AgendaRule }): PassoAgenda => {
     const { linha: _linha, ...resto } = p
     void _linha

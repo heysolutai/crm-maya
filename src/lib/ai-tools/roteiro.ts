@@ -18,8 +18,13 @@
  *   - informacoes de reserva (turnos, antecedencia) vem do sistema de reservas;
  *     o resto da casa, da base de conhecimento; uma completa a outra.
  *
- * Funcao pura (sem banco): o Maestro, o "Testar a IA" e GET /api/ai-tools
- * (n8n) recebem exatamente o mesmo texto.
+ * Funcao pura (sem banco): o Maestro e o "Testar a IA" recebem exatamente o
+ * mesmo texto. O n8n (GET /api/ai-tools) recebe o roteiro congelado da v1.77
+ * (roteiro-n8n.ts): mudancas aqui nao chegam nele.
+ *
+ * Onde fica cada valor (v1.78): valor ou regra GERAL da casa (rolha, couvert,
+ * taxa, consumacao, entrada de sempre) = base de conhecimento; o que muda numa
+ * data = Agenda da casa (consultar_agenda), que vale para aquela data.
  */
 
 export interface FerramentaDoRoteiro {
@@ -166,14 +171,22 @@ function secaoEventos(p: Nomes, tem: (n: string) => boolean, proprio: (n: string
   // Fronteira: os dois tipos tem "evento" no nome e nao se misturam.
   if (personalizado) {
     const criar = citar(p.criar)
-    const fonte = citar(p.info_casa) ?? (tem('buscar_conhecimento') ? 'buscar_conhecimento' : null)
+    const sistema = citar([...(p.info_casa ?? []), ...(p.criar ?? [])])
+    const fonte = tem('buscar_conhecimento') ? 'buscar_conhecimento' : null
+    const atracao = agenda ? 'atração e DJ, de consultar_agenda' : null
     const como = especiais
-      ? `use ${especiais}${criar ? ` (ou ${criar} para reservar)` : ''}`
-      : [fonte && `informações com ${fonte}`, criar && `reserva com ${criar}`].filter(Boolean).join('; ') || 'responda só com o que a casa informou'
+      ? `Use ${especiais}${criar ? ` (ou ${criar} para reservar)` : ''}${atracao ? `; ${atracao}` : ''}.`
+      : sistema
+        ? `Valor e reserva vêm do sistema de reservas (${sistema})${atracao ? `; ${atracao}` : ''}.`
+        : fonte
+          ? `Informações com ${fonte}${atracao ? `; ${atracao}` : ''}.`
+          : atracao
+            ? 'Atração e DJ vêm de consultar_agenda; o resto, só com o que a casa informou.'
+            : 'Responda só com o que a casa informou.'
     const ehReserva = especiais || criar ? 'Isso é RESERVA, não evento personalizado' : 'Isso não é evento personalizado'
     linhas.push(
       '- Há dois tipos de evento, e eles não se misturam:',
-      `  • Evento ESPECIAL da casa: uma data da programação do restaurante (show, réveillon, Dia das Mães, data comemorativa), em geral com reserva paga. ${ehReserva}: ${como}. Nunca use encaminhar_para_eventos para ele.`,
+      `  • Evento ESPECIAL da casa: uma data da programação do restaurante (show, réveillon, Dia das Mães, data comemorativa), em geral com reserva paga. ${ehReserva}. ${como} Nunca use encaminhar_para_eventos para ele.`,
       '  • Evento PERSONALIZADO: o cliente quer montar o próprio evento (cardápio fechado, corporativo, casamento, fechar o espaço). Não é reserva: siga as regras abaixo.',
       '- Se não der para saber qual dos dois, pergunte se ele quer participar de um evento da programação da casa ou montar um evento só dele.'
     )
@@ -206,12 +219,17 @@ function secaoDuvidas(p: Nomes, tem: (n: string) => boolean): string[] {
   const faq = tem('buscar_conhecimento')
   const info = citar(p.info_casa)
   if (!faq && !info) return []
+  const agenda = tem('consultar_agenda')
   const linhas = ['### Dúvidas sobre a casa']
-  if (tem('consultar_agenda')) {
-    linhas.push(
-      '- Entrada ou rodízio de uma data, atração, DJ ou banda: chame consultar_agenda com a data (veja "Qual ferramenta usar"). O que ela trouxer para a data vale mais que os preços abaixo.'
-    )
+  if (agenda) {
+    linhas.push('- Atração, DJ, banda ou o que acontece num dia: chame consultar_agenda com a data (veja "Qual ferramenta usar").')
   }
+  const comData = agenda ? ' Se houver uma data na conversa, confira também consultar_agenda; a agenda vale para aquela data.' : ''
+  // Restaurante que ainda tem preco no texto do agente (campo Precos antigo): continua valendo depois da base.
+  const valoresGerais =
+    `- Valores e regras gerais da casa (rolha, couvert, taxa de serviço, consumação mínima, entrada): chame buscar_conhecimento.${comData}` +
+    ' Se a base não trouxer, use os dados do restaurante no texto do agente, acima, se houver. Preço de prato e bebida: buscar_conhecimento ou o link do cardápio.'
+
   if (faq && info) {
     linhas.push(
       `- Horários e turnos de funcionamento, antecedência e regras de reserva: chame ${info} (sistema de reservas). Neste assunto ele vale mais que a base de conhecimento.`,
@@ -220,12 +238,13 @@ function secaoDuvidas(p: Nomes, tem: (n: string) => boolean): string[] {
       `- Endereço: chame ${info} primeiro e, se vier, use o que veio. Se não vier, use o que estiver no texto do agente, acima, ou chame buscar_conhecimento.`,
       // Precos da casa ficam na plataforma; o sistema de reservas so informa
       // os valores de eventos especiais (secao Eventos).
-      `- Preço de entrada, couvert, consumação mínima, taxa de serviço e demais preços da casa: use os dados do restaurante no texto do agente, acima, ou chame buscar_conhecimento. O sistema de reservas informa só os valores de eventos especiais.`,
+      `${valoresGerais} Valor de evento com reserva paga: só o sistema de reservas. Se nada trouxer, diga que vai confirmar com a equipe.`,
       '- Cardápio, pratos, preços, opções vegetarianas, bebidas, formas de pagamento, estacionamento, pet, crianças, acessibilidade e as demais regras da casa: chame buscar_conhecimento com a pergunta do cliente ANTES de responder, mesmo que pareça simples.',
       `- Se a primeira consulta não trouxer a resposta, consulte a outra (${info} ou buscar_conhecimento) antes de dizer que vai verificar.`,
       '- Responda só com o que vier. Se nenhuma das duas trouxer a resposta, diga que vai confirmar com a equipe; não complete com suposição.'
     )
   } else if (faq) {
+    if (agenda) linhas.push(`${valoresGerais} Se nada trouxer, diga que vai confirmar com a equipe.`)
     linhas.push(
       '- Cardápio, pratos, preços, opções vegetarianas, bebidas, formas de pagamento, estacionamento, pet, crianças, acessibilidade e qualquer regra da casa: chame buscar_conhecimento com a pergunta do cliente ANTES de responder, mesmo que pareça simples.',
       '- Responda só com o que vier. Se não vier a resposta, diga que vai confirmar com a equipe; não complete com suposição.'
@@ -234,7 +253,7 @@ function secaoDuvidas(p: Nomes, tem: (n: string) => boolean): string[] {
     linhas.push(
       `- Horários, turnos, regras de reserva e informações da casa: chame ${info} ANTES de responder.`,
       `- Endereço: se ${info} não trouxer, use o que estiver no texto do agente, acima.`,
-      `- Preço de entrada, couvert, consumação mínima e demais preços da casa: use os dados do restaurante no texto do agente, acima. O sistema de reservas informa só os valores de eventos especiais.`,
+      `- Valores e regras gerais da casa (rolha, couvert, taxa de serviço, consumação mínima, entrada): use os dados do restaurante no texto do agente, acima.${comData} Valor de evento com reserva paga: só o sistema de reservas.`,
       '- Responda só com o que vier. Se não vier a resposta, diga que vai confirmar com a equipe; não complete com suposição.'
     )
   }
@@ -259,7 +278,7 @@ function secaoQualFerramenta(p: Nomes, tem: (n: string) => boolean): string[] {
       `- Sistema de reservas${nomesReservas ? ` (${nomesReservas})` : ''}: vaga, horários de funcionamento e de reserva, dia fechado, evento especial da programação com reserva paga, e criar, alterar ou cancelar reserva.`
     )
   }
-  linhas.push('- consultar_agenda: o que acontece num dia (atração, DJ, banda) e valores que mudam por data (entrada, rodízio).')
+  linhas.push('- consultar_agenda: o que muda numa data (atração, DJ, banda e valores especiais daquele dia).')
   if (personalizado) {
     linhas.push(
       '- encaminhar_para_eventos (evento personalizado): o cliente quer montar o próprio evento (cardápio fechado, corporativo, casamento, fechar o espaço). Siga a regra de evento personalizado.'
@@ -281,18 +300,20 @@ function secaoQualFerramenta(p: Nomes, tem: (n: string) => boolean): string[] {
       '- Programação + evento personalizado (ex.: "quero fechar o espaço sexta, quem toca?"): pode informar a programação se o cliente perguntou, mas não prometa nada sobre o evento. Siga a regra de evento personalizado.'
     )
   }
+  // Valor com data: agenda (se trouxer o assunto) > base. Sem data: base; valor que muda por dia sem base -> pergunte o dia.
+  const valorComData = tem('buscar_conhecimento')
+    ? '- Valor ou regra da casa com data (o cliente disse o dia, ou a conversa já tem uma reserva com data): chame consultar_agenda para a data e buscar_conhecimento, na mesma resposta. Se a agenda trouxer o assunto para a data, vale a agenda; se não, vale a base. Sem data: use a base; se ela não trouxer e o valor puder mudar por dia (entrada, rodízio), pergunte o dia.'
+    : '- Valor ou regra da casa com data (o cliente disse o dia, ou a conversa já tem uma reserva com data): chame consultar_agenda para a data. Se a agenda trouxer o assunto para a data, vale a agenda; se não, use os dados do restaurante no texto do agente. Sem data: use os dados do restaurante; se não tiver e o valor puder mudar por dia (entrada, rodízio), pergunte o dia.'
   if (reservas) {
     linhas.push(
       '- Evento da programação com reserva paga (ex.: réveillon): é reserva, não evento personalizado. Valor e reserva vêm do sistema de reservas; atração e DJ, de consultar_agenda.',
       'Conflitos:',
       '- Se o sistema de reservas disser fechado ou sem vaga, isso vale. Informe a programação se o cliente perguntou, mas não prometa lugar.',
-      '- Valor de evento com reserva paga vem só do sistema de reservas. Entrada e rodízio vêm só de consultar_agenda. Se a agenda trouxer valor para a data, ele vale mais que os preços do texto do agente e a base de conhecimento.'
+      '- Valor de evento com reserva paga vem só do sistema de reservas.',
+      valorComData
     )
   } else {
-    linhas.push(
-      'Conflitos:',
-      '- Entrada e rodízio vêm de consultar_agenda. Se a agenda trouxer valor para a data, ele vale mais que os preços do texto do agente e a base de conhecimento.'
-    )
+    linhas.push('Conflitos:', valorComData)
   }
   linhas.push(
     'Datas:',
@@ -352,7 +373,7 @@ export function montarRoteiro(ferramentas: FerramentaDoRoteiro[]): string {
     '- Quando e como usar cada ferramenta, encaminhar ou transferir: siga este roteiro, mesmo que alguma instrução acima diga diferente.',
     '- Chame a ferramenta assim que tiver os dados que ela pede. Não avise "vou verificar" sem chamar: chame e já responda com o resultado.',
     '- Se a resposta da ferramenta pedir um dado, pergunte ao cliente. Se disser que não conseguiu, peça desculpas, não diga que a ação foi feita e ofereça um atendente.',
-    '- Repita datas, horários, valores, links e códigos exatamente como a ferramenta devolveu.',
+    '- Repita datas, horários, valores, links e códigos exatamente como a ferramenta devolveu: a frase de abertura pode ser sua; o conteúdo, nunca.',
     ...blocos.map((b) => `\n${b.join('\n')}`),
   ].join('\n')
 }

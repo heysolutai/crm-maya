@@ -3,6 +3,7 @@ import { apresentarEventoPersonalizado, enabledNativeNames, getNativeTool, NATIV
 import { parseParams, toFunctionDefinition } from './params'
 import { parsePostActions } from './post-actions'
 import { montarRoteiro } from './roteiro'
+import { montarRoteiroN8n } from './roteiro-n8n'
 import { regrasDaIA } from '@/lib/solicitacoes/servico'
 import { roteiroAtendimento, roteiroEventos } from '@/lib/solicitacoes/roteiro-regras'
 import { parseConfigFields } from './secrets'
@@ -335,9 +336,10 @@ export function toFunctions(tools: ResolvedTool[]): FunctionDefinition[] {
 /**
  * Trecho de prompt com o que a IA pode fazer (somado ao prompt do agente): o
  * roteiro de quando e como usar cada ferramenta ligada (src/lib/ai-tools/roteiro.ts).
+ * n8n: o roteiro congelado da v1.77 (roteiro-n8n.ts), para o motor n8n ficar intacto.
  */
-export function buildCapabilitiesPrompt(tools: ResolvedTool[]): string {
-  return montarRoteiro(tools)
+export function buildCapabilitiesPrompt(tools: ResolvedTool[], opcoes: { n8n?: boolean } = {}): string {
+  return opcoes.n8n ? montarRoteiroN8n(tools) : montarRoteiro(tools)
 }
 
 export { NATIVE_TOOLS }

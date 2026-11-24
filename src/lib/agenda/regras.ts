@@ -238,50 +238,104 @@ export function problemasDaRegra(r: Omit<RegraAgenda, 'id' | 'atualizadaEm'>, ca
   return p
 }
 
-// ─── Texto para a IA ────────────────────────────────────────────────────
+// ─── Avisos ao gravar ───────────────────────────────────────────────────
 
-const primeiraMaiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-
-/** "Entrada: R$ 30 por pessoa; Atração / DJ: DJ Fulano" (observacao vai sem o rotulo). */
-export function frasesDoDia(dia: DiaDaAgenda): string {
-  return dia.itens.map((i) => (i.categoria === 'observacao' ? i.texto : `${i.nomeCategoria}: ${i.texto}`)).join('; ')
+/** Minusculas e sem acento, para achar palavras ("Não abre" -> "nao abre"). */
+function normalizar(t: string): string {
+  return t
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
 }
+
+/** Indicios de horario, dia fechado, vaga ou reserva (isso e do sistema de reservas). */
+const SINAIS_DE_RESERVA: { padrao: RegExp; termo: string }[] = [
+  { padrao: /\bfechad[oa]s?\b|\bfecha(mos|remos|ra)?\b/, termo: 'fechado' },
+  { padrao: /\bnao (abre|abrimos|abriremos|abrira|funciona|funcionamos|funcionara|atende|atendemos)\b/, termo: 'não abre' },
+  { padrao: /\b(abre|abrimos|abriremos|abrira)\b/, termo: 'abrimos' },
+  { padrao: /\bhorario de funcionamento\b|\bfuncionamento\b/, termo: 'funcionamento' },
+  { padrao: /\bvagas?\b|\blotad[oa]s?\b/, termo: 'vaga' },
+  { padrao: /\breserv(a|as|ar|e|ado|ada|ados|adas)\b/, termo: 'reserva' },
+]
+
+/**
+ * Avisos de uma regra (vazio = nada a avisar). Nao bloqueiam: a tela mostra
+ * enquanto o dono digita; no MCP, gravar com aviso exige confirmar_avisos.
+ * Palavras como "reserva" aparecem em texto legitimo ("entrada gratis para
+ * quem tem reserva"), por isso e aviso e nao recusa.
+ */
+export function avisosDaRegra(r: Pick<RegraAgenda, 'categoria' | 'tipo' | 'inicio' | 'fim' | 'diasSemana' | 'textoCliente'>): string[] {
+  const avisos: string[] = []
+  const texto = normalizar(r.textoCliente)
+  const termos = [...new Set(SINAIS_DE_RESERVA.filter((s) => s.padrao.test(texto)).map((s) => s.termo))]
+  if (termos.length) {
+    avisos.push(
+      `o texto parece falar de horário, dia fechado, vaga ou reserva (${termos.map((t) => `"${t}"`).join(', ')}). Isso é do sistema de reservas: a Agenda guarda só o que a IA informa na data (valor, atração, aviso do dia).`
+    )
+  }
+  if (r.categoria === 'atracao' && /r\$\s*\d|\d+([.,]\d+)?\s*reais\b/.test(texto)) {
+    avisos.push('atração com valor em reais: se for o valor da entrada, cadastre em Entrada, numa regra própria.')
+  }
+  if (r.tipo === 'semanal' && new Set(r.diasSemana).size === 7 && !r.inicio && !r.fim) {
+    avisos.push('vale todos os dias da semana, sem período: isso é regra geral da casa e fica melhor na base de conhecimento.')
+  }
+  return avisos
+}
+
+// ─── Texto para a IA ────────────────────────────────────────────────────
 
 function notasDoDia(dia: DiaDaAgenda): string[] {
   return dia.itens.map((i) => i.notaInterna?.trim()).filter((n): n is string => !!n)
 }
 
-/**
- * Dia sem regra: nao inventar atracao nem valor, MAS os precos fixos da casa
- * (campo Precos, base de conhecimento) continuam valendo. Sem isso, a agenda
- * ligada e ainda vazia faria a IA deixar de informar a entrada de sempre.
- */
-const SEM_PROGRAMACAO =
-  'Não invente atração nem valor. Para preços fixos da casa, use os dados do restaurante ou a base de conhecimento.'
+/** Como a IA usa os itens: abertura dela, conteudo fiel, sem rotulo. */
+const COMO_INFORMAR =
+  'Só o começo da resposta é seu: uma frase curta e natural, ligada ao que o cliente perguntou (ex.: "Na sexta, 27/11, ..."). ' +
+  'O texto de cada item vai completo e fiel: nomes, valores, horários e condições exatamente como estão, sem resumir, arredondar, juntar com outra informação nem acrescentar nada. ' +
+  'Não copie o nome da categoria como rótulo (ex.: "Atração / DJ:") nem fale em "agenda" ou "cadastro"; use a categoria só para a frase fazer sentido (ex.: "a entrada é R$ 30,00 por pessoa").'
 
 /**
- * Resposta de consultar_agenda: os dias resolvidos e a instrucao pronta. A nota
- * interna vai num campo separado, marcado para nao dizer ao cliente.
+ * Dia sem item. A frase depende do que o cliente perguntou: programacao ->
+ * "nao ha programacao especial", sem afirmar que nao havera; valor ou regra da
+ * casa -> base de conhecimento (e o texto do agente, para quem ainda tem preco
+ * la), sem falar de programacao.
+ */
+function semProgramacao(quando: string): string {
+  return (
+    `Não há programação especial para ${quando}. ` +
+    'Se o cliente perguntou da programação (atração, DJ, o que tem no dia), diga isso, sem afirmar que não haverá atração, DJ ou cobrança. ' +
+    'Se perguntou de um valor ou regra da casa (entrada, rolha, couvert, taxa...), não fale de programação: busque na base de conhecimento (buscar_conhecimento) e responda com o que vier; se não vier, use os dados do restaurante no texto do agente, se houver. Não invente valores.'
+  )
+}
+
+/**
+ * Resposta de consultar_agenda (Maestro): os dias com os itens separados (sem
+ * rotulo nem pontuacao colada no texto do dono) e a instrucao pronta. A nota
+ * interna vai num campo separado, com o nome marcando que nao se diz.
+ * O n8n recebe o texto congelado da v1.77 (texto-n8n.ts).
  */
 export function respostaDaConsulta(dias: DiaDaAgenda[]): string {
   const comAlgo = dias.filter((d) => d.itens.length)
+  const vazios = dias.filter((d) => !d.itens.length)
   const instrucao = comAlgo.length
     ? [
-        ...dias.map((d) =>
-          d.itens.length ? `${primeiraMaiuscula(d.rotulo)}: ${frasesDoDia(d)}.` : `${primeiraMaiuscula(d.rotulo)}: sem programação especial cadastrada.`
-        ),
-        'Informe ao cliente exatamente assim.',
-        comAlgo.length < dias.length ? `Nos dias sem programação: ${SEM_PROGRAMACAO.charAt(0).toLowerCase()}${SEM_PROGRAMACAO.slice(1)}` : null,
-        'Nunca diga ao cliente o que vier em nota interna.',
+        'Responda com os itens de cada dia em "dias".',
+        COMO_INFORMAR,
+        'Se o cliente perguntou de um assunto (ex.: entrada), informe esse item completo; se perguntou de forma geral ("o que tem sexta?"), informe todos os itens do dia.',
+        'Para essa data e esse assunto, isto vale mais que a base de conhecimento. Se o assunto que ele perguntou não está nos itens (ex.: rolha), vale a base: busque lá (buscar_conhecimento).',
+        vazios.length
+          ? `Nos dias sem itens (${vazios.map((d) => d.rotulo).join(', ')}): não há programação especial; diga isso só se o cliente perguntou da programação, sem afirmar que não haverá atração, DJ ou cobrança.`
+          : null,
+        'Nunca diga ao cliente o que vier em nota_interna_NAO_DIZER_AO_CLIENTE.',
       ]
         .filter(Boolean)
         .join(' ')
-    : `Sem programação especial cadastrada para ${dias.length === 1 ? 'esta data' : 'estas datas'}. ${SEM_PROGRAMACAO}`
+    : semProgramacao(dias.length === 1 ? dias[0].rotulo : 'estes dias')
   return JSON.stringify({
     dias: dias.map((d) => ({
       date: d.data,
       date_label: d.rotulo,
-      programacao: d.itens.map((i) => ({ categoria: i.nomeCategoria, texto: i.texto })),
+      itens: d.itens.map((i) => ({ categoria: i.categoria, nome_categoria: i.nomeCategoria, texto: i.texto })),
       ...(notasDoDia(d).length ? { nota_interna_NAO_DIZER_AO_CLIENTE: notasDoDia(d) } : {}),
     })),
     instruction: instrucao,
@@ -289,15 +343,18 @@ export function respostaDaConsulta(dias: DiaDaAgenda[]): string {
 }
 
 /**
- * Bloco colado no fim da confirmacao de reserva: a programacao do dia, para a
- * IA contar uma unica vez sem precisar de outra busca. null = nada no dia.
+ * Bloco colado no fim da confirmacao de reserva (Maestro): a programacao do
+ * dia, para a IA contar uma unica vez sem outra busca. Cada texto entre aspas
+ * (fiel, sem ponto colado); a categoria antes dele so da sentido a frase.
+ * null = nada no dia. O n8n recebe o texto congelado da v1.77 (texto-n8n.ts).
  */
 export function blocoDaReserva(dia: DiaDaAgenda): string | null {
   if (!dia.itens.length) return null
   const notas = notasDoDia(dia)
+  const itens = dia.itens.map((i) => `${i.nomeCategoria}: "${i.texto.trim()}"`).join('; ')
   return [
-    `\n\nProgramação de ${dia.rotulo} (Agenda da casa): ${frasesDoDia(dia)}.`,
-    'Depois de enviar a confirmação acima, conte isso ao cliente uma única vez, numa frase curta. Se a programação desse dia já foi dita nesta conversa, não repita.',
+    `\n\nProgramação de ${dia.rotulo} (Agenda da casa) — ${itens}.`,
+    'Depois de enviar a confirmação acima, conte isso ao cliente uma única vez, numa frase curta e natural: o texto entre aspas vai completo e fiel; o nome antes dele (ex.: Entrada) serve só para a frase fazer sentido, não copie como rótulo. Se a programação desse dia já foi dita nesta conversa, não repita.',
     notas.length ? `Nota interna (NÃO diga ao cliente): ${notas.join(' | ')}` : null,
   ]
     .filter(Boolean)

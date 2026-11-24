@@ -192,8 +192,8 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange }: Props) 
   // de reservas. Esses campos somem do formulário; quem já tinha preenchido
   // continua vendo (com aviso), para o texto da IA não mudar sem ninguém pedir.
   // Endereço: o Reserve Maya vale primeiro (muitos ainda não têm lá; o campo
-  // completa). Preços da casa ficam aqui: o Reserve Maya só informa valores de
-  // eventos especiais.
+  // completa). Preços gerais da casa ficam na base de conhecimento; o que muda
+  // numa data, na Agenda da casa.
   const reserveMaya = perfilDoAgente(existingConfig?.id, inboxes) === 'reserve_maya';
   const mostrarCampo = (campo: 'hours' | 'reservationHours') =>
     !reserveMaya || !!server[campo].trim() || !!form[campo].trim();
@@ -255,7 +255,7 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange }: Props) 
             as regras do WhatsApp e a data de hoje. Se voltar para o modo simples e salvar o formulário, este texto é
             substituído.
             {reserveMaya &&
-              ' Restaurante do Reserve Maya: horários, turnos e regras de reserva já vêm do Reserve Maya; não precisam estar neste texto. Endereço: o do Reserve Maya vale primeiro. Preços da casa (entrada, couvert, consumação) ficam neste texto ou na base de conhecimento: o Reserve Maya informa só valores de eventos especiais.'}
+              ' Restaurante do Reserve Maya: horários, turnos e regras de reserva já vêm do Reserve Maya; não precisam estar neste texto. Endereço: o do Reserve Maya vale primeiro. Preços gerais da casa (rolha, couvert, consumação) ficam na base de conhecimento; o que muda numa data, na Agenda da casa. O Reserve Maya informa só valores de eventos especiais.'}
           </AlertDescription>
         </Alert>
         {existingConfig ? (
@@ -416,17 +416,26 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange }: Props) 
               </div>
             )}
 
-            <div className="space-y-2">
-              <Label htmlFor="prices">Preços</Label>
-              <Textarea
-                id="prices"
-                rows={2}
-                placeholder="Ex: Entrada R$ 30 após as 20h. Couvert R$ 18. Taxa de serviço 10%."
-                value={form.prices}
-                onChange={(e) => set({ prices: e.target.value })}
-              />
-              {dicaReserveMaya(CAMPOS_TEXTO.prices.notaReserveMaya ?? '')}
-            </div>
+            {/* Preços está saindo (v1.78): valores gerais vão na base de conhecimento e o que muda numa
+                data, na Agenda da casa. Vazio, o campo some; preenchido, continua aparecendo com aviso,
+                para o texto da IA não mudar sem ninguém pedir. */}
+            {server.prices.trim() || form.prices.trim() ? (
+              <div className="space-y-2">
+                <Label htmlFor="prices">Preços</Label>
+                <Textarea
+                  id="prices"
+                  rows={2}
+                  value={form.prices}
+                  onChange={(e) => set({ prices: e.target.value })}
+                />
+                <p className="text-xs text-amber-700 dark:text-amber-300">{CAMPOS_TEXTO.prices.saindo}</p>
+              </div>
+            ) : (
+              <p className="rounded-lg border border-dashed px-3 py-2.5 text-xs text-muted-foreground">
+                <span className="font-medium text-foreground/80">Preços:</span> valores gerais da casa (rolha, couvert, taxa de
+                serviço) → Base de conhecimento. Valor de uma data → Agenda da casa.
+              </p>
+            )}
 
             <CampoTexto id="about" campo="about" rows={4} valor={form.about} onChange={(about) => set({ about })} />
 

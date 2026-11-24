@@ -6,8 +6,9 @@ import { autorizar, dadosInvalidos, responderErro } from '@/lib/mcp-crm/rota'
 /**
  * Agenda da casa pelo MCP (Hermes).
  *   GET ?categoria=&de=&ate=&vencidas=1 -> regras (id, versao, quando, texto, nota) e categorias
- *   POST { motivo, simular?, operacoes: [...] } -> cria, edita ou remove (em lote, todas ou
- *        nenhuma); sem simular=false so devolve a previa
+ *   POST { motivo, simular?, confirmar_avisos?, operacoes: [...] } -> cria, edita ou remove (em
+ *        lote, todas ou nenhuma); sem simular=false so devolve a previa (com os avisos de cada
+ *        regra). Gravar com aviso exige confirmar_avisos=true.
  */
 
 const filtrosSchema = z.object({

@@ -23,7 +23,8 @@ export const consultarAgenda: NativeTool = {
   ],
   isWrite: false,
   async run(ctx, args) {
-    const r = await consultarAgendaParaIA(ctx.empresa.id, args)
+    // O n8n recebe o texto congelado da v1.77; o Maestro, o atual.
+    const r = await consultarAgendaParaIA(ctx.empresa.id, args, new Date(), ctx.n8n ? 'n8n' : 'maestro')
     return { ok: r.ok, result: r.result, ...(r.error ? { error: r.error } : {}) }
   },
 }

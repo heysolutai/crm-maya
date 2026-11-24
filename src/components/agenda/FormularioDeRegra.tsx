@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AlertCircle, Loader2, Lock, MessageSquareQuote, Plus, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Loader2, Lock, MessageSquareQuote, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -11,7 +11,8 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { useAlterarAgenda, useAlterarCategoria, type Categoria, type OperacaoAgenda, type RegraDaTela, type TipoRegra } from '@/hooks/useAgenda';
-import { corDaCategoria, DIAS_LETRA, DIAS_NOME, exemploDoTexto, fraseDaIA } from './visual';
+import { avisosDaRegra } from '@/lib/agenda/regras';
+import { corDaCategoria, DIAS_LETRA, DIAS_NOME, exemploDoTexto } from './visual';
 
 export type ModoDoFormulario = 'criar' | 'editar' | 'duplicar';
 
@@ -133,8 +134,22 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
   const bloqueio = problema(e, hoje, criando);
   const original = useMemo(() => JSON.stringify(estadoInicial(regra, dataInicial)), [regra, dataInicial]);
   const semMudanca = modo === 'editar' && JSON.stringify(e) === original;
-  const nomeCategoria = categorias.find((c) => c.chave === e.categoria)?.nome ?? e.categoria;
-  const frase = fraseDaIA(e.categoria, nomeCategoria, e.texto);
+  const texto = e.texto.trim();
+  // Mesmos avisos do MCP (horário, fechado, vaga, reserva...): aparecem enquanto digita e não impedem salvar.
+  const avisos = useMemo(
+    () =>
+      texto
+        ? avisosDaRegra({
+            categoria: e.categoria,
+            tipo: e.tipo,
+            inicio: e.vigencia ? e.inicio || null : null,
+            fim: e.vigencia ? e.fim || null : null,
+            diasSemana: e.tipo === 'semanal' ? e.dias : [],
+            textoCliente: texto,
+          })
+        : [],
+    [texto, e.categoria, e.tipo, e.vigencia, e.inicio, e.fim, e.dias]
+  );
 
   const enviar = () => {
     if (bloqueio) return setErro(bloqueio);
@@ -191,7 +206,7 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
                     onClick={() => set({ categoria: c.chave })}
                     className={cn(
                       'inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      ativo ? 'border-foreground/80 bg-foreground text-background shadow-sm' : 'border-border bg-background hover:border-foreground/30'
+                      ativo ? cn('shadow-sm', cor.escolhida) : 'border-border bg-background text-foreground/80 hover:border-foreground/25 hover:text-foreground'
                     )}
                   >
                     <span className={cn('h-2 w-2 rounded-full', cor.ponto)} />
@@ -293,7 +308,7 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
                         onClick={() => set({ dias: ativo ? e.dias.filter((d) => d !== i) : [...e.dias, i] })}
                         className={cn(
                           'grid h-10 w-10 place-items-center rounded-full border text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                          ativo ? 'border-foreground/80 bg-foreground text-background shadow-sm' : 'border-border hover:border-foreground/30'
+                          ativo ? 'border-primary bg-primary text-primary-foreground shadow-sm' : 'border-border text-foreground/80 hover:border-primary/40 hover:text-foreground'
                         )}
                       >
                         {letra}
@@ -335,14 +350,27 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
               placeholder={exemploDoTexto(e.categoria)}
               className="resize-none"
             />
-            <p className="text-xs text-muted-foreground">Escreva só o valor ou a atração. A IA repete exatamente assim.</p>
-            {frase && (
-              <div className="flex gap-2.5 rounded-lg bg-muted/60 px-3.5 py-3 text-sm">
-                <MessageSquareQuote className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                <p>
-                  <span className="text-muted-foreground">A IA diz: </span>
-                  {frase}
-                </p>
+            <p className="text-xs text-muted-foreground">Escreva só o valor ou a atração, um assunto por regra. A IA repete exatamente assim.</p>
+            {avisos.length > 0 && (
+              <div role="status" className="space-y-1.5 rounded-lg border border-amber-500/30 bg-amber-50 px-3.5 py-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+                {avisos.map((a) => (
+                  <p key={a} className="flex gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{a.charAt(0).toUpperCase() + a.slice(1)}</span>
+                  </p>
+                ))}
+                <p className="pl-6 text-xs opacity-80">Se estiver certo assim, pode salvar.</p>
+              </div>
+            )}
+            {texto && (
+              <div className="flex gap-2.5 rounded-lg border border-primary/15 bg-primary/[0.04] px-3.5 py-3 text-sm">
+                <MessageSquareQuote className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <div className="min-w-0 space-y-0.5">
+                  <p className="break-words">
+                    <span className="text-primary">A IA informa: </span>“{texto}”
+                  </p>
+                  <p className="text-xs text-muted-foreground">Completo e sem mudar nada. A frase de abertura é dela (ex.: “Na sexta, 27/11, …”).</p>
+                </div>
               </div>
             )}
           </div>

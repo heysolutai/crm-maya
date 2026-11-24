@@ -185,8 +185,9 @@ function camposDoAgente(prompts: Record<string, unknown>, tipo: PerfilAgente) {
   const form = normalizeSimpleForm(prompts.simple)
   return CAMPOS_MCP.map(({ nome, campo }) => {
     const fonte = fonteDoCampo(campo, tipo)
-    const nota =
-      tipo === 'reserve_maya' && campo !== 'tone' && campo !== 'verbosity' ? CAMPOS_TEXTO[campo].notaReserveMaya ?? null : null
+    const info = campo !== 'tone' && campo !== 'verbosity' ? CAMPOS_TEXTO[campo] : null
+    // Campo saindo (precos): o aviso vale para todo restaurante.
+    const nota = info?.saindo ?? (tipo === 'reserve_maya' ? info?.notaReserveMaya ?? null : null)
     return {
       nome,
       ...infoDoCampo(campo),
@@ -371,6 +372,15 @@ export async function PATCH(req: NextRequest) {
           return NextResponse.json(
             {
               error: `${infoDoCampo(campo).rotulo}: este restaurante usa o Reserve Maya, e esse dado vem de lá em tempo real. Deixe o campo em branco (pode mandar "" para limpar).`,
+            },
+            { status: 400 }
+          )
+        }
+        // Campo saindo (precos, v1.78): so aceita ser limpo. O valor que ja esta la continua no texto.
+        if (campo !== 'tone' && campo !== 'verbosity' && CAMPOS_TEXTO[campo].saindo && valor.trim()) {
+          return NextResponse.json(
+            {
+              error: `${infoDoCampo(campo).rotulo}: este campo está saindo e não aceita valor novo. Valores gerais da casa (rolha, couvert, taxa de serviço, entrada de sempre) vão na base de conhecimento (alterar_base_conhecimento); o que muda numa data, na Agenda da casa (alterar_agenda). Para limpar o campo, mande "".`,
             },
             { status: 400 }
           )

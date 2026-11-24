@@ -2,7 +2,8 @@ import { prisma } from '@/lib/db'
 import { enabledNativeNames } from '@/lib/ai-tools/native'
 import { papelDe } from '@/lib/ai-tools/roteiro'
 import { blocoDaReserva, dataValida } from './regras'
-import { diaDaAgenda } from './servico'
+import { diaDaAgenda, type FormatoDaConsulta } from './servico'
+import { blocoDaReservaN8n } from './texto-n8n'
 
 /**
  * Programacao do dia junto da confirmacao de reserva: quando a criacao de
@@ -12,6 +13,7 @@ import { diaDaAgenda } from './servico'
  *
  * O texto do sistema de reservas nao muda: so ganha o bloco embaixo. Qualquer
  * falha aqui devolve o resultado como veio (a reserva nunca e afetada).
+ * O n8n recebe o bloco congelado da v1.77 (texto-n8n.ts).
  */
 
 /** A resposta e de reserva confirmada? JSON do MCP: success/confirmation_text. Texto livre (HTTP): ok ja diz. */
@@ -41,7 +43,8 @@ export async function comProgramacaoDoDia<T extends { ok: boolean; result: strin
   companyId: string,
   tool: { name: string; source?: 'native' | 'integration'; mcp?: { toolName: string } | null },
   args: Record<string, unknown>,
-  r: T
+  r: T,
+  formato: FormatoDaConsulta = 'maestro'
 ): Promise<T> {
   try {
     if (!r.ok) return r
@@ -51,7 +54,8 @@ export async function comProgramacaoDoDia<T extends { ok: boolean; result: strin
     if (!data) return r
     const empresa = await prisma.company.findFirst({ where: { id: companyId }, select: { settings: true } })
     if (!enabledNativeNames(empresa?.settings).includes('consultar_agenda')) return r
-    const bloco = blocoDaReserva(await diaDaAgenda(companyId, data))
+    const dia = await diaDaAgenda(companyId, data)
+    const bloco = formato === 'n8n' ? blocoDaReservaN8n(dia) : blocoDaReserva(dia)
     return bloco ? { ...r, result: `${r.result}${bloco}` } : r
   } catch (err) {
     console.error('[agenda] falha ao juntar a programação na reserva:', (err as Error)?.message)

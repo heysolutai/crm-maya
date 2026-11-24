@@ -95,20 +95,21 @@ export function ListaDeRegras({ regras, categorias, podeEditar, salvandoId, onNo
       {visiveis.length === 0 ? (
         <p className="rounded-xl border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">Nenhuma regra com esse filtro.</p>
       ) : (
-        <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-sm">
+        <ul className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border/80 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(0,0,0,0.08)] dark:shadow-none">
           {visiveis.map((r) => {
             const cor = corDaCategoria(r.categoria, categorias);
             const apagada = !r.ativa || r.vencida;
             return (
-              <li key={r.id} className="flex items-start gap-3 px-4 py-3.5 sm:items-center sm:gap-4">
-                <span className={cn('mt-1.5 h-2 w-2 shrink-0 rounded-full sm:mt-0', cor.ponto, apagada && 'opacity-40')} />
-                <div className={cn('min-w-0 flex-1 space-y-0.5', apagada && 'opacity-60')}>
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                    <span className="font-medium text-foreground/70">{r.nomeCategoria}</span>
-                    <span aria-hidden>·</span>
+              <li key={r.id} className="flex items-stretch gap-3 px-4 py-3.5 transition-colors hover:bg-muted/30 sm:gap-4">
+                <span className={cn('w-1 shrink-0 rounded-full', cor.ponto, apagada && 'opacity-30')} aria-hidden />
+                <div className={cn('min-w-0 flex-1 space-y-1', apagada && 'opacity-60')}>
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                    <span className={cn('inline-flex items-center rounded-full px-2 py-px text-[11px] font-medium ring-1 ring-inset', cor.etiqueta)}>
+                      {r.nomeCategoria}
+                    </span>
                     <span>{r.quando}</span>
-                    {r.vencida && <span className="rounded bg-muted px-1.5 py-px text-[11px]">Encerrada</span>}
-                    {!r.ativa && !r.vencida && <span className="rounded bg-muted px-1.5 py-px text-[11px]">Desativada</span>}
+                    {r.vencida && <span className="rounded-full bg-muted px-2 py-px text-[11px] font-medium">Encerrada</span>}
+                    {!r.ativa && !r.vencida && <span className="rounded-full bg-muted px-2 py-px text-[11px] font-medium">Desativada</span>}
                   </p>
                   <p className="truncate text-sm font-medium">{r.textoCliente}</p>
                   {r.notaInterna && (
