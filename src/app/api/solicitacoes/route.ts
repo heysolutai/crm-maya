@@ -4,7 +4,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { authenticate } from '@/lib/api/auth'
 import { handleApiError } from '@/lib/api/errors'
-import { FUNIS, etapasAbertas, type Funil } from '@/lib/solicitacoes/funis'
+import { ETAPA_INTERESSE, FUNIS, dataDoCard, ehPedido, esperaPelaEquipeMin, etapasAbertas, type Funil } from '@/lib/solicitacoes/funis'
 import { abrirSolicitacao, garantirRegras } from '@/lib/solicitacoes/servico'
 import { INCLUDE_CARD, paraCard } from '@/lib/solicitacoes/api'
 
@@ -76,11 +76,15 @@ export async function GET(req: NextRequest) {
 
     const abertas = etapasAbertas(funil)
 
+    // Quem mostrou interesse antes e mandou os dados agora tambem e do periodo.
+    const faixa = { gte: inicio, lt: fim }
+    const noPeriodo: Prisma.HandoffRequestWhereInput = { OR: [{ createdAt: faixa }, { interestAt: faixa }, { forwardedAt: faixa }] }
+
     const where: Prisma.HandoffRequestWhereInput = {
       companyId,
       funnel: funil,
-      createdAt: { gte: inicio, lt: fim },
       AND: [
+        noPeriodo,
         ...(busca
           ? [
               {
@@ -100,8 +104,8 @@ export async function GET(req: NextRequest) {
       prisma.handoffRequest.findMany({ where, include: INCLUDE_CARD, orderBy: { createdAt: 'desc' }, take: 1000 }),
       // Numeros do periodo (sem a busca: o resumo e do periodo inteiro).
       prisma.handoffRequest.findMany({
-        where: { companyId, funnel: funil, createdAt: { gte: inicio, lt: fim } },
-        select: { category: true, stage: true, estimatedValue: true, createdAt: true, firstResponseAt: true },
+        where: { companyId, funnel: funil, ...noPeriodo },
+        select: { category: true, stage: true, estimatedValue: true, createdAt: true, interestAt: true, forwardedAt: true, firstResponseAt: true },
         take: 5000,
       }),
       prisma.user.findMany({
@@ -112,28 +116,36 @@ export async function GET(req: NextRequest) {
       }),
     ])
 
-    // Resumo do mes (criadas no mes corrente).
+    // Numeros: so pedidos de verdade, pela data em que viraram pedido. Quem so
+    // recebeu a apresentacao (Interesse) conta a parte.
+    const pedidos = doMes.filter((r) => {
+      const quando = dataDoCard(r)
+      return ehPedido(r) && quando >= inicio && quando < fim
+    })
+    const emInteresse = doMes.filter((r) => r.stage === ETAPA_INTERESSE).length
     const porCategoria = new Map<string, number>()
     let tempoTotalMin = 0
     let atendidas = 0
-    for (const r of doMes) {
+    for (const r of pedidos) {
       porCategoria.set(r.category, (porCategoria.get(r.category) ?? 0) + 1)
-      if (r.firstResponseAt) {
-        tempoTotalMin += Math.max(0, r.firstResponseAt.getTime() - r.createdAt.getTime()) / 60000
+      const espera = esperaPelaEquipeMin(r)
+      if (espera !== null) {
+        tempoTotalMin += espera
         atendidas++
       }
     }
     const valorDe = (rs: { estimatedValue: Prisma.Decimal | null }[]) => rs.reduce((s, r) => s + (r.estimatedValue != null ? Number(r.estimatedValue) : 0), 0)
-    const fechadosMes = doMes.filter((r) => r.stage === 'fechado')
-    const abertasAgora = doMes.filter((r) => abertas.includes(r.stage))
+    const fechadosMes = pedidos.filter((r) => r.stage === 'fechado')
+    const abertasAgora = pedidos.filter((r) => abertas.includes(r.stage))
 
     return NextResponse.json({
       funil,
       periodo: { desde: desdeDia, ate: ateDia },
       etapas: FUNIS[funil].etapas,
-      itens: linhas.map(paraCard),
+      itens: linhas.sort((a, b) => dataDoCard(b).getTime() - dataDoCard(a).getTime()).map(paraCard),
       resumo: {
-        noMes: doMes.length,
+        noMes: pedidos.length,
+        emInteresse,
         abertasAgora: abertasAgora.length,
         porCategoria: [...porCategoria.entries()].map(([categoria, total]) => ({ categoria, total })).sort((a, b) => b.total - a.total),
         tempoMedioAtendimentoMin: atendidas ? Math.round(tempoTotalMin / atendidas) : null,

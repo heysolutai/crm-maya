@@ -50,6 +50,10 @@ export interface CardSolicitacao {
   clientId: string | null
   assignedTo: { id: string; name: string } | null
   createdAt: string
+  /** Recebeu a apresentacao (etapa Interesse). null = ja nasceu como pedido. */
+  interestAt: string | null
+  /** O interesse virou pedido (mandou os dados). */
+  forwardedAt: string | null
   firstResponseAt: string | null
   closedAt: string | null
   /** Aviso no WhatsApp da equipe (null = nao houve aviso). */
@@ -94,6 +98,8 @@ export function paraCard(r: LinhaCard): CardSolicitacao {
     clientId: r.clientId,
     assignedTo: r.assignedUser ? { id: r.assignedUser.id, name: r.assignedUser.fullName || r.assignedUser.email } : null,
     createdAt: r.createdAt.toISOString(),
+    interestAt: r.interestAt?.toISOString() ?? null,
+    forwardedAt: r.forwardedAt?.toISOString() ?? null,
     firstResponseAt: r.firstResponseAt?.toISOString() ?? null,
     closedAt: r.closedAt?.toISOString() ?? null,
     notifiedAt: r.notifiedAt?.toISOString() ?? null,

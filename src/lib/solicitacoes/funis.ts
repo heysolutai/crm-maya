@@ -11,6 +11,10 @@ export const FUNIS_VALIDOS: Funil[] = ['eventos', 'atendimento']
 export interface Etapa {
   key: string
   label: string
+  /** O que entra nesta etapa (coluna vazia e dica do titulo). */
+  dica?: string
+  /** Etapa de entrada: a equipe ainda nao atendeu. */
+  entrada?: boolean
   /** Etapa final: a solicitacao saiu do funil (fechada, perdida ou resolvida). */
   final?: boolean
   /** Final positiva (evento fechado / atendimento resolvido). */
@@ -22,18 +26,26 @@ export interface DefinicaoFunil {
   /** Frase curta embaixo do titulo. */
   descricao: string
   etapas: Etapa[]
-  /** Etapa de entrada (onde a IA cria). */
+  /** Onde nasce o pedido encaminhado (pela IA com os dados, ou pela equipe). */
   inicial: string
   /** Para onde vai quando a equipe responde a conversa pela primeira vez. */
   aoAtender: string
 }
+
+/**
+ * Eventos: a IA mandou a apresentacao e ainda espera os dados do cliente. O
+ * card ja existe, mas nao e um pedido: nao avisa a equipe nem conta nos numeros.
+ */
+export const ETAPA_INTERESSE = 'interesse'
 
 export const FUNIS: Record<Funil, DefinicaoFunil> = {
   eventos: {
     label: 'Eventos personalizados',
     descricao: 'Pedidos que fogem da reserva normal: aniversário com cardápio fechado, corporativo, palestra, casamento, grupos maiores.',
     etapas: [
-      { key: 'novo', label: 'Novo' },
+      { key: ETAPA_INTERESSE, label: 'Interesse', entrada: true, dica: 'Recebeu a apresentação e ainda não mandou os dados.' },
+      // A chave continua 'novo' (gravada nos cards); so o rotulo mudou na v1.80.
+      { key: 'novo', label: 'Encaminhado', entrada: true, dica: 'Mandou os dados: é a vez da equipe.' },
       { key: 'em_contato', label: 'Em contato' },
       { key: 'proposta', label: 'Proposta enviada' },
       { key: 'fechado', label: 'Fechado', final: true, ganho: true },
@@ -46,7 +58,7 @@ export const FUNIS: Record<Funil, DefinicaoFunil> = {
     label: 'Atendimento humano',
     descricao: 'O que a IA passou para a equipe: dúvidas sem resposta, reclamações e outros assuntos.',
     etapas: [
-      { key: 'aguardando', label: 'Aguardando' },
+      { key: 'aguardando', label: 'Aguardando', entrada: true },
       { key: 'em_atendimento', label: 'Em atendimento' },
       { key: 'resolvido', label: 'Resolvido', final: true, ganho: true },
     ],
@@ -65,6 +77,51 @@ export function etapaDe(funil: Funil, key: string): Etapa | undefined {
 
 export function etapasAbertas(funil: Funil): string[] {
   return FUNIS[funil].etapas.filter((e) => !e.final).map((e) => e.key)
+}
+
+/** Etapas em que a equipe ainda nao atendeu. */
+export function etapasDeEntrada(funil: Funil): string[] {
+  return FUNIS[funil].etapas.filter((e) => e.entrada).map((e) => e.key)
+}
+
+type DataOuIso = Date | string
+
+/** O que as contas abaixo precisam do card (datas do banco ou ISO da API). */
+export interface DatasDoCard {
+  stage: string
+  createdAt: DataOuIso
+  /** Entrou pela etapa Interesse (recebeu a apresentacao). */
+  interestAt: DataOuIso | null
+  /** O interesse virou pedido: o cliente mandou os dados. */
+  forwardedAt: DataOuIso | null
+  firstResponseAt: DataOuIso | null
+}
+
+/**
+ * E um pedido de verdade? Quem so recebeu a apresentacao (em Interesse, ou
+ * perdido sem nunca ter mandado os dados) nao entra nos numeros.
+ */
+export function ehPedido(c: Pick<DatasDoCard, 'stage' | 'interestAt' | 'forwardedAt'>): boolean {
+  if (c.stage === ETAPA_INTERESSE) return false
+  return !(c.stage === 'perdido' && c.interestAt && !c.forwardedAt)
+}
+
+/** Data que vale para o card (ordem, "ha X", periodo): pedido > interesse > criacao. */
+export function dataDoCard<D extends DataOuIso>(c: { createdAt: D; interestAt: D | null; forwardedAt: D | null }): D {
+  return c.forwardedAt ?? c.interestAt ?? c.createdAt
+}
+
+/**
+ * Minutos que o cliente esperou pela equipe. null = ainda sem resposta, ou a
+ * equipe falou antes de o pedido chegar (a espera era pelos dados do cliente).
+ */
+export function esperaPelaEquipeMin(c: Pick<DatasDoCard, 'createdAt' | 'interestAt' | 'forwardedAt' | 'firstResponseAt'>): number | null {
+  if (!c.firstResponseAt) return null
+  if (c.interestAt && !c.forwardedAt) return null
+  const inicio = new Date(c.forwardedAt ?? c.createdAt).getTime()
+  const resposta = new Date(c.firstResponseAt).getTime()
+  if (c.forwardedAt && resposta < inicio) return null
+  return Math.max(0, (resposta - inicio) / 60000)
 }
 
 /** Origem da solicitacao, para mostrar no card. */

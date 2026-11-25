@@ -9,6 +9,8 @@ export type { CardSolicitacao, RegraApi };
 
 export interface ResumoSolicitacoes {
   noMes: number;
+  /** Só receberam a apresentação (coluna Interesse): fora dos outros números. */
+  emInteresse: number;
   abertasAgora: number;
   porCategoria: { categoria: string; total: number }[];
   tempoMedioAtendimentoMin: number | null;

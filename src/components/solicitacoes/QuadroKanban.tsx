@@ -13,9 +13,9 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
-import { Bot, CalendarDays, CheckCircle2, Clock, UserRound, Users } from 'lucide-react';
+import { Bot, CalendarDays, CheckCircle2, Clock, Hourglass, UserRound, Users } from 'lucide-react';
 import type { CardSolicitacao } from '@/hooks/useSolicitacoes';
-import type { Etapa, Funil } from '@/lib/solicitacoes/funis';
+import { ETAPA_INTERESSE, dataDoCard, type Etapa, type Funil } from '@/lib/solicitacoes/funis';
 import { cn } from '@/lib/utils';
 import { BotaoWhatsApp } from './BotaoWhatsApp';
 import { NEON, NEON_HOVER, corDaEtapa } from './cores';
@@ -29,9 +29,17 @@ interface Props {
   onMover: (id: string, etapa: string) => void;
 }
 
-/** Situação do atendimento: sem resposta (âmbar) ou já atendida (verde). */
+/** Situação do atendimento: esperando os dados (rosa), sem resposta (âmbar) ou já atendida (verde). */
 export function Situacao({ card }: { card: CardSolicitacao }) {
   if (card.closedAt) return null;
+  if (card.stage === ETAPA_INTERESSE) {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-pink-600 dark:text-pink-400">
+        <Hourglass className="h-3.5 w-3.5" />
+        Aguardando dados
+      </span>
+    );
+  }
   if (!card.firstResponseAt) {
     return (
       <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400">
@@ -79,7 +87,7 @@ function ConteudoCard({ card, funil, arrastando }: { card: CardSolicitacao; funi
         <div className="min-w-0 flex-1">
           <p className="truncate text-[15px] font-semibold leading-tight">{nome}</p>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            {funil === 'eventos' && tipo ? String(tipo) : card.category} · {haQuanto(card.createdAt)}
+            {funil === 'eventos' && tipo ? String(tipo) : card.category} · {haQuanto(dataDoCard(card))}
           </p>
         </div>
         <BotaoWhatsApp
@@ -159,7 +167,9 @@ function Coluna({ etapa, funil, cards, onAbrir }: { etapa: Etapa; funil: Funil; 
       <div className="mb-3 flex items-end justify-between gap-2 px-1">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className={cn('h-2 w-2 shrink-0 rounded-full', cor.ponto)} />
-          <h3 className="truncate text-base font-semibold">{etapa.label}</h3>
+          <h3 className="truncate text-base font-semibold" title={etapa.dica}>
+            {etapa.label}
+          </h3>
           <span className="text-sm font-medium tabular-nums text-muted-foreground">{cards.length}</span>
         </div>
         {funil === 'eventos' && total > 0 && <span className="text-[13px] font-medium tabular-nums text-muted-foreground">{emReais(total)}</span>}
@@ -176,7 +186,7 @@ function Coluna({ etapa, funil, cards, onAbrir }: { etapa: Etapa; funil: Funil; 
         ))}
         {cards.length === 0 && (
           <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
-            Arraste um card para cá
+            {etapa.dica ?? 'Arraste um card para cá'}
           </div>
         )}
       </div>

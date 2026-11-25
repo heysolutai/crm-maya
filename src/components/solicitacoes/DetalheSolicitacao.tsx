@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import { useAcoesSolicitacao, type CardSolicitacao } from '@/hooks/useSolicitacoes';
-import { ORIGENS, type Etapa, type Funil } from '@/lib/solicitacoes/funis';
+import { ETAPA_INTERESSE, ORIGENS, esperaPelaEquipeMin, type Etapa, type Funil } from '@/lib/solicitacoes/funis';
 import { REGRA_ATENDIMENTO_PADRAO } from '@/lib/solicitacoes/regras-padrao';
 import { cn } from '@/lib/utils';
 import { ConhecimentoDialog } from './ConhecimentoDialog';
@@ -83,10 +83,8 @@ export function DetalheSolicitacao({ card, funil, etapas, equipe, isAdmin, onClo
   const podeEnsinar = isAdmin && funil === 'atendimento' && card.ruleKey === REGRA_ATENDIMENTO_PADRAO;
   const nome = card.customerName || telefone(card.customerPhone) || 'Cliente';
   const cor = corDaCategoria(card.category);
-  const tempoAtendimento =
-    card.firstResponseAt != null
-      ? Math.round((new Date(card.firstResponseAt).getTime() - new Date(card.createdAt).getTime()) / 60000)
-      : null;
+  const espera = esperaPelaEquipeMin(card);
+  const tempoAtendimento = espera != null ? Math.round(espera) : null;
 
   return (
     <Sheet open={!!card} onOpenChange={(v) => !v && onClose()}>
@@ -201,7 +199,13 @@ export function DetalheSolicitacao({ card, funil, etapas, equipe, isAdmin, onClo
             </div>
           )}
 
-          <Bloco titulo="Pedido">
+          {card.stage === ETAPA_INTERESSE && (
+            <p className="rounded-2xl border border-pink-500/20 bg-pink-500/[0.05] px-4 py-3 text-[13px] leading-snug text-foreground/80">
+              Recebeu a apresentação e ainda não mandou os dados. Quando mandar, o card vai sozinho para Encaminhado.
+            </p>
+          )}
+
+          <Bloco titulo={card.stage === ETAPA_INTERESSE ? 'O que o cliente escreveu' : 'Pedido'}>
             <Textarea
               id="sol-resumo"
               value={resumo}
@@ -236,14 +240,21 @@ export function DetalheSolicitacao({ card, funil, etapas, equipe, isAdmin, onClo
 
           <Bloco titulo="Linha do tempo">
             <ol className="relative space-y-3 border-l pl-5">
-              <ItemTempo cor="bg-primary" texto={`Aberta em ${dataHora(card.createdAt)}`} />
+              {card.interestAt ? (
+                <>
+                  <ItemTempo cor="bg-pink-500" texto={`Recebeu a apresentação em ${dataHora(card.interestAt)}`} />
+                  {card.forwardedAt && <ItemTempo cor="bg-primary" texto={`Mandou os dados em ${dataHora(card.forwardedAt)}`} />}
+                </>
+              ) : (
+                <ItemTempo cor="bg-primary" texto={`Aberta em ${dataHora(card.createdAt)}`} />
+              )}
               {card.notifyResult && (
                 <ItemTempo cor={card.notifiedAt ? 'bg-emerald-500' : 'bg-amber-500'} texto={card.notifyResult} destaque={!card.notifiedAt} />
               )}
               {card.firstResponseAt && (
                 <ItemTempo
                   cor="bg-sky-500"
-                  texto={`Primeiro atendimento em ${dataHora(card.firstResponseAt)} (${duracao(tempoAtendimento)} depois)`}
+                  texto={`Primeiro atendimento em ${dataHora(card.firstResponseAt)}${tempoAtendimento != null ? ` (${duracao(tempoAtendimento)} depois)` : ''}`}
                 />
               )}
               {card.closedAt && <ItemTempo cor="bg-emerald-500" texto={`Concluída em ${dataHora(card.closedAt)}`} />}

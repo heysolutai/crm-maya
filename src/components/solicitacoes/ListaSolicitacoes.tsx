@@ -2,7 +2,7 @@
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { CardSolicitacao } from '@/hooks/useSolicitacoes';
-import type { Etapa, Funil } from '@/lib/solicitacoes/funis';
+import { dataDoCard, type Etapa, type Funil } from '@/lib/solicitacoes/funis';
 import { cn } from '@/lib/utils';
 import { BotaoWhatsApp } from './BotaoWhatsApp';
 import { corDaEtapa } from './cores';
@@ -73,7 +73,7 @@ export function ListaSolicitacoes({ funil, etapas, itens, onAbrir }: Props) {
                       <div className="min-w-0">
                         <p className="truncate text-[15px] font-semibold">{nome}</p>
                         <p className="truncate text-xs text-muted-foreground">
-                          {funil === 'eventos' && tipo ? String(tipo) : c.category} · {haQuanto(c.createdAt)}
+                          {funil === 'eventos' && tipo ? String(tipo) : c.category} · {haQuanto(dataDoCard(c))}
                         </p>
                       </div>
                     </div>

@@ -6,7 +6,7 @@ import { generateEmbedding, resolveOpenAiKey } from '@/lib/ai/embeddings'
 import { searchFaq } from '@/lib/vector-db'
 import { registrarReserva } from './post-actions'
 import { consultarAgenda } from './agenda'
-import { abrirSolicitacao, regrasDaIA, respostaParaIA, type DadosSolicitacao } from '@/lib/solicitacoes/servico'
+import { abrirSolicitacao, regrasDaIA, registrarInteresse, respostaParaIA, type DadosSolicitacao } from '@/lib/solicitacoes/servico'
 import { REGRA_ATENDIMENTO_PADRAO, REGRA_EVENTO_PADRAO } from '@/lib/solicitacoes/regras-padrao'
 import { valorEmReais } from '@/lib/solicitacoes/funis'
 import { mensagemPedindoDados } from '@/lib/solicitacoes/perguntas'
@@ -246,7 +246,7 @@ export function proximoPassoDaColeta(regra: { collectFields: string[]; askMessag
 /**
  * Triagem com apresentacao (regra de evento no modo 'apresentar'): manda a
  * apresentacao EXATAMENTE como o restaurante escreveu e as fotos, e devolve a
- * primeira pergunta. Nao aparece na aba Ferramentas: vem junto com
+ * primeira pergunta. O lead ja entra no CRM, em Interesse. Nao aparece na aba Ferramentas: vem junto com
  * "Encaminhar eventos personalizados" quando alguma regra usa apresentacao.
  */
 export const apresentarEventoPersonalizado: NativeTool = {
@@ -266,6 +266,19 @@ export const apresentarEventoPersonalizado: NativeTool = {
       return { ok: false, result: 'Esta regra não tem apresentação cadastrada. Siga direto para as perguntas.', error: 'sem apresentacao' }
     }
     const depois = proximoPassoDaColeta(regra)
+
+    // O lead nasce no funil (Interesse) antes de mandar os dados. So no Maestro:
+    // o motor n8n continua como era (o card nasce ao encaminhar).
+    if (!ctx.n8n) {
+      await registrarInteresse({
+        companyId: ctx.empresa.id,
+        regra,
+        conversationId: ctx.conversa.id,
+        clientId: ctx.cliente.id,
+        clienteNome: ctx.cliente.nome || null,
+        clienteTelefone: ctx.cliente.telefone || null,
+      })
+    }
 
     if (regra.introImages.length) {
       // A apresentacao vai como legenda da primeira foto: chega exatamente como foi escrita.

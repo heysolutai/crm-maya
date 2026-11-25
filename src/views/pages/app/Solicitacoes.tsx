@@ -98,7 +98,7 @@ function ResumoDoPeriodo({ funil, resumo }: { funil: Funil; resumo: ResumoSolici
     return (
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {/* Na ordem do funil: entra, negocia, fecha. */}
-        <Numero tom="azul" icone={CalendarPlus} rotulo="Pedidos no período" valor={String(resumo.noMes)} detalhe="eventos personalizados" />
+        <Numero tom="azul" icone={CalendarPlus} rotulo="Pedidos no período" valor={String(resumo.noMes)} detalhe={resumo.emInteresse ? `e mais ${resumo.emInteresse} em interesse` : 'eventos personalizados'} />
         <Numero
           tom="ambar"
           icone={Handshake}
@@ -395,7 +395,7 @@ export default function Solicitacoes() {
           {data.itens.length === 0 && !buscaAplicada && visao === 'quadro' && (
             <p className="text-center text-sm text-muted-foreground">
               {funil === 'eventos'
-                ? 'Nenhum pedido neste período. Quando um cliente pedir um evento personalizado, a IA coleta os dados e o pedido aparece aqui.'
+                ? 'Nenhum pedido neste período. Quando um cliente pedir um evento personalizado, a IA abre o card aqui.'
                 : 'Nenhum encaminhamento neste período. Quando a IA passar uma conversa para a equipe, o motivo aparece aqui.'}
             </p>
           )}

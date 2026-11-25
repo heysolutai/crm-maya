@@ -25,7 +25,7 @@ export interface Tom extends Cor {
   barra: string;
 }
 
-export type NomeTom = 'azul' | 'violeta' | 'ambar' | 'verde' | 'neutro';
+export type NomeTom = 'rosa' | 'azul' | 'violeta' | 'ambar' | 'verde' | 'neutro';
 
 /** Contorno neon suave (cartões em destaque). */
 export const NEON =
@@ -36,6 +36,16 @@ export const NEON_HOVER =
   'transition-[box-shadow,border-color,transform] hover:-translate-y-px hover:border-primary/40 hover:shadow-[0_0_0_1px_hsl(var(--primary)/0.10),0_10px_32px_-14px_hsl(var(--primary)/0.55)]';
 
 export const TONS: Record<NomeTom, Tom> = {
+  rosa: {
+    pilula: 'bg-pink-500/10 text-pink-700 dark:text-pink-300',
+    ponto: 'bg-pink-500 shadow-[0_0_8px_rgba(236,72,153,0.7)]',
+    icone: 'bg-pink-500/10 text-pink-600 dark:text-pink-400',
+    avatar: 'bg-pink-500/10 text-pink-700 dark:text-pink-300',
+    coluna: 'bg-pink-500/[0.04] dark:bg-pink-400/[0.05]',
+    cartao:
+      'border-pink-500/20 bg-gradient-to-br from-pink-500/[0.06] via-transparent to-transparent shadow-[0_0_0_1px_rgba(236,72,153,0.05),0_8px_30px_-16px_rgba(236,72,153,0.45)]',
+    barra: 'bg-pink-500/70',
+  },
   azul: {
     pilula: 'bg-sky-500/10 text-sky-700 dark:text-sky-300',
     ponto: 'bg-sky-500 shadow-[0_0_8px_rgba(14,165,233,0.7)]',
@@ -97,6 +107,7 @@ export function corDaCategoria(_nome: string): Cor {
 /** Tom de cada etapa, na ordem do funil (as chaves não se repetem entre funis). */
 const TOM_DA_ETAPA: Record<string, NomeTom> = {
   // Eventos personalizados
+  interesse: 'rosa',
   novo: 'azul',
   em_contato: 'violeta',
   proposta: 'ambar',

@@ -3,7 +3,8 @@ import { prisma } from '@/lib/db'
 import { pauseClientAI } from '@/lib/ai/pause'
 import { logConversationEvent, type ConversationEventActor } from '@/lib/conversations/events'
 import { publishEvent } from '@/lib/realtime'
-import { FUNIS, dadosEmTexto, ehFunil, etapasAbertas, preencherResposta, type Funil } from './funis'
+import { carregarLinhas, ultimaFalaDoCliente } from '@/lib/maestro/historico'
+import { ETAPA_INTERESSE, FUNIS, dadosEmTexto, ehFunil, etapasAbertas, etapasDeEntrada, preencherResposta, type Funil } from './funis'
 import { REGRA_FALHA_IA, REGRAS_PADRAO } from './regras-padrao'
 
 /**
@@ -128,20 +129,112 @@ export interface AbrirSolicitacaoInput {
 
 export interface SolicitacaoAberta {
   id: string
-  /** false = ja havia uma aberta da mesma regra nesta conversa (foi atualizada). */
+  /** false = ja havia um pedido aberto da mesma regra nesta conversa (foi atualizado). */
   nova: boolean
+}
+
+const SELECT_EXISTENTE = { id: true, data: true, stage: true, interestAt: true, forwardedAt: true } satisfies Prisma.HandoffRequestSelect
+
+/**
+ * Card em Interesse deste cliente (nesta conversa, ou noutra que ele teve),
+ * de qualquer regra de evento: a IA pode apresentar por uma e encaminhar por
+ * outra, e ele continua um lead so.
+ */
+async function acharInteresse(companyId: string, conversationId: string, clientId: string | null) {
+  return prisma.handoffRequest.findFirst({
+    where: {
+      companyId,
+      funnel: 'eventos',
+      stage: ETAPA_INTERESSE,
+      OR: [{ conversationId }, ...(clientId ? [{ clientId }] : [])],
+    },
+    orderBy: { createdAt: 'desc' },
+    select: SELECT_EXISTENTE,
+  })
+}
+
+export interface RegistrarInteresseInput {
+  companyId: string
+  regra: HandoffRule
+  conversationId: string
+  clientId: string | null
+  clienteNome: string | null
+  clienteTelefone: string | null
+}
+
+/**
+ * A IA apresentou o evento: o lead ja nasce no funil, em Interesse, com o que
+ * ele escreveu. So o card e a etiqueta: a IA continua atendendo, a equipe nao e
+ * avisada e nada conta como encaminhamento (isso tudo e do abrirSolicitacao,
+ * quando o cliente manda os dados). Nunca lanca: nao pode segurar a apresentacao.
+ */
+export async function registrarInteresse(p: RegistrarInteresseInput): Promise<void> {
+  if (p.regra.funnel !== 'eventos') return
+  try {
+    // Ja ha um pedido andando desta regra nesta conversa: nao volta para tras.
+    const andando = await prisma.handoffRequest.findFirst({
+      where: {
+        companyId: p.companyId,
+        conversationId: p.conversationId,
+        funnel: 'eventos',
+        ruleId: p.regra.id,
+        stage: { in: etapasAbertas('eventos').filter((k) => k !== ETAPA_INTERESSE) },
+      },
+      select: { id: true },
+    })
+    if (andando) return
+
+    const resumo = ultimaFalaDoCliente(await carregarLinhas(p.companyId, p.conversationId, 15))
+    const existente = await acharInteresse(p.companyId, p.conversationId, p.clientId)
+    if (existente) {
+      await prisma.handoffRequest.update({
+        where: { id: existente.id },
+        data: {
+          ruleId: p.regra.id,
+          category: p.regra.name,
+          tag: p.regra.tag,
+          conversationId: p.conversationId,
+          interestAt: new Date(),
+          ...(resumo ? { summary: resumo } : {}),
+        },
+      })
+    } else {
+      await prisma.handoffRequest.create({
+        data: {
+          companyId: p.companyId,
+          funnel: 'eventos',
+          stage: ETAPA_INTERESSE,
+          ruleId: p.regra.id,
+          category: p.regra.name,
+          tag: p.regra.tag,
+          clientId: p.clientId,
+          conversationId: p.conversationId,
+          customerName: p.clienteNome?.slice(0, 200) || null,
+          customerPhone: p.clienteTelefone?.slice(0, 40) || null,
+          summary: resumo,
+          origin: 'ia',
+          interestAt: new Date(),
+        },
+      })
+    }
+    await aplicarEtiqueta(p.companyId, p.conversationId, p.regra.tag)
+    await publishEvent(p.companyId, { type: 'conversation:update', conversationId: p.conversationId })
+  } catch (err) {
+    console.error('[solicitacoes] falha ao registrar o interesse:', (err as Error)?.message)
+  }
 }
 
 /**
  * Abre a solicitacao. Se a conversa ja tem uma ABERTA da mesma regra, atualiza
- * essa (a IA chamando duas vezes nao vira dois cards).
+ * essa (a IA chamando duas vezes nao vira dois cards). Se o cliente estava em
+ * Interesse, o MESMO card vira o pedido: so agora a equipe e avisada.
  */
 export async function abrirSolicitacao(p: AbrirSolicitacaoInput): Promise<SolicitacaoAberta> {
   const funil: Funil = ehFunil(p.regra.funnel) ? p.regra.funnel : 'atendimento'
   const dados = p.dados ?? {}
   const resumo = p.resumo?.trim().slice(0, 2000) || null
 
-  const existente = p.conversationId
+  let existente = p.conversationId
     ? await prisma.handoffRequest.findFirst({
         where: {
           companyId: p.companyId,
@@ -150,9 +243,14 @@ export async function abrirSolicitacao(p: AbrirSolicitacaoInput): Promise<Solici
           ruleId: p.regra.id,
           stage: { in: etapasAbertas(funil) },
         },
-        select: { id: true, data: true },
+        select: SELECT_EXISTENTE,
       })
     : null
+  if (!existente && p.conversationId && funil === 'eventos') {
+    existente = await acharInteresse(p.companyId, p.conversationId, p.clientId)
+  }
+  // Era so interesse: agora e um pedido (avisa a equipe, conta e registra como novo).
+  const viraPedido = !!existente && (existente.stage === ETAPA_INTERESSE || (!!existente.interestAt && !existente.forwardedAt))
 
   let id: string
   if (existente) {
@@ -166,6 +264,18 @@ export async function abrirSolicitacao(p: AbrirSolicitacaoInput): Promise<Solici
         ...(resumo ? { summary: resumo } : {}),
         data: { ...anteriores, ...dados } as Prisma.InputJsonValue,
         ...(p.valorEstimado != null ? { estimatedValue: p.valorEstimado } : {}),
+        ...(viraPedido
+          ? {
+              forwardedAt: new Date(),
+              // Se a equipe ja moveu o card (ex.: Em contato), ele fica onde esta.
+              ...(existente.stage === ETAPA_INTERESSE ? { stage: FUNIS[funil].inicial } : {}),
+              ruleId: p.regra.id,
+              category: p.regra.name,
+              tag: p.regra.tag,
+              conversationId: p.conversationId,
+              origin: p.origem,
+            }
+          : {}),
       },
     })
     id = existente.id
@@ -191,7 +301,7 @@ export async function abrirSolicitacao(p: AbrirSolicitacaoInput): Promise<Solici
     })
     id = criada.id
   }
-  const nova = !existente
+  const nova = !existente || viraPedido
 
   // Solicitacao nova: avisa a equipe no WhatsApp (se o funil tiver aviso
   // ligado). Sem await: o aviso nao atrasa a resposta da IA; nunca lanca.
@@ -284,7 +394,7 @@ export async function marcarAtendimentoIniciado(conversationId: string): Promise
     const agora = new Date()
     for (const funil of Object.keys(FUNIS) as Funil[]) {
       await prisma.handoffRequest.updateMany({
-        where: { conversationId, funnel: funil, stage: FUNIS[funil].inicial },
+        where: { conversationId, funnel: funil, stage: { in: etapasDeEntrada(funil) } },
         data: { stage: FUNIS[funil].aoAtender, firstResponseAt: agora },
       })
     }

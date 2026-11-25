@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db'
 import { authenticate } from '@/lib/api/auth'
 import { handleApiError } from '@/lib/api/errors'
 import { isCompanyAdmin } from '@/lib/api/company-admin'
-import { FUNIS, ehFunil, etapaDe } from '@/lib/solicitacoes/funis'
+import { ehFunil, etapaDe, etapasDeEntrada } from '@/lib/solicitacoes/funis'
 import { INCLUDE_CARD, paraCard } from '@/lib/solicitacoes/api'
 
 /**
@@ -61,7 +61,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       data.stage = etapa.key
       data.closedAt = etapa.final ? new Date() : null
       // Saiu da entrada: alguem pegou (tempo ate atender).
-      if (!atual.firstResponseAt && etapa.key !== FUNIS[funil].inicial) data.firstResponseAt = new Date()
+      if (!atual.firstResponseAt && !etapasDeEntrada(funil).includes(etapa.key)) data.firstResponseAt = new Date()
     }
 
     if (body.assignedTo !== undefined) {

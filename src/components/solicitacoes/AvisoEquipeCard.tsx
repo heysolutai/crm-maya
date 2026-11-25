@@ -142,7 +142,11 @@ export function AvisoEquipe({ funil }: { funil: Funil }) {
             <Passo
               n={1}
               titulo="Ligar o aviso"
-              dica={`Cada solicitação nova em ${FUNIS[funil].label} manda uma mensagem no WhatsApp da equipe.`}
+              dica={
+                funil === 'eventos'
+                  ? 'Cada pedido que chega em Encaminhado manda uma mensagem no WhatsApp da equipe. Quem está só em Interesse não gera aviso.'
+                  : `Cada solicitação nova em ${FUNIS[funil].label} manda uma mensagem no WhatsApp da equipe.`
+              }
               acao={<Switch checked={form.enabled} onCheckedChange={(enabled) => set({ enabled })} aria-label="Ligar o aviso" />}
               ultimo={!form.enabled}
             />

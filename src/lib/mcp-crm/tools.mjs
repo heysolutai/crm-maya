@@ -1437,7 +1437,8 @@ registrar(
       'específico, quando_nao_usar com o que parece mas não é (ex.: reserva normal de ' +
       'aniversário; evento especial da casa é reserva) e exemplos de frases. Caminho ' +
       '"coletar" pede os dados direto; "apresentar" manda antes a apresentação (texto e até 5 ' +
-      'fotos https) e depois pede os dados. dados_a_coletar vão numa mensagem só. ' +
+      'fotos https) e depois pede os dados: o card nasce em Interesse na apresentação e vai para ' +
+      'Encaminhado com os dados. Em "coletar" o card já nasce em Encaminhado. dados_a_coletar vão numa mensagem só. ' +
       'resposta_final e frase_pedido_dados levam o jeito de falar da casa. Sem aplicar=true ' +
       'devolve a prévia. Editar e apagar exigem a versao de listar_regras. Para desligar sem ' +
       'apagar, edite com ativa=false.',
@@ -1491,7 +1492,9 @@ registrar(
     description:
       'Solicitações abertas pela IA ou pela equipe num funil (eventos personalizados ou ' +
       'atendimento humano): cliente, categoria, etapa, dados coletados, resumo e se a equipe ' +
-      'foi avisada no WhatsApp. Serve para a supervisão conferir se cada pedido chegou à equipe.',
+      'foi avisada no WhatsApp. Serve para a supervisão conferir se cada pedido chegou à equipe. ' +
+      'Em eventos, a etapa Interesse é quem recebeu a apresentação e ainda não mandou os dados: ' +
+      'nela a equipe não é avisada (é o esperado); o aviso sai quando o card vai para Encaminhado.',
     inputSchema: {
       funil: z.enum(['eventos', 'atendimento']),
       desde: z.string().optional().describe('AAAA-MM-DD (padrão: últimos 30 dias).'),
@@ -1507,9 +1510,9 @@ registrar(
     if (itens.length === 0) return texto(`Nenhuma solicitação em ${funil} de ${r.periodo?.desde} a ${r.periodo?.ate}.`);
     const linhas = itens.map((s) => {
       const dados = Object.entries(s.data || {}).map(([k, v]) => `${k}: ${v}`).join(' | ');
-      const aviso = s.notifiedAt ? `aviso: enviado ${data(s.notifiedAt)}${s.notifyResult ? ` (${s.notifyResult})` : ''}` : `aviso: não enviado${s.notifyResult ? ` (${s.notifyResult})` : ''}`;
+      const aviso = s.stage === 'interesse' ? 'aviso: só quando mandar os dados' : s.notifiedAt ? `aviso: enviado ${data(s.notifiedAt)}${s.notifyResult ? ` (${s.notifyResult})` : ''}` : `aviso: não enviado${s.notifyResult ? ` (${s.notifyResult})` : ''}`;
       return [
-        `- ${data(s.createdAt)} | ${s.category} | etapa: ${etapas.get(s.stage) || s.stage} | origem: ${s.origin}`,
+        `- ${data(s.interestAt || s.createdAt)}${s.forwardedAt ? ` | encaminhada ${data(s.forwardedAt)}` : ''} | ${s.category} | etapa: ${etapas.get(s.stage) || s.stage} | origem: ${s.origin}`,
         `  cliente: ${s.customerName || 'sem nome'} (${s.customerPhone || 'sem telefone'}) | ${aviso}`,
         s.summary ? `  resumo: ${corta(s.summary, 500)}` : null,
         dados ? `  dados: ${corta(dados, 800)}` : null,

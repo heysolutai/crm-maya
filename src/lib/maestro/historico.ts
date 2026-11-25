@@ -102,6 +102,25 @@ export async function carregarLinhas(
 }
 
 /**
+ * O que o cliente acabou de escrever (as mensagens depois da ultima fala da IA
+ * ou da equipe), com as palavras dele. null se nao ha texto.
+ */
+export function ultimaFalaDoCliente(linhas: LinhaMensagem[], limiteMensagens = 4, limiteTexto = 400): string | null {
+  const falas: string[] = []
+  for (let i = linhas.length - 1; i >= 0 && falas.length < limiteMensagens; i--) {
+    const m = linhas[i]
+    if (m.senderType === 'system') continue
+    if (m.senderType !== 'client') {
+      if (falas.length) break
+      continue
+    }
+    const t = textoDaMensagem(m)
+    if (t) falas.unshift(t)
+  }
+  return falas.join('\n').trim().slice(0, limiteTexto) || null
+}
+
+/**
  * Cliente que some por mais que isso e volta ganha a saudacao de novo; dentro
  * da janela (almoco e jantar do mesmo dia, por exemplo) ela nao se repete.
  */

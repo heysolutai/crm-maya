@@ -1587,6 +1587,11 @@ model HandoffRequest {
   assignedTo      String?   @map("assigned_to") @db.Uuid
   /// 'ia' | 'sistema_reservas' (o Reserve Maya sinalizou) | 'sistema' (falha da IA) | 'atendente'
   origin          String    @default("ia")
+  /// Eventos: a IA mandou a apresentacao (etapa 'interesse'). Null = o card ja
+  /// nasceu como pedido (regra sem apresentacao, equipe, atendimento).
+  interestAt      DateTime? @map("interest_at")
+  /// O interesse virou pedido: o cliente mandou os dados. Null sem interesse.
+  forwardedAt     DateTime? @map("forwarded_at")
   /// Primeira resposta da equipe (tempo ate atender).
   firstResponseAt DateTime? @map("first_response_at")
   /// Chegou numa etapa final (fechado, perdido, resolvido). Voltar limpa.
