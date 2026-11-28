@@ -1,16 +1,18 @@
 import { NextRequest } from 'next/server';
 import { authenticate } from '@/lib/api/auth';
-import { createSubscriber, channelForCompany } from '@/lib/realtime';
+import { assinarCanal, channelForCompany } from '@/lib/realtime';
 
 // Forca runtime Node.js (ioredis nao roda em Edge) e desabilita qualquer cache.
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 // Server-Sent Events stream para push realtime de mensagens/conversas.
-// O cliente abre um EventSource('/api/conversations/events') e recebe:
+// O cliente abre um EventSource('/api/conversations/events?companyId=...') e recebe:
 //   - event: connected  (handshake inicial)
 //   - event: ping       (heartbeat a cada 25s, evita timeout de proxies)
 //   - event: message    (JSON do RealtimeEvent: uma mensagem nova/update/delete)
+// O ?companyId= so vale para o super admin "visualizando como" (authenticate).
+// Todas as abas do processo dividem UMA conexao de escuta com o Redis (assinarCanal).
 export async function GET(req: NextRequest) {
   let companyId: string;
   try {
@@ -32,11 +34,11 @@ export async function GET(req: NextRequest) {
   if (VERBOSE) console.log(`${tag} conexao iniciada (canal=${channel})`);
 
   const encoder = new TextEncoder();
-  const subscriber = createSubscriber();
 
   let heartbeat: ReturnType<typeof setInterval> | null = null;
   let closed = false;
   let eventsRelayed = 0;
+  let sair: (() => void) | null = null;
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -50,7 +52,7 @@ export async function GET(req: NextRequest) {
         }
       };
 
-      const cleanup = async (reason: string) => {
+      const cleanup = (reason: string) => {
         if (closed) return;
         closed = true;
         const durationMs = Date.now() - startedAt;
@@ -68,50 +70,44 @@ export async function GET(req: NextRequest) {
           clearInterval(heartbeat);
           heartbeat = null;
         }
-        try { await subscriber.unsubscribe(channel); } catch { /* noop */ }
-        try { subscriber.disconnect(); } catch { /* noop */ }
+        sair?.();
+        sair = null;
         try { controller.close(); } catch { /* noop */ }
       };
 
       // 1. Handshake imediato: sinaliza pro cliente que a conexao abriu
       send(`event: connected\ndata: ${JSON.stringify({ companyId, clientId, ts: Date.now() })}\n\n`);
 
-      // 2. Registra handlers do subscriber ANTES do subscribe, pra nao perder evento
-      subscriber.on('message', (_chan, message) => {
-        eventsRelayed++;
-        if (VERBOSE) console.log(`${tag} evento #${eventsRelayed} relay`);
-        send(`event: message\ndata: ${message}\n\n`);
-      });
-
-      subscriber.on('error', (err) => {
-        console.error(`${tag} subscriber error:`, err.message);
-      });
-
-      subscriber.on('end', () => {
-        console.warn(`${tag} subscriber desconectou: fechando stream`);
-        cleanup('subscriber_end');
-      });
-
-      subscriber.on('reconnecting', () => {
-        console.log(`${tag} subscriber reconectando...`);
-      });
-
-      // 3. Subscribe no canal do Redis
+      // 2. Entra no canal do restaurante (conexao de escuta compartilhada)
       try {
-        await subscriber.subscribe(channel);
+        sair = await assinarCanal(
+          channel,
+          (message) => {
+            eventsRelayed++;
+            if (VERBOSE) console.log(`${tag} evento #${eventsRelayed} relay`);
+            send(`event: message\ndata: ${message}\n\n`);
+          },
+          () => cleanup('subscriber_end')
+        );
         if (VERBOSE) console.log(`${tag} subscrito em ${channel}`);
       } catch (err) {
         console.error(`${tag} falha ao subscribe:`, err);
-        await cleanup('subscribe_failed');
+        cleanup('subscribe_failed');
+        return;
+      }
+      // A aba fechou enquanto assinava: sai do canal agora.
+      if (closed) {
+        sair?.();
+        sair = null;
         return;
       }
 
-      // 4. Heartbeat: proxies cortam conexoes idle em 30-60s, ping a cada 25s
+      // 3. Heartbeat: proxies cortam conexoes idle em 30-60s, ping a cada 25s
       heartbeat = setInterval(() => {
         send(`event: ping\ndata: ${Date.now()}\n\n`);
       }, 25_000);
 
-      // 5. Cleanup quando o cliente fecha a aba/recarrega
+      // 4. Cleanup quando o cliente fecha a aba/recarrega
       req.signal.addEventListener('abort', () => {
         cleanup('client_abort');
       });
@@ -122,8 +118,8 @@ export async function GET(req: NextRequest) {
         clearInterval(heartbeat);
         heartbeat = null;
       }
-      subscriber.unsubscribe(channel).catch(() => {});
-      subscriber.disconnect();
+      sair?.();
+      sair = null;
     },
   });
 

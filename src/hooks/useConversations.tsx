@@ -1,5 +1,6 @@
 import { apiFetch } from '@/lib/api/client';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { assinarTempoReal, type EventoTempoReal } from '@/lib/realtime-client';
 import { invokeFn } from '@/lib/api-functions';
 import { useAuth } from './useAuth';
 import { useEffectiveCompanyId } from './useEffectiveCompanyId';
@@ -427,16 +428,14 @@ export function useConversations(filters?: ConversationFilters) {
   useEffect(() => {
     if (!companyId) return;
 
-    setRealtimeStatus('connecting');
-    const es = new EventSource('/api/conversations/events');
-
     // Helpers de fallback polling: so atua quando SSE esta offline.
     // Quando SSE conecta/reconecta, polling para. Economiza requests redundantes
-    // no caso normal e cobre buracos durante reconnect/sleep.
+    // no caso normal e cobre buracos durante reconnect/sleep. Atualiza a lista
+    // E as conversas abertas: antes so a lista, e a conversa aberta pedia F5.
     const startFallbackPolling = () => {
       if (pollingIntervalRef.current) return;
       pollingIntervalRef.current = setInterval(() => {
-        queryClient.invalidateQueries({ queryKey: ['conversations', companyId] });
+        void recarregarAbertas();
       }, 5_000);
     };
     const stopFallbackPolling = () => {
@@ -457,6 +456,8 @@ export function useConversations(filters?: ConversationFilters) {
         .map(([id]) => id)
         .slice(-3);
       for (const id of abertas) {
+        // Ferramentas que a IA usou nesse intervalo tambem aparecem no chat.
+        queryClient.invalidateQueries({ queryKey: ['ai-tool-calls', id] });
         try {
           const dados = (await fetchMessagesForConversation(id)).map(normalizeMessage);
           setConversationMessages(prev => {
@@ -475,20 +476,6 @@ export function useConversations(filters?: ConversationFilters) {
         }
       }
     };
-
-    let jaConectou = false;
-    es.addEventListener('open', () => {
-      console.log('[SSE] conectado');
-      setRealtimeStatus('connected');
-      stopFallbackPolling();
-      // Reconexao (nao a primeira): pode ter perdido evento no intervalo.
-      if (jaConectou) void recarregarAbertas();
-      jaConectou = true;
-    });
-
-    es.addEventListener('connected', (evt: MessageEvent) => {
-      console.log('[SSE] handshake:', evt.data);
-    });
 
     // Aba escondida por mais de 20s: o navegador pausa o EventSource sem
     // avisar. Ao voltar, sincroniza.
@@ -538,9 +525,16 @@ export function useConversations(filters?: ConversationFilters) {
       return encontrou;
     };
 
-    es.addEventListener('message', (evt: MessageEvent) => {
+    const aoEvento = (evento: EventoTempoReal) => {
+      // O formato de cada evento vem de src/lib/realtime.ts (RealtimeEvent).
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const data = evento as any;
       try {
-        const data = JSON.parse(evt.data);
+        if (data.type === 'conversation:read' && data.conversationId) {
+          // Alguem da equipe abriu a conversa noutra tela: zera o "nao lidas".
+          updateConversationInCache(data.conversationId, (conv) => ({ ...conv, unread_count: 0 }));
+          return;
+        }
 
         if (data.type === 'message:new' && data.conversationId && data.message) {
           const incoming = normalizeMessage(data.message);
@@ -680,19 +674,29 @@ export function useConversations(filters?: ConversationFilters) {
           return;
         }
       } catch (err) {
-        console.warn('[SSE] parse error:', err);
+        console.warn('[SSE] evento com erro:', err);
       }
-    });
+    };
 
-    es.addEventListener('error', () => {
-      console.warn('[SSE] conexao caiu, reconectando...');
-      setRealtimeStatus('disconnected');
-      startFallbackPolling();
+    // Uma conexao por aba, dividida com o contador do menu (src/lib/realtime-client.ts).
+    const sair = assinarTempoReal(companyId, {
+      evento: aoEvento,
+      estado: (novo, { reconectou }) => {
+        setRealtimeStatus(novo);
+        if (novo === 'connected') {
+          stopFallbackPolling();
+          // Reconexao (nao a primeira): pode ter perdido evento no intervalo.
+          if (reconectou) void recarregarAbertas();
+        } else if (novo === 'disconnected') {
+          startFallbackPolling();
+        }
+      },
     });
 
     return () => {
-      es.close();
+      sair();
       stopFallbackPolling();
+      document.removeEventListener('visibilitychange', aoMudarVisibilidade);
     };
   }, [companyId, queryClient]);
 

@@ -44,7 +44,8 @@ const optionalParam = <T extends z.ZodType>(schema: T) =>
   z.preprocess((v) => (v === '' || v === null ? undefined : v), schema.optional()).optional()
 
 const listQuerySchema = z.object({
-  status: optionalParam(conversationStatusEnum),
+  /** 'open' = em aberto (ativas + pendentes): tudo que nao foi encerrado. */
+  status: optionalParam(z.union([conversationStatusEnum, z.literal('open')])),
   aiHandled: optionalParam(z.enum(['true', 'false'])),
   /** true = so conversas cujo cliente esta com a IA pausada AGORA. */
   aiPaused: optionalParam(z.enum(['true', 'false'])),
@@ -119,7 +120,8 @@ export async function GET(req: NextRequest) {
     // filtro de relacao proprio e nao podem sobrescrever um ao outro.
     const and: Prisma.ConversationWhereInput[] = []
 
-    if (q.status) where.status = q.status
+    if (q.status === 'open') where.status = { not: 'closed' }
+    else if (q.status) where.status = q.status
     if (q.aiHandled) where.aiHandled = q.aiHandled === 'true'
     if (q.startDate || q.endDate) {
       const periodo = {

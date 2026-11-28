@@ -58,6 +58,7 @@ type SectionKey = 'period' | 'ai' | 'status' | 'department' | 'user' | 'queue' |
 
 const STATUS_OPTIONS: { value: string; label: string; color: string }[] = [
   { value: 'unread',      label: 'Não lidas',    color: '#ef4444' },
+  { value: 'open',        label: 'Em aberto',    color: '#3b82f6' },
   { value: 'active',      label: 'Ativas',       color: '#10b981' },
   { value: 'pending',     label: 'Pendentes',    color: '#f59e0b' },
   { value: 'closed',      label: 'Fechadas',     color: '#6b7280' },
@@ -112,6 +113,7 @@ export const ConversationFilters = memo(function ConversationFilters({
 
       const s = (c as any).status || 'active';
       byStatus[s] = (byStatus[s] || 0) + 1;
+      if (s !== 'closed') byStatus['open'] = (byStatus['open'] || 0) + 1;
 
       if (((c as any).unread_count || 0) > 0) {
         byStatus['unread'] = (byStatus['unread'] || 0) + 1;

@@ -358,7 +358,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
                   ? `Nenhuma conversa encontrada para “${search.trim()}”`
                   : 'Nenhuma conversa encontrada'}
             </p>
-            {/* A busca respeita o status (padrao: Ativas). Conversa encerrada
+            {/* A busca respeita o status (padrao: Em aberto). Conversa encerrada
                 some da busca sem isso — o atalho evita a caca ao filtro. */}
             {search.trim() && statusFilter !== 'all' && (
               <Button variant="outline" size="sm" onClick={() => onStatusFilterChange('all')}>

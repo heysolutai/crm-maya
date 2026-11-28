@@ -61,7 +61,8 @@ export default function Conversations() {
   const [search, setSearch] = useState('');
   // O que vai pra API: espera 300ms sem digitar, pra nao disparar uma busca por letra.
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>(searchParams.get('conversation') ? 'all' : 'active');
+  // Abre em "Em aberto" (ativas + pendentes): as que esperam a equipe tambem aparecem.
+  const [statusFilter, setStatusFilter] = useState<string>(searchParams.get('conversation') ? 'all' : 'open');
   const [tagFilters, setTagFilters] = useState<string[]>([]);
   const [departmentFilter, setDepartmentFilter] = useState<string>('all');
   const [userFilter, setUserFilter] = useState<string>('all');

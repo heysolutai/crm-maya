@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { authenticate } from '@/lib/api/auth'
 import { handleApiError } from '@/lib/api/errors'
+import { publishEvent } from '@/lib/realtime'
 
 export async function POST(req: NextRequest) {
   try {
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Conversa nao encontrada' }, { status: 404 })
     }
 
-    await prisma.message.updateMany({
+    const lidas = await prisma.message.updateMany({
       where: {
         conversationId,
         senderType: 'client',
@@ -33,6 +34,11 @@ export async function POST(req: NextRequest) {
         readAt: new Date(),
       },
     })
+
+    // As outras telas abertas zeram o "nao lidas" desta conversa e o contador do menu.
+    if (lidas.count > 0) {
+      await publishEvent(companyId, { type: 'conversation:read', conversationId: conversation.id })
+    }
 
     return NextResponse.json({ success: true })
   } catch (error) {

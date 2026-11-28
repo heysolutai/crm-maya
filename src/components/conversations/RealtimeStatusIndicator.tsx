@@ -16,8 +16,8 @@ export function RealtimeStatusIndicator({ status, usePolling, onRefresh }: Realt
       return {
         icon: AlertCircle,
         color: 'text-yellow-500',
-        label: 'Modo degradado',
-        description: 'SSE caiu: atualizando a cada 5s ate reconectar'
+        label: 'Tempo real reconectando',
+        description: 'Enquanto isso, a tela se atualiza a cada 5 segundos'
       };
     }
 

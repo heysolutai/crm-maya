@@ -833,7 +833,7 @@ export const ConversationInfoPanel = memo(function ConversationInfoPanel({
   }
 
   return (
-    <aside className={cn('border-l bg-muted/20 w-72 shrink-0 flex-col overflow-y-auto', className)}>
+    <aside className={cn('border-l bg-muted/20 w-72 xl:w-80 2xl:w-96 shrink-0 flex-col overflow-y-auto', className)}>
       <div className="flex items-center justify-between px-3 h-11 border-b shrink-0 bg-background/50">
         <span className="text-[13px] font-semibold">Informações</span>
         <Button
