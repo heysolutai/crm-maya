@@ -20,6 +20,11 @@ export interface N8NWebhookJob {
    * debounce queimar a url num job que depois e cancelado.
    */
   resolverResumeUrl?: boolean
+  /**
+   * Avaliacao em andamento e o fluxo ainda sem espera registrada: quantas
+   * vezes este envio ja esperou a proxima pergunta (src/lib/avaliacao).
+   */
+  esperasAvaliacao?: number
 }
 
 /**
@@ -39,6 +44,8 @@ export interface TranscriptionJob {
   instanceApiKey: string
   messageKey: string // UAZ message key for fallback methods
   n8nWebhookUrl?: string // To resend after transcription
+  /** Avaliacao em andamento sem espera do fluxo agora: depois de pronto, aguarda a proxima pergunta. */
+  aguardarAvaliacao?: boolean
   n8nPayload?: Record<string, unknown> // Original N8N payload to resend with transcription
   destinoIA?: DestinoIA
 }
@@ -55,6 +62,8 @@ export interface MediaProcessingJob {
   instanceApiKey: string
   messageKey: string
   n8nWebhookUrl?: string
+  /** Ver TranscriptionJob.aguardarAvaliacao. */
+  aguardarAvaliacao?: boolean
   n8nPayload?: Record<string, unknown>
   destinoIA?: DestinoIA
 }
@@ -215,6 +224,15 @@ export const N8N_DEBOUNCE_MS = Math.max(
   0,
   parseInt(process.env.N8N_DEBOUNCE_MS || '10000', 10) || 0
 )
+
+/**
+ * Avaliacao: o fluxo ainda nao registrou a proxima espera. O mesmo envio tenta
+ * de novo daqui a pouco (id proprio: nao entra no ponteiro do agrupamento).
+ */
+export async function reagendarN8NWebhook(data: N8NWebhookJob, atrasoMs: number) {
+  const jobId = `n8n-aval-${data.conversationId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  return getN8NQueue().add('webhook-call', data, { priority: 1, delay: atrasoMs, jobId })
+}
 
 export async function enqueueN8NWebhook(
   data: N8NWebhookJob,

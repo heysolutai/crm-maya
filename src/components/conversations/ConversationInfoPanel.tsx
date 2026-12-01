@@ -41,6 +41,7 @@ import { tagColor } from './tag-catalog';
 import { formatarHorario, isAiPausedNow, rotuloQuemPausou } from './ai-pause';
 import { ExecutionLogs } from './ExecutionLogs';
 import type { Conversation, TeamMember } from './types';
+import { AvaliacaoEmAndamento, avaliacaoEmAndamento } from './AvaliacaoEmAndamento';
 
 interface Departamento {
   id: string;
@@ -442,6 +443,12 @@ export function ConversationInfoBody({
 
           {clientId && (
             <Campo label="IA nesta conversa">
+              {/* Pesquisa de avaliacao (n8n) conversando: a IA principal espera. */}
+              {avaliacaoEmAndamento(conversation, agora) && (
+                <div className="mb-2">
+                  <AvaliacaoEmAndamento conversationId={conversation.id} conversation={conversation} />
+                </div>
+              )}
               {iaPausada ? (
                 <div className="rounded-md border border-orange-500/30 bg-orange-500/10 px-2.5 py-2 space-y-0.5">
                   <p className="text-[13px] font-medium text-orange-800 dark:text-orange-300 flex items-center gap-1.5">

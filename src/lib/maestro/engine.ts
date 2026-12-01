@@ -6,7 +6,8 @@ import { isAiPausedNow } from '@/lib/ai/pause'
 import { atualizarTurno, checarEnvioDaIA, registrarBloqueio, registrarTurno } from '@/lib/ai/turns'
 import { MOTIVOS } from '@/lib/ai/motivos'
 import { motivoIaNaoAtende } from '@/lib/ai/so-um-numero'
-import { buildCapabilitiesPrompt, listCompanyTools, toFunctions } from '@/lib/ai-tools/registry'
+import { buildCapabilitiesPrompt, ferramentaDaAvaliacaoAtrasada, listCompanyTools, toFunctions } from '@/lib/ai-tools/registry'
+import { avaliacaoAtrasadaDaConversa } from '@/lib/avaliacao/ciclo'
 import { executeTool } from '@/lib/ai-tools/executor'
 import { calculateCost, modeloDeFornecedorNovo, type Fornecedor } from '@/lib/aiConfig'
 import { resolverAgenteDaInbox, resolverChave, resolverChaveOpenAI, type AgenteIA } from './agente'
@@ -349,6 +350,9 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
 
     // Modo do WhatsApp (function calls ou servidor MCP) decide o que a IA recebe.
     const tools = await listCompanyTools(companyId, { agentId: agente.id })
+    // Pesquisa de avaliacao que acabou sem resposta: o cliente pode estar
+    // respondendo agora (aviso no contexto + ferramenta para salvar a nota).
+    const avaliacaoAtrasada = await avaliacaoAtrasadaDaConversa(companyId, conversationId)
     const system = montarSystemPrompt({
       config,
       empresaNome: conv.company.tradeName || conv.company.name,
@@ -356,13 +360,14 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
       codigoConversa: conv.friendlyId,
       capacidades: buildCapabilitiesPrompt(tools),
       primeiraResposta: ehPrimeiraResposta(linhas),
+      ...(avaliacaoAtrasada ? { avaliacaoAtrasada: { enviadaEm: avaliacaoAtrasada.enviadaEm } } : {}),
     })
 
     // "Digitando..." enquanto a IA pensa (nunca derruba o turno).
     void indicarDigitando(destino, config.digitandoMs)
 
     const historico = montarHistorico(linhas)
-    const funcoes = toFunctions(tools)
+    const funcoes = toFunctions(avaliacaoAtrasada ? [...tools, ferramentaDaAvaliacaoAtrasada()] : tools)
     // Conta o que rodou de verdade: com ferramenta executada, repetir em outro
     // modelo poderia duplicar a acao (ex: duas reservas).
     let executadas = 0

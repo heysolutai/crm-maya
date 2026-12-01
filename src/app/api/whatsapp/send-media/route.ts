@@ -11,6 +11,7 @@ import fs from 'fs';
 import path from 'path';
 import { handleApiErrorCors } from '@/lib/api/errors'
 import { checarEnvioDaIA, marcarRespondido, registrarBloqueio } from '@/lib/ai/turns';
+import { prepararEnvioDaAvaliacao } from '@/lib/avaliacao/ciclo';
 
 function normalizeBase64(input: string): string {
   const stripped = input.trim().replace(/^data:[^;]+;base64,/, '');
@@ -106,7 +107,8 @@ export async function POST(req: NextRequest) {
     validateMediaPayload(payload);
     console.log('[send-message-media] Type:', payload.type, '| Phone:', payload.phone);
 
-    const { agentId, companyId } = await authenticate(req);
+    const auth = await authenticate(req);
+    const { agentId, companyId } = auth;
     if (!companyId) throw new Error('Company not identified');
     // IDOR: conversa informada precisa ser deste restaurante (sem isto a
     // mensagem era gravada/enviada na conversa de outro restaurante).
@@ -119,6 +121,14 @@ export async function POST(req: NextRequest) {
     }
     const instance = await getWhatsAppInstance(companyId);
     const conversationId = payload.conversationId || await findOrCreateConversation(payload.phone || '', companyId);
+
+    // Chave de API = fluxo de avaliacao (n8n): ver send-text.
+    if (!agentId && !auth.viaMcpAdmin) {
+      const avaliacao = await prepararEnvioDaAvaliacao(companyId, conversationId);
+      if (!avaliacao.enviar) {
+        return jsonResponse({ success: true, skipped: true, motivo: avaliacao.motivo, message_id: null, conversation_id: conversationId });
+      }
+    }
 
     // Pausa da IA vale pro fluxo inteiro (ver send-text).
     if (payload.fromAI) {

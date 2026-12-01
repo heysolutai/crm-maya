@@ -6,6 +6,7 @@ import { isAiPausedNow } from '@/lib/ai/pause'
 import { motivoIaNaoAtende } from '@/lib/ai/so-um-numero'
 import { sendCloudTextInWindow } from '@/lib/channels/cloud-window'
 import { prepararTextoParaWhatsApp } from '@/lib/whatsapp/texto-whatsapp'
+import { finalizarAvaliacoesVencidas } from '@/lib/avaliacao/ciclo'
 
 interface EtapaFollowUp {
   order?: number | string
@@ -85,6 +86,10 @@ async function conferirEnvio(
 }
 
 async function processFollowUps() {
+  // Avaliacoes que passaram do prazo: fecha e devolve o cliente ao Maestro
+  // (mesmo tick de minuto em minuto; nunca lanca).
+  await finalizarAvaliacoesVencidas()
+
   // Fetch pending follow-up jobs that are due
   const jobs = await prisma.followUpJob.findMany({
     where: {

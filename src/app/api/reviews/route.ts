@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { authenticate } from '@/lib/api/auth'
 import { handleApiError } from '@/lib/api/errors'
 import { phoneVariants } from '@/lib/api/utils'
+import { avaliacaoSalva } from '@/lib/avaliacao/ciclo'
 
 /**
  * Avaliacoes do cliente sobre o atendimento/experiencia.
@@ -294,6 +295,10 @@ export async function POST(req: NextRequest) {
         reservationCode: (d.reservation_code ?? d.reservationCode)?.trim() || null,
       },
     })
+
+    // Ciclo da avaliacao: fechamento suave (o fluxo ainda agradece e manda o
+    // link do Google); depois o Maestro volta para o cliente.
+    await avaliacaoSalva(companyId, d.conversationId ?? null, clientId)
 
     // Avaliacao registrada = fluxo encerrado. Qualquer follow-up ainda
     // agendado pra essa conversa morre aqui: o cliente ja respondeu a

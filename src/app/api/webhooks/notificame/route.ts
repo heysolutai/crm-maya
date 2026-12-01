@@ -6,6 +6,8 @@ import { despacharParaIA, decidirDestinoIA } from '@/lib/maestro/despacho'
 import { getSystemSetting } from '@/lib/system-settings'
 import { restaurantIdDaInbox } from '@/lib/api/utils'
 import { motivoIaNaoAtende } from '@/lib/ai/so-um-numero'
+import { avaliacaoSegura } from '@/lib/avaliacao/regras'
+import { estadoDaAvaliacaoDaConversa } from '@/lib/avaliacao/ciclo'
 
 /**
  * Webhook receiver para NotificaMe Hub.
@@ -253,6 +255,9 @@ export async function POST(req: NextRequest) {
           const webhookUrl = iaDesligada
             ? null
             : aiConfig?.n8nWebhookUrl || (await getSystemSetting('n8n_ai_webhook_url'))
+          // Avaliacao em andamento (src/lib/avaliacao): a mensagem vai so para o
+          // fluxo da avaliacao (pela espera dele), nunca para o atendimento.
+          const emAvaliacao = avaliacaoSegura(await estadoDaAvaliacaoDaConversa(agent.companyId, conversationId))
           // Quem responde: n8n (como sempre) ou Maestro (IA do proprio CRM). Agente
           // 'maestro' ativo recebe um turno e o n8n NAO e chamado (duas IAs na
           // mesma conversa). Decisao unica em src/lib/maestro/despacho.ts.
@@ -272,7 +277,7 @@ export async function POST(req: NextRequest) {
               doCliente: true,
               destino: 'maestro',
             }).catch((e) => console.error('[webhook:notificame] enqueue Maestro failed', e))
-          } else if (webhookUrl) {
+          } else if (webhookUrl || emAvaliacao) {
             const n8nPayload = {
               type: 'incoming',
               channel: 'notificame',
@@ -316,11 +321,12 @@ export async function POST(req: NextRequest) {
               destino: 'n8n',
               n8n: {
                 data: {
-                  webhookUrl,
+                  webhookUrl: emAvaliacao ? '' : webhookUrl || '',
                   payload: n8nPayload,
                   companyId: agent.companyId,
                   conversationId,
                   messageId: message.id,
+                  resolverResumeUrl: emAvaliacao,
                 },
               },
             }).catch((e) => console.error('[webhook:notificame] enqueue N8N failed', e))

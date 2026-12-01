@@ -6,6 +6,9 @@ import { consumirResumeUrl } from '@/lib/conversations/resume-url'
 import { sendCloudTyping } from '@/lib/channels/adapters/whatsapp-cloud'
 import { registrarTurno } from '@/lib/ai/turns'
 import { MOTIVOS } from '@/lib/ai/motivos'
+import { reagendarN8NWebhook } from '../queues'
+import { avaliacaoSegura } from '@/lib/avaliacao/regras'
+import { encerrarAvaliacao, estadoDaAvaliacaoDaConversa } from '@/lib/avaliacao/ciclo'
 
 /**
  * So agrupa mensagem recente. A marca `n8n_enviado_em` nao existe em nada que
@@ -13,6 +16,16 @@ import { MOTIVOS } from '@/lib/ai/motivos'
  * depois do deploy juntaria o historico inteiro da conversa num texto so.
  */
 const JANELA_AGRUPAMENTO_MS = 5 * 60 * 1000
+
+/**
+ * Avaliacao: mensagem do cliente que chega com o fluxo ainda pensando (sem
+ * espera registrada) tenta de novo a cada 15s, por ate 10 minutos. Se o fluxo
+ * nao voltar a esperar, a avaliacao acaba e o Maestro assume.
+ */
+const ESPERA_AVALIACAO_MS = 15_000
+const MAX_ESPERAS_AVALIACAO = 40
+/** Quem esperou a avaliacao junta as mensagens de um periodo maior. */
+const JANELA_AGRUPAMENTO_AVALIACAO_MS = 15 * 60 * 1000
 
 /**
  * Junta as mensagens do cliente que ainda nao foram pro fluxo.
@@ -28,7 +41,8 @@ const JANELA_AGRUPAMENTO_MS = 5 * 60 * 1000
 async function juntarMensagensPendentes(
   companyId: string,
   conversationId: string,
-  messageId: string
+  messageId: string,
+  janelaMs: number = JANELA_AGRUPAMENTO_MS
 ): Promise<{ texto: string | null; ids: string[] }> {
   // Da mais NOVA pra mais velha: com `asc` + `take`, uma conversa longa
   // devolvia as 30 primeiras (ja enviadas ha tempo) e o agrupamento parava
@@ -39,7 +53,7 @@ async function juntarMensagensPendentes(
       conversation: { companyId },
       senderType: 'client',
       messageText: { not: null },
-      createdAt: { gte: new Date(Date.now() - JANELA_AGRUPAMENTO_MS) },
+      createdAt: { gte: new Date(Date.now() - janelaMs) },
     },
     orderBy: { createdAt: 'desc' },
     take: 30,
@@ -89,7 +103,7 @@ async function marcarComoEnviadas(ids: string[]): Promise<void> {
 }
 
 async function processN8NWebhook(job: Job<N8NWebhookJob>) {
-  const { webhookUrl, payload, companyId, conversationId, messageId, agrupar, resolverResumeUrl } = job.data
+  const { webhookUrl, payload, companyId, conversationId, messageId, agrupar, resolverResumeUrl, esperasAvaliacao = 0 } = job.data
 
   console.log(`[N8N Worker] Processing job ${job.id} for message ${messageId}`)
 
@@ -112,7 +126,12 @@ async function processN8NWebhook(job: Job<N8NWebhookJob>) {
       return { skipped: true }
     }
 
-    const agrupadas = await juntarMensagensPendentes(companyId, conversationId, messageId)
+    const agrupadas = await juntarMensagensPendentes(
+      companyId,
+      conversationId,
+      messageId,
+      esperasAvaliacao > 0 ? JANELA_AGRUPAMENTO_AVALIACAO_MS : JANELA_AGRUPAMENTO_MS
+    )
     texto = agrupadas.texto
     ids = agrupadas.ids
   }
@@ -124,6 +143,25 @@ async function processN8NWebhook(job: Job<N8NWebhookJob>) {
   // e o que faz o debounce conviver com o fluxo: job cancelado nao queima a
   // url, e quem de fato envia e quem resume o fluxo.
   const urlFluxo = resolverResumeUrl ? await consumirResumeUrl(conversationId) : null
+
+  // Avaliacao em andamento e o fluxo ainda pensando (sem espera registrada): a
+  // mensagem aguarda a proxima pergunta, sem cair no atendimento. Se o fluxo
+  // nao voltar a esperar, a avaliacao acaba e o Maestro assume.
+  if (!urlFluxo && resolverResumeUrl && corpo.fromMe !== true) {
+    if (avaliacaoSegura(await estadoDaAvaliacaoDaConversa(companyId, conversationId))) {
+      if (esperasAvaliacao < MAX_ESPERAS_AVALIACAO) {
+        if (esperasAvaliacao === 0) {
+          console.log(`[N8N Worker] Mensagem ${messageId} aguardando a proxima espera da avaliacao`)
+        }
+        await reagendarN8NWebhook({ ...job.data, esperasAvaliacao: esperasAvaliacao + 1 }, ESPERA_AVALIACAO_MS)
+        return { aguardandoAvaliacao: true }
+      }
+      console.warn(`[N8N Worker] A avaliacao nao voltou a esperar em 10 min (conversa ${conversationId}): encerrando`)
+      await encerrarAvaliacao(companyId, conversationId, 'fluxo_nao_retomou')
+      return { skipped: true }
+    }
+  }
+
   const destino = urlFluxo || webhookUrl
 
   // Registro da IA: so mensagem DO CLIENTE vira turno (a do atendente vai pro
@@ -162,6 +200,17 @@ async function processN8NWebhook(job: Job<N8NWebhookJob>) {
     throw err
   }
 
+  // A espera ja nao existe no n8n (execucao expirou ou foi apagada): a avaliacao
+  // acabou. Sem repetir 3 vezes: a mensagem vai para o Maestro.
+  if (!response.ok && urlFluxo && [404, 409, 410].includes(response.status)) {
+    console.warn(`[N8N Worker] Espera da avaliacao inexistente (HTTP ${response.status}) na conversa ${conversationId}`)
+    if (doCliente) {
+      await registrarTurno({ ...baseTurno, status: 'ignorado', motivo: 'a avaliação já tinha terminado no n8n', httpStatus: response.status })
+    }
+    await encerrarAvaliacao(companyId, conversationId, 'fluxo_nao_retomou')
+    return { skipped: true }
+  }
+
   if (!response.ok) {
     const errorText = await response.text()
     if (doCliente && ultimaTentativa) {
@@ -193,7 +242,10 @@ async function processN8NWebhook(job: Job<N8NWebhookJob>) {
   console.log(`[N8N Worker] Successfully sent to N8N (status: ${response.status}) for message ${messageId}`)
 
   // So marca depois do envio dar certo: se falhar, o retry leva tudo de novo.
-  if (ids.length > 0) await marcarComoEnviadas(ids)
+  // A mensagem do cliente que disparou tambem (audio, midia, sem agrupamento):
+  // quem encerra a avaliacao sabe o que ja chegou ao fluxo.
+  const enviadas = ids.length > 0 ? ids : doCliente ? [messageId] : []
+  if (enviadas.length > 0) await marcarComoEnviadas(enviadas)
 
   // Send typing indicator if AI is active (5s delay)
   const aiStatus = payload.ai_status as string

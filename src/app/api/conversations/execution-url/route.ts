@@ -7,6 +7,7 @@ import { findOrCreateConversation } from '@/lib/api/database'
 import { handleCors, jsonResponse, errorResponse } from '@/lib/api/cors'
 import { handleApiErrorCors } from '@/lib/api/errors'
 import { publishEvent } from '@/lib/realtime'
+import { encerrarAvaliacao, registrarEsperaDaAvaliacao } from '@/lib/avaliacao/ciclo'
 
 /**
  * Registra (ou limpa) os ponteiros do fluxo externo do n8n numa conversa.
@@ -262,9 +263,24 @@ export async function POST(req: NextRequest) {
     // TTL so entra quando esta REGISTRANDO uma resume url. Ao limpar, o prazo
     // fica como esta de proposito: ele e a janela do fluxo, e e o que segura o
     // follow-up fora da conversa depois que a url ja foi gasta.
-    const resumeUrlExpiresAt = resumeUrl
+    let resumeUrlExpiresAt = resumeUrl
       ? new Date(Date.now() + (d.ttl_seconds ?? DEFAULT_TTL_SECONDS) * 1000)
       : undefined
+
+    // Ciclo da avaliacao (src/lib/avaliacao): espera de ciclo pulado ou
+    // encerrado pela equipe nao vale; espera valida nunca encurta o prazo; e o
+    // fluxo encerrando (resume_url null) devolve o cliente ao Maestro na hora.
+    if (typeof resumeUrl === 'string') {
+      const espera = await registrarEsperaDaAvaliacao(companyId, conversationId, d.ttl_seconds ?? DEFAULT_TTL_SECONDS)
+      if (espera.ignorar) {
+        resumeUrl = undefined
+        resumeUrlExpiresAt = undefined
+      } else if (espera.prazo) {
+        resumeUrlExpiresAt = espera.prazo
+      }
+    } else if (resumeUrl === null) {
+      await encerrarAvaliacao(companyId, conversationId, 'fluxo_encerrado')
+    }
 
     const atualizada = await prisma.conversation.update({
       where: { id: conversationId },

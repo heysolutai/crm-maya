@@ -24,6 +24,7 @@ import { sistemaDeOrigem } from '@/lib/channels/uazapi-servidores'
 import { dataDaMensagem, ESPELHO_HISTORICO_MS, type EspelhoNoPayload } from '@/lib/channels/espelho'
 import { pegarTravaEsperando } from '@/lib/queue/distributed-lock'
 import { aplicarStatusPendente } from '@/lib/channels/espelho-status'
+import { avaliacaoSegura, estadoDaAvaliacao } from '@/lib/avaliacao/regras';
 
 // Schema de validação para o payload da UAZapi
 const UAZapiPayloadSchema = z.object({
@@ -1664,6 +1665,10 @@ export async function POST(req: NextRequest) {
             aiThreadId: true,
             resumeUrl: true,
             resumeUrlExpiresAt: true,
+            evaluationStatus: true,
+            evaluationStartedAt: true,
+            evaluationEndedAt: true,
+            evaluationEndReason: true,
             transferredTo: true,
             transferAgent: { select: { id: true, fullName: true } },
             departmentId: true,
@@ -1730,8 +1735,24 @@ export async function POST(req: NextRequest) {
         console.warn('[N8N Webhook] quoted_message_id presente mas nao achamos a mensagem original:', payload.quoted_message_id);
       }
 
+      // Avaliacao em andamento (src/lib/avaliacao): o fluxo da avaliacao e dono
+      // da conversa. A mensagem do cliente vai so para ele (se ele ainda esta
+      // pensando, ela espera a proxima pergunta) e nunca para o atendimento.
+      const emAvaliacao = conversationData
+        ? avaliacaoSegura(
+            estadoDaAvaliacao({
+              evaluationStatus: conversationData.evaluationStatus,
+              evaluationStartedAt: conversationData.evaluationStartedAt,
+              evaluationEndedAt: conversationData.evaluationEndedAt,
+              evaluationEndReason: conversationData.evaluationEndReason,
+              resumeUrl: conversationData.resumeUrl,
+              resumeUrlExpiresAt: conversationData.resumeUrlExpiresAt,
+            })
+          )
+        : false;
+
       // IA desligada: nenhum fluxo de IA (so o desvio de fluxo externo, abaixo).
-      const n8nWebhookUrl = iaDesligada
+      const n8nWebhookUrl = iaDesligada || emAvaliacao
         ? null
         : companyAiConfig?.n8nWebhookUrl || (await getSystemSetting('n8n_ai_webhook_url'));
 
@@ -1746,7 +1767,7 @@ export async function POST(req: NextRequest) {
       // sido queimada por um envio que nunca aconteceu. Quem consome e quem
       // envia (ver `consumirExecutionUrl` no worker). Audio e midia continuam
       // consumindo aqui: os jobs deles nao sao cancelaveis.
-      const podeDesviarPraFluxo = payload.type === 'incoming' && !!conversationData?.resumeUrl;
+      const podeDesviarPraFluxo = payload.type === 'incoming' && (!!conversationData?.resumeUrl || emAvaliacao);
 
       // Quem responde: n8n (como sempre) ou Maestro (IA do proprio CRM). Decisao
       // unica em src/lib/maestro/despacho.ts: conversa sob fluxo externo e agente
@@ -1893,6 +1914,8 @@ export async function POST(req: NextRequest) {
             n8nWebhookUrl: urlFluxo || targetWebhookUrl || undefined,
             n8nPayload: webhookPayload,
             destinoIA,
+            // Avaliacao sem espera agora: o audio aguarda a proxima pergunta do fluxo.
+            aguardarAvaliacao: emAvaliacao && !urlFluxo,
           });
           console.log('[Audio Transcription] ✅ Queued transcription job for message', message.id);
         } catch (queueError) {
@@ -1921,6 +1944,7 @@ export async function POST(req: NextRequest) {
             n8nWebhookUrl: urlFluxo || targetWebhookUrl || undefined,
             n8nPayload: webhookPayload,
             destinoIA,
+            aguardarAvaliacao: emAvaliacao && !urlFluxo,
           });
           console.log('[Media Processing] ✅ Queued for message', message.id);
         } catch (queueError) {

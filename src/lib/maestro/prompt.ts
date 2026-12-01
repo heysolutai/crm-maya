@@ -41,6 +41,11 @@ export interface DadosPrompt {
    * a memoria do modelo. undefined = sem a linha.
    */
   primeiraResposta?: boolean
+  /**
+   * A conversa teve uma pesquisa de avaliacao (n8n) que acabou sem resposta:
+   * o cliente pode estar respondendo agora. Vira uma linha do Contexto.
+   */
+  avaliacaoAtrasada?: { enviadaEm: Date }
   agora?: Date
 }
 
@@ -165,6 +170,13 @@ export function montarPartesDoPrompt(d: DadosPrompt): PartesDoPrompt {
             : '- Você já respondeu este cliente nesta conversa: não repita a saudação nem se apresente de novo.',
         ]),
     ...(d.codigoConversa ? [`- Código da conversa: ${d.codigoConversa}`] : []),
+    ...(d.avaliacaoAtrasada
+      ? [
+          `- O restaurante enviou a este cliente, em ${new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit' }).format(d.avaliacaoAtrasada.enviadaEm)}, uma pesquisa de avaliação da visita, e ela ficou sem resposta (as perguntas estão no histórico). ` +
+            'Se ele estiver respondendo a ela agora (nota, elogio ou reclamação da visita), chame registrar_avaliacao com a nota de 1 a 5 que ele deu e o comentário com as palavras dele, e responda como a ferramenta indicar. ' +
+            'Se ele não disse a nota, pergunte uma vez, de 1 a 5. Se ele falar de outro assunto, atenda normalmente e não puxe a pesquisa.',
+        ]
+      : []),
   ].join('\n')
 
   return { agente: prompt, regras, ferramentas: d.capacidades.trim(), contexto }

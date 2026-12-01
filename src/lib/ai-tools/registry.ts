@@ -8,6 +8,8 @@ import { regrasDaIA } from '@/lib/solicitacoes/servico'
 import { roteiroAtendimento, roteiroEventos } from '@/lib/solicitacoes/roteiro-regras'
 import { parseConfigFields } from './secrets'
 import type { ConfigField, FunctionDefinition, PostAction, ToolParam } from './types'
+import { registrarAvaliacaoAtrasada } from './avaliacao-atrasada'
+import { avaliacaoLigada } from '@/lib/avaliacao/ciclo'
 
 /** Ferramenta pronta pra executar, nativa ou de integracao. */
 export interface ResolvedTool {
@@ -287,6 +289,10 @@ async function apresentarLigada(companyId: string): Promise<boolean> {
  * cada WhatsApp so decide o que e OFERECIDO a IA (listCompanyTools).
  */
 export async function resolveCompanyTool(companyId: string, name: string): Promise<ResolvedTool | null> {
+  // Nota atrasada da avaliacao: so com o modulo ligado (a ferramenta confere a conversa).
+  if (name === registrarAvaliacaoAtrasada.name) {
+    return (await avaliacaoLigada(companyId)) ? fromNative(registrarAvaliacaoAtrasada) : null
+  }
   if (name === apresentarEventoPersonalizado.name) {
     return (await apresentarLigada(companyId)) ? fromNative(apresentarEventoPersonalizado) : null
   }
@@ -325,6 +331,11 @@ export async function resolveToolForTest(companyId: string, name: string): Promi
     select: { config: true },
   })
   return fromIntegrationTool(tool, tool.integration, ci?.config ?? {})
+}
+
+/** Ferramenta da nota atrasada (o Maestro so oferece nas conversas com pesquisa sem resposta). */
+export function ferramentaDaAvaliacaoAtrasada(): ResolvedTool {
+  return fromNative(registrarAvaliacaoAtrasada)
 }
 
 export function toFunctions(tools: ResolvedTool[]): FunctionDefinition[] {

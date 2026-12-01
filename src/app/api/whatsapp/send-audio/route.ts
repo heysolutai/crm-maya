@@ -8,6 +8,7 @@ import { handleCors, jsonResponse } from '@/lib/api/cors';
 import { uploadToB2, buildB2Key, MIME_TO_EXT } from '@/lib/storage';
 import { handleApiErrorCors } from '@/lib/api/errors'
 import { checarEnvioDaIA, marcarRespondido, registrarBloqueio } from '@/lib/ai/turns';
+import { prepararEnvioDaAvaliacao } from '@/lib/avaliacao/ciclo';
 
 const sendAudioSchema = z.object({
   audioBase64: z.string(),
@@ -43,7 +44,8 @@ export async function POST(req: NextRequest) {
 
     if (!phone || !audioBase64) return jsonResponse({ error: 'Missing phone or audioBase64' }, 400);
 
-    const { agentId, companyId } = await authenticate(req);
+    const auth = await authenticate(req);
+    const { agentId, companyId } = auth;
     if (!companyId) return jsonResponse({ error: 'Company not identified' }, 400);
     console.log(`[send-audio-message] Authenticated - companyId: ${companyId}`);
 
@@ -59,6 +61,14 @@ export async function POST(req: NextRequest) {
 
     const instance = await getWhatsAppInstance(companyId);
     if (!conversationId) conversationId = await findOrCreateConversation(phone || '', companyId);
+
+    // Chave de API = fluxo de avaliacao (n8n): ver send-text.
+    if (!agentId && !auth.viaMcpAdmin) {
+      const avaliacao = await prepararEnvioDaAvaliacao(companyId, conversationId);
+      if (!avaliacao.enviar) {
+        return jsonResponse({ success: true, skipped: true, motivo: avaliacao.motivo, message_id: null, conversation_id: conversationId });
+      }
+    }
 
     // Pausa da IA vale pro fluxo inteiro (ver send-text).
     if (fromAI) {

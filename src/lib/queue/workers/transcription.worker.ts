@@ -163,7 +163,7 @@ async function processTranscription(job: Job<TranscriptionJob>) {
   const {
     messageId, conversationId, companyId,
     instanceApiUrl, instanceApiKey, messageKey, audioUrl,
-    n8nWebhookUrl, n8nPayload, destinoIA,
+    n8nWebhookUrl, n8nPayload, destinoIA, aguardarAvaliacao,
   } = job.data
 
   console.log(`[Transcription Worker] Processing job ${job.id} for message ${messageId}`)
@@ -185,7 +185,8 @@ async function processTranscription(job: Job<TranscriptionJob>) {
       return
     }
 
-    if (!n8nWebhookUrl || !n8nPayload) return
+    // Avaliacao sem espera do fluxo agora: vai pela proxima espera (o worker do n8n aguarda).
+    if ((!n8nWebhookUrl && !aguardarAvaliacao) || !n8nPayload) return
     await despacharParaIA({
       companyId,
       conversationId,
@@ -194,7 +195,8 @@ async function processTranscription(job: Job<TranscriptionJob>) {
       destino: 'n8n',
       n8n: {
         data: {
-          webhookUrl: n8nWebhookUrl,
+          webhookUrl: n8nWebhookUrl || '',
+          resolverResumeUrl: !n8nWebhookUrl && !!aguardarAvaliacao,
           payload: {
             ...n8nPayload,
             conteudo: transcription || '',

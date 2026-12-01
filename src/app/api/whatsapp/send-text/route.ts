@@ -12,6 +12,8 @@ import { getAdapter, hasAdapter } from '@/lib/channels/registry';
 import { isChannelType } from '@/lib/channels/types';
 import { prepararTextoParaWhatsApp } from '@/lib/whatsapp/texto-whatsapp';
 import { checarEnvioDaIA, marcarRespondido, registrarBloqueio } from '@/lib/ai/turns';
+import { prepararEnvioDaAvaliacao } from '@/lib/avaliacao/ciclo';
+import { reservarEnvioUnico, liberarEnvioUnico, type ReservaDoEnvio } from '@/lib/whatsapp/envio-unico';
 
 const apiError = (message: string, errorCode: string, status: number, extra?: Record<string, unknown>) =>
   jsonResponse({ success: false, error: errorCode, message, ...extra }, status);
@@ -55,6 +57,8 @@ const sendTextSchema = z.object({
 export async function OPTIONS(req: NextRequest) { return handleCors(req) || jsonResponse(null); }
 
 export async function POST(req: NextRequest) {
+  // Anti-duplicado do fluxo (chave de API): devolvida se o envio falhar.
+  let reserva: ReservaDoEnvio | null = null;
   try {
     const t0 = Date.now();
     console.log('[send-message-text] Processing request...');
@@ -120,6 +124,15 @@ export async function POST(req: NextRequest) {
     });
     if (!conversation) return apiError('Conversa não encontrada.', 'CONVERSATION_NOT_FOUND', 404);
 
+    // Chave de API = fluxo de avaliacao (n8n). Comeca o ciclo, ou pula quem
+    // esta conversando agora: nada sai e o fluxo segue sem erro.
+    if (!agentId && !authResult.viaMcpAdmin) {
+      const avaliacao = await prepararEnvioDaAvaliacao(companyId, conversationId);
+      if (!avaliacao.enviar) {
+        return jsonResponse({ success: true, skipped: true, motivo: avaliacao.motivo, message_id: null, conversation_id: conversationId });
+      }
+    }
+
     // Pausa da IA vale pro fluxo INTEIRO: resposta da IA (n8n, Maestro...)
     // enquanto o cliente esta pausado nao sai, e fica no Registro da IA.
     if (payload.fromAI) {
@@ -129,6 +142,16 @@ export async function POST(req: NextRequest) {
         return apiError('IA pausada para este cliente: resposta não enviada.', 'AI_PAUSED', 409, {
           paused_until: envio.ate,
         });
+      }
+    }
+
+    // Fluxo (chave de API) pedindo o mesmo texto de novo, sem o cliente ter
+    // respondido no meio: nao sai. Responde ok para o fluxo seguir normal.
+    if (!agentId && !authResult.viaMcpAdmin) {
+      reserva = await reservarEnvioUnico(conversationId, payload.message);
+      if (reserva.duplicado) {
+        console.log('[send-message-text] Envio repetido do fluxo ignorado:', conversationId);
+        return jsonResponse({ success: true, skipped: true, motivo: 'duplicada', message_id: null, conversation_id: conversationId });
       }
     }
 
@@ -192,6 +215,7 @@ export async function POST(req: NextRequest) {
           // Texto cru fica na mensagem (o super-admin ve); quem chamou recebe
           // a explicacao em portugues simples.
           const raw = await marcarFalhaEnvio(message.id, sendErr, { companyId });
+          await liberarEnvioUnico(reserva);
           return falhaDeEnvio(explicarFalhaEnvio(raw), message.id, 'ADAPTER_SEND_FAILED', 502);
         }
       }
@@ -209,7 +233,10 @@ export async function POST(req: NextRequest) {
           is_active: requestedInbox.isActive,
         }
       : await getWhatsAppInstance(companyId).catch(() => null);
-    if (!instance) return apiError('WhatsApp não configurado ou desconectado.', 'WHATSAPP_NOT_CONNECTED', 503);
+    if (!instance) {
+      await liberarEnvioUnico(reserva);
+      return apiError('WhatsApp não configurado ou desconectado.', 'WHATSAPP_NOT_CONNECTED', 503);
+    }
 
     console.log('[send-message-text] Instance + Conv done:', Date.now() - t0, 'ms');
 
@@ -240,12 +267,16 @@ export async function POST(req: NextRequest) {
 
     console.log('[send-message-text] Total time:', Date.now() - t0, 'ms');
 
-    if (!success) return falhaDeEnvio(explicarFalhaEnvio(error), message.id, 'WHATSAPP_SEND_FAILED', 500);
+    if (!success) {
+      await liberarEnvioUnico(reserva);
+      return falhaDeEnvio(explicarFalhaEnvio(error), message.id, 'WHATSAPP_SEND_FAILED', 500);
+    }
 
     if (payload.fromAI) await marcarRespondido(companyId, conversationId, payload.message);
 
     return jsonResponse({ success: true, message_id: message.id, conversation_id: conversationId, sender_type: payload.fromAI ? 'ai' : 'agent' });
   } catch (error) {
+    await liberarEnvioUnico(reserva);
     return handleApiErrorCors(error, '[send-message-text] Error')
   }
 }

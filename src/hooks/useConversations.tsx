@@ -290,6 +290,8 @@ export function useConversations(filters?: ConversationFilters) {
           resume_url: conv.resumeUrl ?? conv.resume_url ?? null,
           resume_url_expires_at: conv.resumeUrlExpiresAt ?? conv.resume_url_expires_at ?? null,
           execution_url: conv.executionUrl ?? conv.execution_url ?? null,
+          evaluation_status: conv.evaluationStatus ?? conv.evaluation_status ?? null,
+          evaluation_end_reason: conv.evaluationEndReason ?? conv.evaluation_end_reason ?? null,
           transferred_user,
           transferred_to: conv.transferredTo ?? conv.transferred_to ?? null,
           unread_count: countMap[conv.id] || 0,

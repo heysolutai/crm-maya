@@ -599,6 +599,16 @@ model Conversation {
   /// quando o fluxo trava no Wait ou da erro. Nunca e limpa — e justamente
   /// quando a resumeUrl e consumida que esse ponteiro faz falta.
   executionUrl      String?            @map("execution_url")
+  /// Avaliacao (fluxo do n8n) nesta conversa: 'ativa' | 'pulada' | 'encerrada'.
+  /// Null = nunca teve. Regras em src/lib/avaliacao/regras.ts. O prazo da
+  /// avaliacao ativa e o resumeUrlExpiresAt.
+  evaluationStatus    String?          @map("evaluation_status")
+  /// Comeco do ciclo (primeira mensagem da avaliacao, ou o pulo).
+  evaluationStartedAt DateTime?        @map("evaluation_started_at")
+  evaluationEndedAt   DateTime?        @map("evaluation_ended_at")
+  /// 'avaliacao_salva' | 'fluxo_encerrado' | 'sem_atividade' | 'fluxo_nao_retomou' | 'equipe'.
+  /// Preenchido com o status ainda 'ativa' = fechamento suave (avaliacao salva).
+  evaluationEndReason String?          @map("evaluation_end_reason")
   /// Thread atual do orquestrador de IA (ex: Maestro). Vai de volta no
   /// payload de cada mensagem (ai_thread_id) pra conversa seguir na mesma thread.
   aiThreadId        String?            @map("ai_thread_id")

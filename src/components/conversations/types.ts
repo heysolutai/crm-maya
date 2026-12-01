@@ -82,6 +82,10 @@ export interface Conversation {
   resume_url_expires_at?: string | null;
   /** Link pra abrir a execucao no n8n. So pra diagnostico; nunca e chamado. */
   execution_url?: string | null;
+  /** Avaliacao (n8n): 'ativa' | 'pulada' | 'encerrada'. O prazo e resume_url_expires_at. */
+  evaluation_status?: string | null;
+  /** Motivo do fim; com status 'ativa' = avaliacao salva, fechando. */
+  evaluation_end_reason?: string | null;
   /** Conexao (inbox) da conversa, normalizada em useConversations. */
   agent?: {
     id: string;
