@@ -7,14 +7,15 @@ import { authenticate } from '@/lib/api/auth';
 import { handleCors, jsonResponse, errorResponse, badRequestResponse } from '@/lib/api/cors';
 import { handleApiErrorCors } from '@/lib/api/errors'
 import { TIPO_COMERCIAL } from '@/lib/tipoNegocio'
+import { MENSAGENS_CRIACAO_EMPRESA as MSG, ehMensagemDaCriacao } from '@/lib/empresas/mensagens-criacao'
 
 const createCompanySchema = z.object({
-  companyName: z.string().min(1, 'Company name is required'),
-  ownerEmail: z.string().email('Invalid email format'),
+  companyName: z.string().trim().min(1, MSG.nomeObrigatorio),
+  ownerEmail: z.string().email(MSG.emailInvalido),
   ownerFullName: z.string().optional(),
-  ownerPassword: z.string().min(8, 'Password must be at least 8 characters').optional(),
+  ownerPassword: z.string().min(8, MSG.senhaCurta).optional(),
   // Tipo de negocio (v1.83). Sem ele, ou "restaurante", a empresa nasce como sempre.
-  tipo: z.enum(['restaurante', 'comercial']).optional(),
+  tipo: z.enum(['restaurante', 'comercial'], { message: MSG.tipoInvalido }).optional(),
 });
 
 export async function OPTIONS(req: NextRequest) {
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
     const { agentId } = await authenticate(req);
 
     if (!agentId) {
-      return errorResponse('Super admin authentication required (Bearer token)', 403);
+      return errorResponse(MSG.soSuperAdmin, 403);
     }
 
     const roles = await prisma.userRole.findFirst({
@@ -34,14 +35,17 @@ export async function POST(req: NextRequest) {
     });
 
     if (!roles) {
-      return errorResponse('Only super admins can create companies', 403);
+      return errorResponse(MSG.soSuperAdmin, 403);
     }
 
     const body = await req.json();
     const validation = createCompanySchema.safeParse(body);
 
     if (!validation.success) {
-      return badRequestResponse('Invalid request data: ' + JSON.stringify(validation.error.flatten().fieldErrors));
+      // A primeira recusa, no texto da tela (o detalhe tecnico fica no log).
+      const primeira = validation.error.issues[0]?.message;
+      console.warn('[company/create] dados invalidos:', JSON.stringify(validation.error.flatten().fieldErrors));
+      return badRequestResponse(ehMensagemDaCriacao(primeira) ? primeira : MSG.dadosInvalidos);
     }
 
     const { companyName, ownerFullName, ownerPassword, tipo } = validation.data;
@@ -57,7 +61,16 @@ export async function POST(req: NextRequest) {
 
     if (existingUser) {
       if (existingUser.companyId) {
-        return badRequestResponse('User already belongs to a company');
+        return badRequestResponse(MSG.emailDeOutraEmpresa);
+      }
+      // Conta de super admin sem empresa: nao vira administrador de empresa
+      // (o login dela passaria a pertencer a empresa nova sem ninguem notar).
+      const ehSuperAdmin = await prisma.userRole.findFirst({
+        where: { userId: existingUser.id, role: 'super_admin' },
+        select: { id: true },
+      });
+      if (ehSuperAdmin) {
+        return badRequestResponse(MSG.emailDeSuperAdmin);
       }
       ownerId = existingUser.id;
     } else {
@@ -114,7 +127,7 @@ export async function POST(req: NextRequest) {
       if (isNewUser) {
         await prisma.user.delete({ where: { id: ownerId } });
       }
-      return errorResponse('Erro interno do servidor', 500);
+      return errorResponse(MSG.falhaInterna, 500);
     }
 
     // O restaurante ja nasce com uma API key ativa (pronta pro N8N). Best-effort -

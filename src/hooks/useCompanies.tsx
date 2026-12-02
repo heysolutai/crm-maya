@@ -4,6 +4,7 @@ import { invokeFn } from '@/lib/api-functions';
 import { useToast } from './use-toast';
 import { getErrorMessage } from '@/utils/getErrorMessage';
 import type { TipoNegocio } from '@/lib/tipoNegocio';
+import { ehMensagemDaCriacao } from '@/lib/empresas/mensagens-criacao';
 
 export interface Company {
   id: string;
@@ -64,7 +65,13 @@ export function useCompanies() {
       toast({ title: 'Empresa criada com sucesso!' });
     },
     onError: (error: any) => {
-      toast({ title: 'Erro ao criar empresa', description: getErrorMessage(error), variant: 'destructive' });
+      // Recusas da rota de criacao ja vem no texto da tela (ex.: e-mail de outra empresa).
+      const mensagem = (error as Error)?.message;
+      toast({
+        title: 'Não foi possível criar a empresa',
+        description: ehMensagemDaCriacao(mensagem) ? mensagem : getErrorMessage(error),
+        variant: 'destructive',
+      });
     },
   });
 

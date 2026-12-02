@@ -24,6 +24,7 @@ jest.mock('@/lib/api/auth', () => ({
 }))
 
 import { POST as criarEmpresa } from '@/app/api/company/create/route'
+import { MENSAGENS_CRIACAO_EMPRESA as MSG, ehMensagemDaCriacao } from '@/lib/empresas/mensagens-criacao'
 import { GET as metricas } from '@/app/api/admin/metrics/route'
 
 function pedido(body: unknown): NextRequest {
@@ -76,8 +77,63 @@ describe('criacao da empresa com tipo de negocio', () => {
   it('tipo desconhecido: recusa sem criar nada', async () => {
     const res = await criarEmpresa(pedido({ ...BASE, tipo: 'clinica' }))
     expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe(MSG.tipoInvalido)
     expect(mockPrisma.user.create).not.toHaveBeenCalled()
     expect(mockPrisma.company.create).not.toHaveBeenCalled()
+  })
+})
+
+// v1.84: toda recusa da criacao vem no texto da tela, e nada e criado.
+describe('criacao da empresa: recusas com mensagem clara', () => {
+  it('e-mail que ja e login de outra empresa', async () => {
+    mockPrisma.user.findFirst.mockResolvedValue({ id: 'user-9', companyId: 'outra-empresa' })
+    const res = await criarEmpresa(pedido(BASE))
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe(MSG.emailDeOutraEmpresa)
+    expect(mockPrisma.company.create).not.toHaveBeenCalled()
+    expect(mockPrisma.user.update).not.toHaveBeenCalled()
+  })
+
+  it('e-mail de uma conta de super admin (sem empresa): nao vira administrador', async () => {
+    mockPrisma.user.findFirst.mockResolvedValue({ id: 'super-2', companyId: null })
+    // super-1 cria (e super admin); super-2 e o dono do e-mail (tambem e).
+    const res = await criarEmpresa(pedido(BASE))
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe(MSG.emailDeSuperAdmin)
+    expect(mockPrisma.userRole.findFirst).toHaveBeenLastCalledWith({
+      where: { userId: 'super-2', role: 'super_admin' },
+      select: { id: true },
+    })
+    expect(mockPrisma.company.create).not.toHaveBeenCalled()
+    expect(mockPrisma.user.update).not.toHaveBeenCalled()
+  })
+
+  it('usuario existente sem empresa e sem super admin: continua sendo associado', async () => {
+    mockPrisma.user.findFirst.mockResolvedValue({ id: 'user-7', companyId: null })
+    mockPrisma.userRole.findFirst.mockImplementation(async ({ where }: { where: { userId: string } }) =>
+      where.userId === 'super-1' ? { role: 'super_admin' } : null
+    )
+    const res = await criarEmpresa(pedido(BASE))
+    expect(res.status).toBe(200)
+    expect(mockPrisma.user.create).not.toHaveBeenCalled()
+    expect(mockPrisma.company.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('senha curta e e-mail invalido', async () => {
+    const curta = await criarEmpresa(pedido({ ...BASE, ownerPassword: '1234567' }))
+    expect(curta.status).toBe(400)
+    expect((await curta.json()).error).toBe(MSG.senhaCurta)
+
+    const email = await criarEmpresa(pedido({ ...BASE, ownerEmail: 'sem-arroba' }))
+    expect(email.status).toBe(400)
+    expect((await email.json()).error).toBe(MSG.emailInvalido)
+    expect(mockPrisma.company.create).not.toHaveBeenCalled()
+  })
+
+  it('a tela reconhece exatamente as mensagens da rota', () => {
+    for (const m of Object.values(MSG)) expect(ehMensagemDaCriacao(m)).toBe(true)
+    expect(ehMensagemDaCriacao('User already belongs to a company')).toBe(false)
+    expect(ehMensagemDaCriacao(undefined)).toBe(false)
   })
 })
 
