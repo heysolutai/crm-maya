@@ -56,6 +56,8 @@ export interface CardSolicitacao {
   forwardedAt: string | null
   firstResponseAt: string | null
   closedAt: string | null
+  /** Ultima mudanca no card (Comercial: "parado ha X dias" na qualificacao). */
+  updatedAt: string
   /** Aviso no WhatsApp da equipe (null = nao houve aviso). */
   notifiedAt: string | null
   notifyResult: string | null
@@ -102,6 +104,7 @@ export function paraCard(r: LinhaCard): CardSolicitacao {
     forwardedAt: r.forwardedAt?.toISOString() ?? null,
     firstResponseAt: r.firstResponseAt?.toISOString() ?? null,
     closedAt: r.closedAt?.toISOString() ?? null,
+    updatedAt: r.updatedAt.toISOString(),
     notifiedAt: r.notifiedAt?.toISOString() ?? null,
     notifyResult: r.notifyResult,
   }

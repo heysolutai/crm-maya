@@ -5,7 +5,8 @@ import { prisma } from '@/lib/db'
 import { authenticate } from '@/lib/api/auth'
 import { handleApiError } from '@/lib/api/errors'
 import { isCompanyAdmin } from '@/lib/api/company-admin'
-import { NATIVE_TOOL_NAMES } from '@/lib/ai-tools/native'
+import { NATIVAS_COMERCIAIS_TELA, NATIVE_TOOL_NAMES } from '@/lib/ai-tools/native'
+import { tipoNegocio } from '@/lib/tipoNegocio'
 import { mergeConfig, parseConfigFields } from '@/lib/ai-tools/secrets'
 import { ensureDefaultIntegrations } from '@/lib/ai-tools/seed'
 import { asRecord, companySegment, loadIntegrationsState, segmentWhere } from './shared'
@@ -21,7 +22,7 @@ import { asRecord, companySegment, loadIntegrationsState, segmentWhere } from '.
 const putSchema = z
   .object({
     native: z
-      .array(z.string().refine((n) => NATIVE_TOOL_NAMES.includes(n), 'Ferramenta desconhecida'))
+      .array(z.string().refine((n) => NATIVE_TOOL_NAMES.includes(n) || NATIVAS_COMERCIAIS_TELA.includes(n), 'Ferramenta desconhecida'))
       .max(50)
       .optional(),
     integration: z
@@ -72,6 +73,14 @@ export async function PUT(req: NextRequest) {
 
     const company = await prisma.company.findUnique({ where: { id: companyId }, select: { settings: true } })
     if (!company) return NextResponse.json({ error: 'Restaurante nao encontrado' }, { status: 404 })
+
+    // Cada tipo de negocio tem as suas nativas (Comercial: o funil e uma chave so).
+    if (native) {
+      const validas = tipoNegocio(company.settings) === 'comercial' ? NATIVAS_COMERCIAIS_TELA : NATIVE_TOOL_NAMES
+      if (native.some((n) => !validas.includes(n))) {
+        return NextResponse.json({ error: 'Dados invalidos', details: { native: ['Ferramenta desconhecida'] } }, { status: 400 })
+      }
+    }
 
     if (integration) {
       // Catálogo global: só integrações ativas e do segmento do restaurante.

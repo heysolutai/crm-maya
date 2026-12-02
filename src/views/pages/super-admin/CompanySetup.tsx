@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useCompanyDetails } from '@/hooks/useCompanyDetails';
 import { useSetupChecklist } from '@/hooks/useSetupChecklist';
+import { useTipoNegocioAdmin } from '@/hooks/useTipoNegocioAdmin';
 import { cn } from '@/lib/utils';
 import { StepRestaurant, type SetupCompany } from '@/components/setup/StepRestaurant';
 import { StepChannel } from '@/components/setup/StepChannel';
@@ -76,6 +77,21 @@ const STEP_META: Record<SetupStepKey, { label: string; title: string; descriptio
 };
 
 /**
+ * Comercial (SDR): os mesmos passos sem "IA Avaliacao" e com "empresa" no
+ * lugar de "restaurante". Restaurante: STEP_META exatamente como sempre.
+ */
+const STEP_META_COMERCIAL: Partial<Record<SetupStepKey, Partial<(typeof STEP_META)[SetupStepKey]>>> = {
+  restaurante: { label: 'Empresa', title: 'Dados da empresa', description: 'Tipo de negócio e informações básicas da empresa.' },
+  canal: { description: 'Conecte o número de WhatsApp da empresa.' },
+  modos: { description: 'Escolha o que a IA vai fazer nesta empresa.' },
+  atendimento: { description: 'O mínimo para a IA responder os leads: agente, webhook, prompt e FAQ.' },
+};
+
+function metaDoPasso(key: SetupStepKey, comercial: boolean) {
+  return comercial ? { ...STEP_META[key], ...STEP_META_COMERCIAL[key] } : STEP_META[key];
+}
+
+/**
  * Setup de um restaurante novo pelo super-admin, num lugar so:
  * Restaurante -> Canal WhatsApp -> Modos da IA -> IA Atendimento -> IA Avaliacao -> Revisao.
  *
@@ -91,7 +107,12 @@ export default function CompanySetup() {
   const company = (rawCompany ?? null) as SetupCompany | null;
 
   const [modes, setModes] = useState<ChecklistModes>({ atendimento: true, avaliacao: false });
-  const { items, status, isFetching, refetch } = useSetupChecklist(id, modes);
+  // Tipo da empresa sendo configurada (nao a do login). Carregando = restaurante (a tela de sempre).
+  const { tipo } = useTipoNegocioAdmin(id);
+  const comercial = tipo === 'comercial';
+  // Comercial nao tem IA Avaliacao: nem passo, nem itens no checklist.
+  const modosEfetivos = useMemo<ChecklistModes>(() => (comercial ? { ...modes, avaliacao: false } : modes), [modes, comercial]);
+  const { items, status, isFetching, refetch } = useSetupChecklist(id, modosEfetivos);
 
   // Modos iniciais vem do estado salvo (uma vez so: depois e o usuario quem manda).
   const modesInitRef = useRef(false);
@@ -109,11 +130,11 @@ export default function CompanySetup() {
       'restaurante',
       'canal',
       'modos',
-      ...(modes.atendimento ? (['atendimento'] as const) : []),
-      ...(modes.avaliacao ? (['avaliacao'] as const) : []),
+      ...(modosEfetivos.atendimento ? (['atendimento'] as const) : []),
+      ...(modosEfetivos.avaliacao ? (['avaliacao'] as const) : []),
       'revisao',
     ],
-    [modes]
+    [modosEfetivos]
   );
 
   const [current, setCurrent] = useState<SetupStepKey>('restaurante');
@@ -124,7 +145,7 @@ export default function CompanySetup() {
   const currentIndex = Math.max(0, steps.indexOf(current));
   const currentKey = steps[currentIndex];
   const isLast = currentIndex === steps.length - 1;
-  const meta = STEP_META[currentKey];
+  const meta = metaDoPasso(currentKey, comercial);
 
   const pendingRequired = items.filter((i) => i.category === 'red' && i.status !== 'green');
 
@@ -230,13 +251,22 @@ export default function CompanySetup() {
             status={status}
             isFetching={isFetching}
             onRefresh={() => void refetch()}
+            comercial={comercial}
           />
         );
       case 'modos':
         return (
           <Card>
             <CardContent className="pt-6">
-              <StepModes key="modos" ref={stepRef} companyId={id} status={status} value={modes} onChange={setModes} />
+              <StepModes
+                key="modos"
+                ref={stepRef}
+                companyId={id}
+                status={status}
+                value={modes}
+                onChange={setModes}
+                comercial={comercial}
+              />
             </CardContent>
           </Card>
         );
@@ -249,6 +279,7 @@ export default function CompanySetup() {
             companyName={displayName}
             status={status}
             onRefresh={() => void refetch()}
+            comercial={comercial}
           />
         );
       case 'avaliacao':
@@ -259,7 +290,7 @@ export default function CompanySetup() {
             companyId={id}
             status={status}
             items={items}
-            modes={modes}
+            modes={modosEfetivos}
             isFetching={isFetching}
             onRefresh={() => void refetch()}
             onGoTo={goTo}
@@ -277,7 +308,7 @@ export default function CompanySetup() {
         <Button variant="ghost" size="sm" asChild className="-ml-2">
           <Link href={`/super-admin/companies/${id}`}>
             <ArrowLeft className="mr-2 h-4 w-4" />
-            Voltar ao restaurante
+            {comercial ? 'Voltar à empresa' : 'Voltar ao restaurante'}
           </Link>
         </Button>
         <div className="flex flex-wrap items-center gap-2">
@@ -288,14 +319,16 @@ export default function CompanySetup() {
           {status?.company.setupCompleted && <Badge variant="secondary">Setup concluído</Badge>}
         </div>
         <p className="text-sm text-muted-foreground">
-          Passo {currentIndex + 1} de {steps.length}: configure o restaurante sem sair desta tela.
+          Passo {currentIndex + 1} de {steps.length}: configure {comercial ? 'a empresa' : 'o restaurante'} sem sair desta
+          tela.
         </p>
       </div>
 
       {/* Stepper */}
       <nav className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" aria-label="Passos do setup">
         {steps.map((key, index) => {
-          const Icon = STEP_META[key].icon;
+          const passo = metaDoPasso(key, comercial);
+          const Icon = passo.icon;
           const isCurrent = index === currentIndex;
           const isDone = index < currentIndex;
           return (
@@ -315,7 +348,7 @@ export default function CompanySetup() {
                 )}
               >
                 {isDone ? <Check className="h-4 w-4 shrink-0" /> : <Icon className="h-4 w-4 shrink-0" />}
-                <span className={cn(isCurrent ? 'inline' : 'hidden md:inline')}>{STEP_META[key].label}</span>
+                <span className={cn(isCurrent ? 'inline' : 'hidden md:inline')}>{passo.label}</span>
               </button>
               {index < steps.length - 1 && <ChevronRight className="mx-0.5 h-4 w-4 shrink-0 text-muted-foreground" />}
             </div>
@@ -366,7 +399,7 @@ export default function CompanySetup() {
         title="Concluir com pendências?"
         description={`Ainda há ${pendingRequired.length} item(ns) obrigatório(s) pendente(s): ${pendingRequired
           .map((i) => i.label)
-          .join(', ')}. O restaurante pode não funcionar completo até resolver.`}
+          .join(', ')}. ${comercial ? 'A empresa' : 'O restaurante'} pode não funcionar completo até resolver.`}
         confirmLabel="Concluir mesmo assim"
         onConfirm={completeSetup}
       />

@@ -1,8 +1,9 @@
 "use client";
 
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 import { format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { MessageSquare, UtensilsCrossed, PartyPopper, Headset } from 'lucide-react';
+import { MessageSquare, UtensilsCrossed, PartyPopper, Headset, Briefcase } from 'lucide-react';
 import { BarChart, Bar, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { DailySummaryRow, DashboardSummary } from '@/app/api/dashboard-metrics/types';
@@ -136,6 +137,7 @@ export function DailyOverview({
   periodLabel: string;
   isLoading?: boolean;
 }) {
+  const { comercial } = useTipoNegocio();
   const { daily } = summary;
 
   return (
@@ -152,10 +154,10 @@ export function DailyOverview({
           isLoading={isLoading}
         />
         <SummaryCard
-          title="Eventos personalizados"
+          title={comercial ? 'Encaminhados ao especialista' : 'Eventos personalizados'}
           value={summary.handoffsEvent}
           subtitle={periodLabel}
-          icon={PartyPopper}
+          icon={comercial ? Briefcase : PartyPopper}
           daily={daily}
           dataKey="handoffsEvent"
           isLoading={isLoading}

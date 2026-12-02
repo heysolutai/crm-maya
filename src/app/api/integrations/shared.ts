@@ -1,6 +1,16 @@
 import { prisma } from '@/lib/db'
 import { falhasRecentesDeFerramentas, quandoFoi } from '@/lib/ai-tools/falhas'
-import { enabledNativeNames, NATIVE_TOOLS } from '@/lib/ai-tools/native'
+import {
+  AJUDA_FUNIL_COMERCIAL,
+  CHAVE_FUNIL_COMERCIAL,
+  ROTULO_FUNIL_COMERCIAL,
+  NATIVAS_COMERCIAIS_TELA,
+  enabledNativeNames,
+  getNativeTool,
+  nativasEscolhidasComercial,
+  NATIVE_TOOLS,
+} from '@/lib/ai-tools/native'
+import { tipoNegocio } from '@/lib/tipoNegocio'
 import { explicarFalhaFerramenta } from '@/lib/erros/ferramentas'
 import { maskConfig, parseConfigFields } from '@/lib/ai-tools/secrets'
 import { collectPaths } from '@/lib/ai-tools/template'
@@ -188,6 +198,27 @@ async function problemasRecentes(companyId: string): Promise<Map<string, Problem
   return porIntegracao
 }
 
+/**
+ * Comercial (SDR): as chaves da aba Ferramentas. O funil (registrar,
+ * qualificar, encaminhar, fora do perfil) e uma chave so.
+ */
+function nativasDaTelaComercial(settings: unknown): NativeToolState[] {
+  const ligadas = new Set(nativasEscolhidasComercial(settings))
+  return NATIVAS_COMERCIAIS_TELA.map((name) => {
+    if (name === CHAVE_FUNIL_COMERCIAL) {
+      return {
+        name,
+        label: ROTULO_FUNIL_COMERCIAL,
+        help: AJUDA_FUNIL_COMERCIAL,
+        isWrite: true,
+        enabled: ligadas.has(name),
+      }
+    }
+    const t = getNativeTool(name, 'comercial')
+    return { name, label: t?.label ?? name, help: t?.help ?? '', isWrite: t?.isWrite ?? true, enabled: ligadas.has(name) }
+  })
+}
+
 /** Estado completo da tela (GET e resposta do PUT). */
 export async function loadIntegrationsState(
   companyId: string,
@@ -197,6 +228,7 @@ export async function loadIntegrationsState(
   const company = await prisma.company.findUnique({ where: { id: companyId }, select: { settings: true } })
   const segment = companySegment(company?.settings)
   const nativeOn = new Set(enabledNativeNames(company?.settings))
+  const comercial = tipoNegocio(company?.settings) === 'comercial'
 
   const [integrations, inboxes, problemas] = await Promise.all([
     prisma.integration.findMany({
@@ -246,13 +278,15 @@ export async function loadIntegrationsState(
 
   return {
     canEdit,
-    native: NATIVE_TOOLS.map((t) => ({
-      name: t.name,
-      label: t.label,
-      help: t.help,
-      isWrite: t.isWrite,
-      enabled: nativeOn.has(t.name),
-    })),
+    native: comercial
+      ? nativasDaTelaComercial(company?.settings)
+      : NATIVE_TOOLS.map((t) => ({
+          name: t.name,
+          label: t.label,
+          help: t.help,
+          isWrite: t.isWrite,
+          enabled: nativeOn.has(t.name),
+        })),
     integrations: integrations.map((i) => {
       const fields = parseConfigFields(i.configFields)
       const ci = i.companyIntegrations[0]

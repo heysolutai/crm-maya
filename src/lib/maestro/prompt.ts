@@ -1,6 +1,7 @@
 import type { ConfigMaestro } from './config'
 import { SEM_RESPOSTA } from './silencio'
 import { nomeLimpoDoCliente, primeiroNomeDoCliente } from '@/lib/nomeCliente'
+import type { TipoNegocio } from '@/lib/tipoNegocio'
 
 /**
  * Prompt de sistema do Maestro. Funcao pura: recebe dados ja carregados e
@@ -27,6 +28,10 @@ const TZ = 'America/Sao_Paulo'
 const PROMPT_PADRAO =
   'Você é a assistente virtual do restaurante [company_name]. Atenda os clientes pelo WhatsApp com educação e objetividade: tire dúvidas sobre o restaurante e ajude com reservas. Se não souber algo, diga que vai verificar com a equipe.'
 
+/** Comercial (SDR): o minimo, sem falar de restaurante. */
+const PROMPT_PADRAO_COMERCIAL =
+  'Você é a assistente virtual de [company_name]. Atenda os leads pelo WhatsApp com educação e objetividade: tire dúvidas sobre a empresa, entenda o que a pessoa procura e, quando fizer sentido, passe para um especialista. Se não souber algo, diga que vai verificar com a equipe.'
+
 export interface DadosPrompt {
   config: Pick<ConfigMaestro, 'promptBase' | 'usarEmojis'>
   empresaNome: string
@@ -47,6 +52,11 @@ export interface DadosPrompt {
    */
   avaliacaoAtrasada?: { enviadaEm: Date }
   agora?: Date
+  /**
+   * Tipo de negocio da empresa (padrao: restaurante). Comercial troca as
+   * frases que falam de restaurante (texto padrao e regras de conversa).
+   */
+  tipo?: TipoNegocio
 }
 
 function partesData(agora: Date): { data: string; hora: string; iso: string; amanhaIso: string; porExtenso: string } {
@@ -90,13 +100,13 @@ export function nomeParaPrompt(nome: string | null | undefined): string | null {
 /** Troca as variaveis do prompt do agente. Variavel desconhecida fica como esta. */
 export function aplicarVariaveis(
   texto: string,
-  v: { clienteNome: string | null; empresaNome: string; agora: Date }
+  v: { clienteNome: string | null; empresaNome: string; agora: Date; tipo?: TipoNegocio }
 ): string {
   const d = partesData(v.agora)
   const primeiroNome = primeiroNomeDoCliente(v.clienteNome) || 'cliente'
   return texto
     .replace(/\[client_name\]/g, primeiroNome)
-    .replace(/\[company_name\]/g, v.empresaNome || 'restaurante')
+    .replace(/\[company_name\]/g, v.empresaNome || (v.tipo === 'comercial' ? 'empresa' : 'restaurante'))
     .replace(/\[time\]/g, d.hora)
     .replace(/\[date\]/g, d.data)
 }
@@ -123,8 +133,9 @@ export function montarSystemPrompt(d: DadosPrompt): string {
 
 export function montarPartesDoPrompt(d: DadosPrompt): PartesDoPrompt {
   const agora = d.agora ?? new Date()
-  const base = d.config.promptBase.trim() || PROMPT_PADRAO
-  const prompt = aplicarVariaveis(base, { clienteNome: d.clienteNome, empresaNome: d.empresaNome, agora })
+  const comercial = d.tipo === 'comercial'
+  const base = d.config.promptBase.trim() || (comercial ? PROMPT_PADRAO_COMERCIAL : PROMPT_PADRAO)
+  const prompt = aplicarVariaveis(base, { clienteNome: d.clienteNome, empresaNome: d.empresaNome, agora, tipo: d.tipo })
   const data = partesData(agora)
 
   const regras = [
@@ -137,8 +148,12 @@ export function montarPartesDoPrompt(d: DadosPrompt): PartesDoPrompt {
     // Sem linha de tom aqui: o tom vem só do texto do agente (parte 1, "Tom de
     // voz" do modo simples ou o prompt avançado). Antes havia um tom fixo aqui
     // que nenhuma tela mudava e contradizia o escolhido (ex.: "Formal").
-    '- Nunca invente cardápio, preço, horário, disponibilidade ou política: use as ferramentas e, se não tiver a informação, diga que vai verificar com a equipe.',
-    '- Nunca diga que fez algo (reserva, cancelamento, transferência) sem a ferramenta ter confirmado nesta conversa.',
+    comercial
+      ? '- Nunca invente preço, condição, prazo, disponibilidade, resultado ou política: use a base de conhecimento e as ferramentas e, se não tiver a informação, diga que vai verificar com a equipe.'
+      : '- Nunca invente cardápio, preço, horário, disponibilidade ou política: use as ferramentas e, se não tiver a informação, diga que vai verificar com a equipe.',
+    comercial
+      ? '- Nunca diga que fez algo (registro, encaminhamento, agendamento, transferência) sem a ferramenta ter confirmado nesta conversa.'
+      : '- Nunca diga que fez algo (reserva, cancelamento, transferência) sem a ferramenta ter confirmado nesta conversa.',
     '- Se a mensagem do cliente for só um marcador como [áudio] ou [imagem], você não consegue ver nem ouvir esse conteúdo: peça com educação que ele escreva.',
     // Idioma: o texto do modo simples diz "Responda em português do Brasil" e
     // nao da pra mudar aquela linha sem os agentes salvos deixarem de ser

@@ -16,6 +16,8 @@ interface Props {
   companyId: string;
   defaultName: string;
   onCreated?: () => void;
+  /** Comercial: sem o campo do ID do restaurante na Reserve Maya. */
+  comercial?: boolean;
 }
 
 /**
@@ -28,10 +30,13 @@ interface Props {
  * instancia e o agente de IA dedicado. Depois o QR e lido no proprio
  * WhatsAppConfigCard.
  */
-export function QrInboxCreator({ companyId, defaultName, onCreated }: Props) {
+export function QrInboxCreator({ companyId, defaultName, onCreated, comercial = false }: Props) {
   const queryClient = useQueryClient();
   const [displayName, setDisplayName] = useState(defaultName);
   const [useExisting, setUseExisting] = useState(false);
+  // Comercial: cria a conexao sem numero para configurar e testar a IA antes.
+  const [semNumero, setSemNumero] = useState(false);
+  const depois = comercial && semNumero && !useExisting;
   const [instanceToken, setInstanceToken] = useState('');
   const [instanceServer, setInstanceServer] = useState('');
   const [restaurantId, setRestaurantId] = useState('');
@@ -51,10 +56,10 @@ export function QrInboxCreator({ companyId, defaultName, onCreated }: Props) {
         {
           channelType: 'uazapi',
           displayName: displayName.trim(),
-          mode: useExisting ? 'existing' : 'create',
+          mode: useExisting ? 'existing' : depois ? 'depois' : 'create',
           instanceToken: useExisting ? instanceToken.trim() : undefined,
           serverUrl: useExisting ? instanceServer.trim().replace(/\/+$/, '') : undefined,
-          restaurantId: restaurantId.trim() || undefined,
+          restaurantId: comercial ? undefined : restaurantId.trim() || undefined,
         },
         'Erro ao criar a conexão'
       );
@@ -64,7 +69,9 @@ export function QrInboxCreator({ companyId, defaultName, onCreated }: Props) {
         queryClient.invalidateQueries({ queryKey: ['setup-checklist', companyId] }),
       ]);
       toast.success('Conexão criada', {
-        description: 'Agora clique em "Conectar WhatsApp" para ler o QR Code.',
+        description: depois
+          ? 'Sem número por enquanto: siga para a IA. O número se conecta depois na aba Conexão da caixa de entrada.'
+          : 'Agora clique em "Conectar WhatsApp" para ler o QR Code.',
       });
       onCreated?.();
     } catch (e) {
@@ -82,7 +89,9 @@ export function QrInboxCreator({ companyId, defaultName, onCreated }: Props) {
           Nova conexão por QR Code
         </CardTitle>
         <CardDescription>
-          Cria a instância na API Reservemaya e o agente de IA da conexão.
+          {comercial
+            ? 'Cria a instância do WhatsApp e o agente de IA da conexão.'
+            : 'Cria a instância na API Reservemaya e o agente de IA da conexão.'}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -92,19 +101,21 @@ export function QrInboxCreator({ companyId, defaultName, onCreated }: Props) {
             id="qr-display-name"
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
-            placeholder="Ex: Cantina da Nonna - Centro"
+            placeholder={comercial ? 'Ex: Comercial - Matriz' : 'Ex: Cantina da Nonna - Centro'}
           />
         </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="qr-restaurant-id">ID do restaurante na Reserve Maya (opcional)</Label>
-          <Input
-            id="qr-restaurant-id"
-            value={restaurantId}
-            onChange={(e) => setRestaurantId(e.target.value)}
-            placeholder="Pode preencher depois, logo abaixo"
-          />
-        </div>
+        {!comercial && (
+          <div className="space-y-2">
+            <Label htmlFor="qr-restaurant-id">ID do restaurante na Reserve Maya (opcional)</Label>
+            <Input
+              id="qr-restaurant-id"
+              value={restaurantId}
+              onChange={(e) => setRestaurantId(e.target.value)}
+              placeholder="Pode preencher depois, logo abaixo"
+            />
+          </div>
+        )}
 
         <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
           <div>
@@ -115,6 +126,19 @@ export function QrInboxCreator({ companyId, defaultName, onCreated }: Props) {
           </div>
           <Switch checked={useExisting} onCheckedChange={setUseExisting} />
         </div>
+
+        {comercial && !useExisting && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+            <div>
+              <p className="text-sm font-medium">Conectar o número depois</p>
+              <p className="text-xs text-muted-foreground">
+                Cria a conexão sem número para configurar e testar a IA antes. O QR Code fica para quando o número
+                estiver em mãos (aba Conexão da caixa de entrada).
+              </p>
+            </div>
+            <Switch checked={semNumero} onCheckedChange={setSemNumero} />
+          </div>
+        )}
 
         {useExisting && (
           <>
@@ -142,7 +166,7 @@ export function QrInboxCreator({ companyId, defaultName, onCreated }: Props) {
 
         <Button className="w-full" onClick={handleCreate} disabled={!canCreate || creating}>
           {creating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <QrCode className="h-4 w-4 mr-2" />}
-          Criar conexão
+          {depois ? 'Criar sem número' : 'Criar conexão'}
         </Button>
       </CardContent>
     </Card>

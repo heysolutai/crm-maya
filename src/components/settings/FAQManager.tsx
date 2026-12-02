@@ -2,6 +2,9 @@ import { useState, useRef } from 'react';
 import { useFAQs, FAQ, CreateFAQData } from '@/hooks/useFAQs';
 import { useFAQUpload, ProcessingStatus } from '@/hooks/useFAQUpload';
 import { useAIConfigurations } from '@/hooks/useAIConfigurations';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
+import type { TipoNegocio } from '@/lib/tipoNegocio';
+import { ImportarFAQDialog } from './ImportarFAQDialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,6 +35,8 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 
 interface FAQManagerProps {
+  /** Tipo de negócio, quando quem usa já sabe (assistente do super-admin). Sem ele, vale o do login. */
+  tipo?: TipoNegocio;
   companyId: string | undefined;
 }
 
@@ -112,7 +117,7 @@ function SortableFAQItem({ faq, onEdit, onDelete, isSelected, onSelectChange }: 
   );
 }
 
-export function FAQManager({ companyId }: FAQManagerProps) {
+export function FAQManager({ companyId, tipo }: FAQManagerProps) {
   const {
     faqs,
     isLoading,
@@ -141,6 +146,10 @@ export function FAQManager({ companyId }: FAQManagerProps) {
     resetStatus 
   } = useFAQUpload(companyId);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Comercial: importar planilha ou texto direto no CRM (sem o fluxo do n8n).
+  const daSessao = useTipoNegocio();
+  const comercial = tipo ? tipo === 'comercial' : daSessao.comercial;
+  const [importarAberto, setImportarAberto] = useState(false);
 
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [editingFAQ, setEditingFAQ] = useState<FAQ | null>(null);
@@ -273,7 +282,9 @@ export function FAQManager({ companyId }: FAQManagerProps) {
                 Base de conhecimento
               </CardTitle>
               <CardDescription>
-                O que a IA consulta para responder dúvidas sobre a casa. Vale para todos os WhatsApp da empresa.
+                {comercial
+                  ? 'O que a IA consulta para responder dúvidas sobre a empresa (produtos, planos, preços, condições). Vale para todos os WhatsApp da empresa.'
+                  : 'O que a IA consulta para responder dúvidas sobre a casa. Vale para todos os WhatsApp da empresa.'}
               </CardDescription>
             </div>
             <div className="flex items-center gap-2">
@@ -300,7 +311,13 @@ export function FAQManager({ companyId }: FAQManagerProps) {
                 Sincronizar
               </Button>
               
-              {/* Upload Button */}
+              {/* Upload Button (Comercial: importar planilha ou texto direto no CRM) */}
+              {comercial ? (
+                <Button variant="outline" onClick={() => setImportarAberto(true)} disabled={!companyId}>
+                  <Upload className="h-4 w-4 mr-2" />
+                  Importar
+                </Button>
+              ) : (
               <Button 
                 variant="outline" 
                 onClick={() => fileInputRef.current?.click()}
@@ -313,6 +330,7 @@ export function FAQManager({ companyId }: FAQManagerProps) {
                 )}
                 Importar Arquivo
               </Button>
+              )}
 
               <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
                 <DialogTrigger asChild>
@@ -640,6 +658,15 @@ export function FAQManager({ companyId }: FAQManagerProps) {
         variant="destructive"
         isLoading={isDeletingMany}
       />
+
+      {comercial && companyId && (
+        <ImportarFAQDialog
+          open={importarAberto}
+          onOpenChange={setImportarAberto}
+          companyId={companyId}
+          proximaPosicao={faqs.reduce((max, f) => Math.max(max, f.order_position ?? 0), -1) + 1}
+        />
+      )}
     </>
   );
 }

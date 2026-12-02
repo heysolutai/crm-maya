@@ -91,7 +91,16 @@ AGENDA DA CASA (o que vale em cada data)
 - Texto para o cliente: só o valor ou a atração ("R$ 30,00 por pessoa", "DJ Fulano a partir das 21h"), um assunto por regra (atração numa, entrada em outra). A IA abre com uma frase dela e passa o texto completo e fiel, sem o rótulo da categoria. Nota interna: a IA lê, mas não conta ao cliente (nunca coloque nada que não pode vazar).
 - Categorias padrão: entrada ("Valor de Entrada": quanto se paga para entrar na casa, não é prato de entrada), rodizio, atracao, observacao.
 - Avisos: texto que parece dia fechado, horário, vaga, reserva ou pagamento antecipado (não muda o calendário: ajuste em reservemaya.com.br/login); atração com valor em reais; "toda semana" nos 7 dias sem período (regra geral: vai na base). A prévia mostra; para gravar com aviso, mostre ao André e repita com confirmar_avisos=true.
-- Para a IA usar, ligue consultar_agenda em ligar_ferramentas. Para migrar uma tabela do NicoChat: todas as regras numa chamada de alterar_agenda (até 50), prévia, aprovação e aplicar. Confira com consultar_agenda o que a IA recebe numa data.`;
+- Para a IA usar, ligue consultar_agenda em ligar_ferramentas. Para migrar uma tabela do NicoChat: todas as regras numa chamada de alterar_agenda (até 50), prévia, aprovação e aplicar. Confira com consultar_agenda o que a IA recebe numa data.
+
+EMPRESA DO TIPO COMERCIAL (SDR)
+- ver_agente e listar_agentes mostram o tipo de negócio. Tudo o que está acima sobre Reserve Maya, cardápio e Agenda da casa vale só para restaurante: no Comercial a Agenda não existe (as ferramentas de agenda são recusadas).
+- Prompt: só o texto livre (alterar_prompt; prompt_novo para o primeiro texto). alterar_campos é recusado. O prompt cuida do JEITO de conversar (persona, tom, argumentos, objeções); quando registrar, qualificar, encaminhar e transferir o sistema escreve sozinho no roteiro.
+- Qualificação (ver_qualificacao / alterar_qualificacao): quando o lead vira oportunidade (e o que não conta), as perguntas de qualificação (obrigatórias travam o encaminhamento) e quando ele está fora do perfil, com a mensagem de despedida.
+- Especialistas: regras do funil "eventos", que no Comercial se chama Oportunidades (quem recebe o lead qualificado; dados_a_coletar são os dados para o especialista, pedidos só depois da qualificação). O funil "atendimento" é o atendimento humano (pedido de atendente, cliente atual, outros assuntos).
+- Etapas das Oportunidades: Em qualificação (IA) → Encaminhado (a IA entrega, o especialista assume) → Em contato (automático na 1ª resposta) → Proposta enviada → Ganho / Perdido (especialista). Fora do perfil: a IA ou a equipe.
+- Ferramentas nativas do Comercial: buscar_conhecimento, transferir_para_humano e qualificar_leads (liga as 4 do funil juntas).
+- Base de conhecimento: igual ao restaurante (produtos, planos, preços, condições, políticas).`;
 
 /**
  * Monta um servidor MCP ja com as ferramentas registradas.
@@ -184,7 +193,11 @@ function argsEmLinha(args) {
 function valor(v, max = 2000) {
   if (v === null || v === undefined || v === '') return '(vazio)';
   if (typeof v === 'boolean') return v ? 'sim' : 'não';
-  if (Array.isArray(v)) return v.length ? v.map((x) => `"${corta(String(x), 300)}"`).join(', ') : '(nenhum)';
+  if (Array.isArray(v)) {
+    return v.length
+      ? v.map((x) => (x && typeof x === 'object' ? JSON.stringify(x) : `"${corta(String(x), 300)}"`)).join(', ')
+      : '(nenhum)';
+  }
   if (typeof v === 'object') return JSON.stringify(v);
   return `"${corta(String(v), max)}"`;
 }
@@ -213,6 +226,7 @@ const ENTIDADE = {
   ferramentas: 'Ferramentas nativas',
   agenda: 'Agenda da casa (regra)',
   agenda_categoria: 'Agenda da casa (categoria)',
+  qualificacao: 'Qualificação do lead (Comercial)',
 };
 const ACAO = { criar: 'criar', editar: 'editar', apagar: 'apagar', desfazer: 'voltar ao que era antes' };
 
@@ -314,6 +328,12 @@ async function listarAgentes() {
   return Array.isArray(r?.data) ? r.data : [];
 }
 
+/** 'comercial' ou 'restaurante' (padrao). */
+async function negocioDaEmpresa() {
+  const r = await api('/api/comercial/qualificacao');
+  return r?.tipo === 'comercial' ? 'comercial' : 'restaurante';
+}
+
 /** Agente pelo id; sem id, o unico do restaurante. */
 async function resolverAgente(agenteId) {
   const agentes = await listarAgentes();
@@ -347,6 +367,21 @@ const MODO = {
 };
 
 const TIPO = { reserve_maya: 'Restaurante Reserve Maya', personalizado: 'Personalizado' };
+
+/** Tipo de negocio da empresa, como a API devolve (negocio / negocioRotulo). */
+function negocioEmLinha(a) {
+  return a.negocioRotulo || (a.negocio === 'comercial' ? 'Comercial (SDR)' : 'Restaurante');
+}
+
+/** Modo do prompt na leitura: no Comercial so o texto livre vale. */
+function modoEmLinha(a) {
+  if (a.negocio === 'comercial') {
+    return a.modo === 'nenhum'
+      ? 'NENHUM texto salvo → escreva o primeiro com alterar_prompt (prompt_novo)'
+      : 'TEXTO LIVRE (Comercial) → altere com alterar_prompt';
+  }
+  return MODO[a.modo] || a.modo;
+}
 
 /** Situacao da IA numa linha: ligada para todos, so para numeros de teste ou desligada. */
 function situacaoIa(a) {
@@ -610,10 +645,10 @@ registrar(
   {
     title: 'Listar agentes de IA',
     description:
-      'Agentes de IA do restaurante: id, conexoes (WhatsApp) com o ID do Reserve Maya de cada ' +
+      'Agentes de IA da empresa: id, conexoes (WhatsApp) com o ID do Reserve Maya de cada ' +
       'uma, se a IA esta ligada (para todos ou so numeros de teste), motor (maestro = motor do ' +
-      'CRM, n8n = fluxo externo), tipo e o modo do prompt em uso. Ponto de partida pra ' +
-      'ver_agente, ver_prompt e auditar_conversas.',
+      'CRM, n8n = fluxo externo), tipo de negocio (Restaurante ou Comercial/SDR), tipo do agente ' +
+      'e o modo do prompt em uso. Ponto de partida pra ver_agente, ver_prompt e auditar_conversas.',
     inputSchema: {},
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
@@ -625,7 +660,7 @@ registrar(
       [
         `- id: ${a.id}`,
         `  nome: ${a.nome} | motor: ${a.motor} | ${situacaoIa(a)}`,
-        `  tipo: ${TIPO[a.tipo] || a.tipo} | modo do prompt: ${MODO[a.modo] || a.modo}`,
+        `  tipo de negócio: ${negocioEmLinha(a)} | tipo: ${TIPO[a.tipo] || a.tipo} | modo do prompt: ${modoEmLinha(a)}`,
         `  conexoes: ${conexoesEmLinha(a)}`,
         `  prompt: ${a.tamanho} caracteres | ${a.valeDesde ? `alterado em ${data(a.valeDesde)}` : 'sem troca registrada'}`,
       ].join('\n')
@@ -639,8 +674,9 @@ registrar(
   {
     title: 'Ver configuração do agente',
     description:
-      'Configuração do agente de IA por partes: modo do prompt em uso (e com qual ferramenta ' +
-      'se altera), tipo (Reserve Maya ou personalizado), ID do Reserve Maya de cada conexão, ' +
+      'Configuração do agente de IA por partes: tipo de negócio da empresa (Restaurante ou ' +
+      'Comercial/SDR), modo do prompt em uso (e com qual ferramenta se altera), tipo (Reserve ' +
+      'Maya ou personalizado), ID do Reserve Maya de cada conexão, ' +
       'motor, modelo, temperatura, se a IA está ligada e, no modo simples, cada campo com o ' +
       'valor atual, para que serve e o limite de tamanho. Traz a "versao" que alterar_campos ' +
       'exige. Comece por aqui antes de propor mudança no prompt.',
@@ -657,14 +693,24 @@ registrar(
     const cabecalho = [
       `Agente "${p.nome}" (${p.id}) | motor: ${p.motor} | ${situacaoIa(p)}`,
       `Modelo: ${p.modelo}${p.temperatura !== null && p.temperatura !== undefined ? ` | temperatura: ${p.temperatura}` : ''}`,
+      `Tipo de negócio: ${negocioEmLinha(p)}`,
       `Tipo: ${TIPO[p.tipo] || p.tipo} — ${p.tipoExplicado}`,
       `Conexões: ${conexoesEmLinha(p)}`,
-      `MODO EM USO: ${MODO[p.modo] || p.modo}`,
+      `MODO EM USO: ${modoEmLinha(p)}`,
       `Versão do prompt: ${p.versao} | ${p.tamanho} caracteres | ${p.valeDesde ? `vale desde ${data(p.valeDesde)}` : 'sem troca registrada'}`,
       p.motor !== 'maestro'
         ? 'Atenção: este agente responde pelo n8n, que monta o próprio prompt no fluxo. Os campos abaixo valem para o Maestro.'
         : null,
     ].filter(Boolean);
+
+    if (p.negocio === 'comercial') {
+      return texto(
+        `${cabecalho.join('\n')}\n\n` +
+          'Empresa Comercial (SDR): o prompt é só o texto livre (ver_prompt / alterar_prompt); os campos do modo ' +
+          'simples não valem. Quando qualificar e encaminhar: ver_qualificacao e listar_regras (funil Oportunidades). ' +
+          'Antes de escrever, veja ver_o_que_a_ia_recebe para não repetir o que o sistema já manda.'
+      );
+    }
 
     if (p.modo !== 'simples') {
       return texto(
@@ -733,12 +779,18 @@ registrar(
         secao('2. REGRAS DE CONVERSA NO WHATSAPP', 'fixas do sistema, iguais para todo agente: não repita no prompt', partes.regras),
         secao('3. FERRAMENTAS E ENCAMINHAMENTOS', 'montado sozinho das ferramentas ligadas e das regras de encaminhamento', partes.ferramentas),
         secao('4. CONTEXTO DO ATENDIMENTO', 'preenchido a cada conversa; aqui, exemplo de primeira resposta', partes.contexto),
-        'DADOS QUE ENTRAM SOZINHOS a cada conversa: data e hora atuais (São Paulo), calendário dos próximos 14 dias, ' +
-          'primeiro nome do cliente, se é a primeira resposta (decide a saudação) e o código da conversa. O telefone do ' +
-          'cliente não entra no texto: vai direto para as ferramentas de reserva. Horários, turnos, limites e eventos ' +
-          'do Reserve Maya são consultados na hora, pelas ferramentas. Endereço: a IA consulta o Reserve Maya primeiro e, ' +
-          'se não vier, usa o texto do agente ou a base. Preços gerais da casa: base de conhecimento; o que muda por ' +
-          'data: Agenda da casa; o Reserve Maya informa só valores de eventos especiais.',
+        p.negocio === 'comercial'
+          ? 'DADOS QUE ENTRAM SOZINHOS a cada conversa: data e hora atuais (São Paulo), calendário dos próximos 14 dias, ' +
+            'primeiro nome do lead, se é a primeira resposta (decide a saudação) e o código da conversa. O telefone do ' +
+            'lead não entra no texto: vai direto para as ferramentas. Dúvidas sobre a empresa: base de conhecimento. ' +
+            'Quando registrar o interesse, qualificar, encaminhar ao especialista e transferir: o roteiro da parte 3, ' +
+            'montado da qualificação (ver_qualificacao) e das regras (listar_regras).'
+          : 'DADOS QUE ENTRAM SOZINHOS a cada conversa: data e hora atuais (São Paulo), calendário dos próximos 14 dias, ' +
+            'primeiro nome do cliente, se é a primeira resposta (decide a saudação) e o código da conversa. O telefone do ' +
+            'cliente não entra no texto: vai direto para as ferramentas de reserva. Horários, turnos, limites e eventos ' +
+            'do Reserve Maya são consultados na hora, pelas ferramentas. Endereço: a IA consulta o Reserve Maya primeiro e, ' +
+            'se não vier, usa o texto do agente ou a base. Preços gerais da casa: base de conhecimento; o que muda por ' +
+            'data: Agenda da casa; o Reserve Maya informa só valores de eventos especiais.',
       ].join('\n\n')
     );
   }
@@ -778,7 +830,8 @@ registrar(
     const cabecalho = [
       `Agente "${p.nome}" (${p.id})${p.ativo ? '' : ' — DESATIVADO'} | motor: ${p.motor}`,
       `Conexoes: ${conexoesEmLinha(p)}`,
-      `MODO EM USO: ${MODO[p.modo] || p.modo}`,
+      `Tipo de negócio: ${negocioEmLinha(p)}`,
+      `MODO EM USO: ${modoEmLinha(p)}`,
       `Versao atual: ${p.versao} | ${p.tamanho} caracteres | ${p.valeDesde ? `vale desde ${data(p.valeDesde)}` : 'sem troca registrada'}`,
       p.motor === 'maestro'
         ? 'O motor maestro soma a este texto regras fixas e o roteiro das ferramentas ligadas (ver_o_que_a_ia_recebe).'
@@ -948,7 +1001,8 @@ registrar(
     title: 'Alterar campos do modo simples',
     description:
       'ALTERA o prompt de um agente no MODO SIMPLES, campo a campo (o texto da IA é gerado de ' +
-      'novo, igual quando se salva pela plataforma). Só funciona com o modo simples em uso ' +
+      'novo, igual quando se salva pela plataforma). Só para restaurante: empresa Comercial é ' +
+      'recusada (use alterar_prompt). Só funciona com o modo simples em uso ' +
       '(ver_agente); no avançado use alterar_prompt. Mande só os campos que mudam. Sem ' +
       'aplicar=true devolve a prévia (antes → depois) e nada é gravado. Em restaurante Reserve ' +
       'Maya, horario_funcionamento e horarios_reserva ficam bloqueados (vêm só do sistema de ' +
@@ -1025,8 +1079,9 @@ registrar(
   {
     title: 'Alterar texto do prompt (modo avançado)',
     description:
-      'ALTERA o texto do prompt de um agente no MODO AVANÇADO (texto livre). No modo simples ' +
-      'é recusado: use alterar_campos. Prefira trocar+por (troca só um trecho, que precisa ' +
+      'ALTERA o texto do prompt de um agente no MODO AVANÇADO (texto livre). Restaurante no modo ' +
+      'simples é recusado: use alterar_campos. Empresa Comercial usa sempre este (sem texto salvo, ' +
+      'escreva o primeiro com prompt_novo). Prefira trocar+por (troca só um trecho, que precisa ' +
       'aparecer uma vez no texto atual); prompt_novo reescreve tudo. Sem aplicar=true devolve ' +
       'a prévia e nada é gravado. O texto anterior vai para o histórico e restaurar_prompt ' +
       'traz de volta. Se alguém mexeu no prompt depois da leitura, a alteração é recusada: leia de novo.',
@@ -1136,8 +1191,8 @@ registrar(
     title: 'Listar base de conhecimento',
     description:
       'Perguntas e respostas da base de conhecimento do Chat (a IA consulta quando o cliente ' +
-      'pergunta), com id e versao de cada uma. Vale para todos os WhatsApps do restaurante. ' +
-      'Não é o FAQ do link de reservas (esse é do Reserve Maya).',
+      'ou lead pergunta), com id e versao de cada uma. Vale para todos os WhatsApps da empresa. ' +
+      'Restaurante: não é o FAQ do link de reservas (esse é do Reserve Maya).',
     inputSchema: {
       busca: z.string().optional().describe('Filtra por texto na pergunta ou na resposta.'),
     },
@@ -1173,7 +1228,8 @@ registrar(
     description:
       'Cria, edita ou apaga uma pergunta da base de conhecimento do Chat. A busca da IA é ' +
       'atualizada na hora (não precisa sincronizar). Uma pergunta por assunto; resposta pronta ' +
-      'para o cliente. Em restaurante Reserve Maya: horários, turnos, limites de reserva e eventos ' +
+      'para o cliente. Empresa Comercial: produtos, serviços, planos, preços, condições, prazos e ' +
+      'políticas. Em restaurante Reserve Maya: horários, turnos, limites de reserva e eventos ' +
       'especiais vêm só do sistema, em tempo real: não cadastre. Valores e regras gerais da casa ' +
       '(rolha, couvert, taxa de serviço, consumação mínima, entrada de sempre) ficam aqui; o que muda ' +
       'numa data vai na Agenda da casa (alterar_agenda). O Reserve Maya só informa valores de eventos ' +
@@ -1222,6 +1278,7 @@ registrar(
   {
     title: 'Listar a Agenda da casa',
     description:
+      'Só restaurante (empresa Comercial não tem Agenda: a chamada é recusada). ' +
       'Regras da Agenda da casa (o que vale em cada data: entrada, rodízio, atração/DJ, observação), ' +
       'com id, versão, quando vale, texto para o cliente e nota interna, e as categorias do restaurante. ' +
       'Regras vencidas ficam de fora (a não ser com incluir_vencidas). Editar e remover exigem a versão daqui.',
@@ -1260,6 +1317,7 @@ registrar(
   {
     title: 'Consultar a Agenda da casa (o que a IA recebe)',
     description:
+      'Só restaurante (empresa Comercial não tem Agenda). ' +
       'Mostra exatamente o que a IA recebe de consultar_agenda numa data ou num período de até 7 dias, ' +
       'já com a regra que vale em cada dia. Use para auditar antes e depois de alterar. Datas passadas não voltam.',
     inputSchema: {
@@ -1290,6 +1348,7 @@ registrar(
   {
     title: 'Alterar a Agenda da casa',
     description:
+      'Só restaurante (empresa Comercial não tem Agenda: a chamada é recusada). ' +
       'Cria, edita ou remove regras da Agenda da casa, até 50 numa chamada (para migrar uma tabela inteira): ' +
       'todas são conferidas juntas e gravadas juntas, ou nenhuma. Regra: categoria + quando vale (tipo "data" ' +
       'com data; "periodo" com inicio e fim; "semanal" com dias_semana e vigência opcional inicio/fim) + ' +
@@ -1362,6 +1421,7 @@ registrar(
   {
     title: 'Categorias da Agenda da casa',
     description:
+      'Só restaurante (empresa Comercial não tem Agenda). ' +
       'Cria, renomeia ou apaga uma categoria própria do restaurante na Agenda da casa (ex.: "Happy hour", ' +
       '"Couvert artístico"). As padrão (entrada, rodizio, atracao, observacao) não mudam. Apagar só sem regras ' +
       'na categoria. Sem aplicar=true devolve a prévia.',
@@ -1393,9 +1453,11 @@ registrar(
   {
     title: 'Listar regras de encaminhamento',
     description:
-      'Regras de encaminhamento da IA: funil "eventos" (eventos personalizados: casamento, ' +
-      'aniversário fechado, corporativo, cardápio fechado, exclusividade do espaço) e ' +
-      '"atendimento" (passar para um atendente: reclamação, dúvida sem resposta...). Cada regra ' +
+      'Regras de encaminhamento da IA: funil "eventos" (restaurante: eventos personalizados — ' +
+      'casamento, aniversário fechado, corporativo, cardápio fechado, exclusividade do espaço; ' +
+      'empresa Comercial: Oportunidades — cada regra é um especialista que recebe o lead ' +
+      'qualificado) e "atendimento" (passar para um atendente: reclamação, dúvida sem resposta, ' +
+      'cliente atual...). A resposta diz o tipo de negócio e o nome de cada funil. Cada regra ' +
       'diz QUANDO a IA encaminha (gatilho e não-gatilho), o que pergunta antes, o caminho ' +
       '(coletar direto ou apresentar com texto e fotos), o que responde e quem é avisado. Traz ' +
       'a versao de cada regra, os avisos do funil e o guia dos campos. É aqui, e não no prompt, ' +
@@ -1407,22 +1469,28 @@ registrar(
   },
   async ({ funil }) => {
     const r = await api('/api/mcp-config/regras');
+    const nomeFunil = (f) => (r.funis && r.funis[f] ? `${f} (${r.funis[f]})` : f);
     const regras = (r.regras || []).filter((x) => !funil || x.funil === funil);
     const guia = (r.guia || []).map((g) => `- ${g.nome}: ${g.explicacao}`).join('\n');
     const avisos = (r.avisosDoFunil || [])
       .filter((a) => !funil || a.funil === funil)
-      .map((a) => `- ${a.funil}: ${a.ligado ? 'ligado' : 'desligado'} | números: ${a.numeros.join(', ') || 'nenhum'} | enviado por: ${a.enviadoPor || '—'}`)
+      .map((a) => `- ${nomeFunil(a.funil)}: ${a.ligado ? 'ligado' : 'desligado'} | números: ${a.numeros.join(', ') || 'nenhum'} | enviado por: ${a.enviadoPor || '—'}`)
       .join('\n');
     const blocos = regras.map((x) => {
       const campos = (r.guia || []).map((g) => `  ${g.nome}: ${valor(x[g.nome], 1500)}`).join('\n');
-      return `── ${x.nome} | funil: ${x.funil} | id: ${x.id} | versao: ${x.versao}${x.automatica ? ' | AUTOMÁTICA (falha da IA: só ativa, etiqueta e numeros_aviso mudam)' : ''}\n${campos}`;
+      return `── ${x.nome} | funil: ${nomeFunil(x.funil)} | id: ${x.id} | versao: ${x.versao}${x.automatica ? ' | AUTOMÁTICA (falha da IA: só ativa, etiqueta e numeros_aviso mudam)' : ''}\n${campos}`;
     });
     return texto(
       [
+        r.negocio === 'comercial'
+          ? `Tipo de negócio: ${r.negocioRotulo || 'Comercial (SDR)'} — funil "eventos" = ${r.funis?.eventos || 'Oportunidades'} (especialistas); "atendimento" = ${r.funis?.atendimento || 'Atendimento humano'}. As perguntas de qualificação ficam em ver_qualificacao.`
+          : null,
         `GUIA DOS CAMPOS (nomes para alterar_regra):\n${guia}`,
         `AVISOS DO FUNIL (números que recebem toda solicitação do funil; mudam na plataforma, CRM > Regras):\n${avisos || '- nenhum configurado'}`,
-        `${regras.length} regra(s)${funil ? ` no funil ${funil}` : ''}:\n\n${blocos.join('\n\n') || '(nenhuma)'}`,
-      ].join('\n\n')
+        `${regras.length} regra(s)${funil ? ` no funil ${nomeFunil(funil)}` : ''}:\n\n${blocos.join('\n\n') || '(nenhuma)'}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n')
     );
   }
 );
@@ -1432,8 +1500,11 @@ registrar(
   {
     title: 'Alterar regra de encaminhamento',
     description:
-      'Cria, edita ou apaga uma regra de encaminhamento (eventos personalizados ou atendimento ' +
-      'humano), com a mesma validação da tela CRM > Regras. Para a IA acertar: quando_usar ' +
+      'Cria, edita ou apaga uma regra de encaminhamento (funil "eventos": eventos personalizados ' +
+      'no restaurante, Oportunidades/especialistas no Comercial; funil "atendimento": atendimento ' +
+      'humano), com a mesma validação da tela CRM > Regras. No Comercial, a qualificação (perguntas) ' +
+      'fica em alterar_qualificacao; dados_a_coletar são os dados para o especialista, pedidos ' +
+      'depois da qualificação, e o card nasce em Em qualificação. Para a IA acertar: quando_usar ' +
       'específico, quando_nao_usar com o que parece mas não é (ex.: reserva normal de ' +
       'aniversário; evento especial da casa é reserva) e exemplos de frases. Caminho ' +
       '"coletar" pede os dados direto; "apresentar" manda antes a apresentação (texto e até 5 ' +
@@ -1457,7 +1528,7 @@ registrar(
       caminho: z.enum(['coletar', 'apresentar']).optional().describe('coletar = pergunta direto; apresentar = apresentação antes.'),
       apresentacao: z.string().optional().describe('Texto da apresentação (caminho apresentar). Vai exatamente assim.'),
       fotos: z.array(z.string()).optional().describe('Até 5 URLs https de fotos da apresentação.'),
-      resposta_final: z.string().optional().describe('O que a IA diz depois de encaminhar. Variáveis: {nome}, {resumo}, {restaurante}.'),
+      resposta_final: z.string().optional().describe('O que a IA diz depois de encaminhar. Variáveis: {nome}, {resumo}, {restaurante} (Comercial: {empresa}).'),
       jeito_resposta_final: z.enum(['adaptar', 'exato']).optional().describe('exato = envia como está; adaptar = a IA adapta.'),
       pausar_ia: z.boolean().optional().describe('true = a conversa fica com a equipe e a IA para de responder.'),
       numeros_aviso: z.array(z.string()).optional().describe('Números avisados só nesta categoria (DDD + número).'),
@@ -1490,11 +1561,13 @@ registrar(
   {
     title: 'Listar solicitações (leads)',
     description:
-      'Solicitações abertas pela IA ou pela equipe num funil (eventos personalizados ou ' +
-      'atendimento humano): cliente, categoria, etapa, dados coletados, resumo e se a equipe ' +
-      'foi avisada no WhatsApp. Serve para a supervisão conferir se cada pedido chegou à equipe. ' +
-      'Em eventos, a etapa Interesse é quem recebeu a apresentação e ainda não mandou os dados: ' +
-      'nela a equipe não é avisada (é o esperado); o aviso sai quando o card vai para Encaminhado.',
+      'Solicitações abertas pela IA ou pela equipe num funil (eventos: eventos personalizados no ' +
+      'restaurante, Oportunidades no Comercial; atendimento: atendimento humano): cliente, ' +
+      'categoria, etapa, dados coletados (no Comercial, as respostas da qualificação e as dúvidas ' +
+      'pendentes), resumo e se a equipe foi avisada no WhatsApp. Serve para a supervisão conferir ' +
+      'se cada pedido chegou à equipe. Em eventos, a etapa de entrada (Interesse no restaurante, ' +
+      'Em qualificação no Comercial) é quem ainda não foi encaminhado: nela a equipe não é avisada ' +
+      '(é o esperado); o aviso sai quando o card vai para Encaminhado.',
     inputSchema: {
       funil: z.enum(['eventos', 'atendimento']),
       desde: z.string().optional().describe('AAAA-MM-DD (padrão: últimos 30 dias).'),
@@ -1504,13 +1577,15 @@ registrar(
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
   async ({ funil, desde, ate, busca }) => {
-    const r = await api('/api/solicitacoes', { funil, desde, ate, busca });
+    const [r, negocio] = await Promise.all([api('/api/solicitacoes', { funil, desde, ate, busca }), negocioDaEmpresa()]);
+    const comercial = negocio === 'comercial';
+    const nomeFunil = comercial ? (funil === 'eventos' ? 'Oportunidades' : 'Atendimento humano') : funil;
     const etapas = new Map((r.etapas || []).map((e) => [e.key, e.label]));
     const itens = r.itens || [];
-    if (itens.length === 0) return texto(`Nenhuma solicitação em ${funil} de ${r.periodo?.desde} a ${r.periodo?.ate}.`);
+    if (itens.length === 0) return texto(`Nenhuma solicitação em ${nomeFunil} de ${r.periodo?.desde} a ${r.periodo?.ate}.`);
     const linhas = itens.map((s) => {
       const dados = Object.entries(s.data || {}).map(([k, v]) => `${k}: ${v}`).join(' | ');
-      const aviso = s.stage === 'interesse' ? 'aviso: só quando mandar os dados' : s.notifiedAt ? `aviso: enviado ${data(s.notifiedAt)}${s.notifyResult ? ` (${s.notifyResult})` : ''}` : `aviso: não enviado${s.notifyResult ? ` (${s.notifyResult})` : ''}`;
+      const aviso = s.stage === 'interesse' ? (comercial ? 'aviso: só quando for encaminhado' : 'aviso: só quando mandar os dados') : s.notifiedAt ? `aviso: enviado ${data(s.notifiedAt)}${s.notifyResult ? ` (${s.notifyResult})` : ''}` : `aviso: não enviado${s.notifyResult ? ` (${s.notifyResult})` : ''}`;
       return [
         `- ${data(s.interestAt || s.createdAt)}${s.forwardedAt ? ` | encaminhada ${data(s.forwardedAt)}` : ''} | ${s.category} | etapa: ${etapas.get(s.stage) || s.stage} | origem: ${s.origin}`,
         `  cliente: ${s.customerName || 'sem nome'} (${s.customerPhone || 'sem telefone'}) | ${aviso}`,
@@ -1521,7 +1596,11 @@ registrar(
         .filter(Boolean)
         .join('\n');
     });
-    return texto(`${itens.length} solicitação(ões) em ${funil}, de ${r.periodo?.desde} a ${r.periodo?.ate}:\n\n${linhas.join('\n\n')}`);
+    const funilComercial = r.resumo?.comercial;
+    const numeros = funilComercial
+      ? `Funil no período: ${funilComercial.leads} lead(s) | ${funilComercial.emQualificacao} em qualificação | ${funilComercial.encaminhados} encaminhado(s) | ${funilComercial.foraDoPerfil} fora do perfil | ${funilComercial.ganhos} ganho(s)\n\n`
+      : '';
+    return texto(`${numeros}${itens.length} solicitação(ões) em ${nomeFunil}, de ${r.periodo?.desde} a ${r.periodo?.ate}:\n\n${linhas.join('\n\n')}`);
   }
 );
 
@@ -1532,8 +1611,9 @@ registrar(
   {
     title: 'Listar ferramentas da IA',
     description:
-      'Ferramentas nativas do CRM (base de conhecimento, transferir para atendente, eventos ' +
-      'personalizados) ligadas ou não no restaurante, o modo de ferramentas do WhatsApp do ' +
+      'Ferramentas nativas do CRM ligadas ou não na empresa (restaurante: base de conhecimento, ' +
+      'transferir para atendente, eventos personalizados; Comercial: base de conhecimento, ' +
+      'transferir para atendente e qualificar_leads, o funil de oportunidades), o modo de ferramentas do WhatsApp do ' +
       'agente (CRM ou servidor MCP como o Reserve Maya) e a lista do que a IA recebe de fato. ' +
       'Traz a versao que ligar_ferramentas exige.',
     inputSchema: {
@@ -1549,7 +1629,8 @@ registrar(
     return texto(
       [
         `Versão (para ligar_ferramentas): ${r.versao || '(nenhuma ligada)'}`,
-        `NATIVAS (valem para o restaurante todo):\n${nativas}`,
+        r.negocio === 'comercial' ? `Tipo de negócio: ${r.negocioRotulo || 'Comercial (SDR)'}` : null,
+        `NATIVAS (valem para a empresa toda):\n${nativas}`,
         r.agente ? `MODO DO WHATSAPP do agente "${r.agente.nome}": ${r.agente.modo} — ${r.agente.modoExplicado}. Muda só na plataforma.` : null,
         `A IA RECEBE${r.agente ? ` (agente "${r.agente.nome}")` : ''}:\n${recebe || '- nada'}`,
       ]
@@ -1564,14 +1645,17 @@ registrar(
   {
     title: 'Ligar ou desligar ferramentas nativas',
     description:
-      'Liga ou desliga ferramentas nativas do restaurante (buscar_conhecimento, ' +
-      'transferir_para_humano, encaminhar_para_eventos). Sem encaminhar_para_eventos ligada, a ' +
-      'IA não abre solicitação de evento personalizado (passa para um atendente). Integrações e ' +
-      'o modo do WhatsApp mudam só na plataforma. Sem aplicar=true devolve a prévia.',
+      'Liga ou desliga ferramentas nativas da empresa. Restaurante: buscar_conhecimento, ' +
+      'transferir_para_humano, encaminhar_para_eventos (sem ela ligada, a IA não abre ' +
+      'solicitação de evento personalizado: passa para um atendente). Comercial: ' +
+      'buscar_conhecimento, transferir_para_humano e qualificar_leads (liga juntas as ferramentas ' +
+      'do funil: registrar o interesse, qualificar, encaminhar ao especialista, fora do perfil). ' +
+      'Nome que não existe no tipo da empresa é recusado. Integrações e o modo do WhatsApp mudam ' +
+      'só na plataforma. Sem aplicar=true devolve a prévia.',
     inputSchema: {
       versao: z.string().describe('Versão lida em listar_ferramentas.'),
-      ligar: z.array(z.enum(['buscar_conhecimento', 'transferir_para_humano', 'encaminhar_para_eventos'])).optional(),
-      desligar: z.array(z.enum(['buscar_conhecimento', 'transferir_para_humano', 'encaminhar_para_eventos'])).optional(),
+      ligar: z.array(z.enum(['buscar_conhecimento', 'transferir_para_humano', 'encaminhar_para_eventos', 'qualificar_leads'])).optional(),
+      desligar: z.array(z.enum(['buscar_conhecimento', 'transferir_para_humano', 'encaminhar_para_eventos', 'qualificar_leads'])).optional(),
       motivo: MOTIVO,
       aplicar: APLICAR,
     },
@@ -1756,6 +1840,109 @@ registrar(
   { soAdmin: true }
 );
 
+// ─── Qualificacao do lead (Comercial) ────────────────────────
+
+/** Qualificacao legivel, campo a campo (nomes de alterar_qualificacao). */
+function qualificacaoEmTexto(q) {
+  const perguntas = (q.perguntas || []).length
+    ? q.perguntas
+        .map((p, i) => `  ${i + 1}. ${p.rotulo} [${p.obrigatoria ? 'OBRIGATÓRIA' : 'desejável'}]${p.pergunta ? ` — "${p.pergunta}"` : ''}`)
+        .join('\n')
+    : '  (nenhuma: a IA só entende o que o lead procura)';
+  return [
+    `interesse (conta como interesse; abre o card em Em qualificação): ${valor(q.interesse)}`,
+    `nao_interesse (não conta): ${valor(q.naoInteresse)}`,
+    `perguntas (obrigatórias travam o encaminhamento):\n${perguntas}`,
+    `fora_do_perfil (vazio = a IA nunca desqualifica sozinha): ${valor(q.foraDoPerfil)}`,
+    `mensagem_fora_do_perfil (variáveis {nome}, {empresa}): ${valor(q.mensagemForaDoPerfil)}`,
+  ].join('\n');
+}
+
+registrar(
+  'ver_qualificacao',
+  {
+    title: 'Ver a qualificação do lead (Comercial)',
+    description:
+      'Só empresa Comercial (SDR): quando o lead vira oportunidade (e o que não conta), as perguntas ' +
+      'de qualificação (obrigatórias travam o encaminhamento ao especialista; desejáveis a IA faz se ' +
+      'a conversa permitir) e quando ele está fora do perfil, com a mensagem de despedida. Traz a ' +
+      'versao que alterar_qualificacao exige. O sistema escreve isso sozinho no roteiro da IA: não repita no prompt.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  async () => {
+    const r = await api('/api/comercial/qualificacao');
+    if (r.tipo !== 'comercial') {
+      return texto('Esta empresa é do tipo Restaurante: a qualificação do lead vale só para empresas do tipo Comercial (SDR).');
+    }
+    return texto(
+      [
+        `Versão (para alterar_qualificacao): ${r.versao}`,
+        r.salva ? null : 'Ainda não foi salva: a IA usa o padrão abaixo.',
+        qualificacaoEmTexto(r.qualificacao || {}),
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+    );
+  }
+);
+
+registrar(
+  'alterar_qualificacao',
+  {
+    title: 'Alterar a qualificação do lead (Comercial)',
+    description:
+      'Só empresa Comercial (SDR). Altera só o que vier (o resto fica como está): interesse, ' +
+      'nao_interesse, perguntas (lista INTEIRA nova, na ordem em que a IA pergunta; cada uma com ' +
+      'rotulo curto, que vira o campo no card, pergunta de referência e obrigatoria), fora_do_perfil ' +
+      'e mensagem_fora_do_perfil. Até 12 perguntas, rótulos sem repetir. Exige a versao de ' +
+      'ver_qualificacao. Sem aplicar=true devolve a prévia (antes → depois). Fica no histórico ' +
+      '(listar_alteracoes) e desfazer_alteracao volta.',
+    inputSchema: {
+      versao: z.string().describe('Versão lida em ver_qualificacao.'),
+      interesse: z.string().optional().describe('O que conta como interesse (abre o card). Até 1500 caracteres.'),
+      nao_interesse: z.string().optional().describe('O que NÃO conta como interesse. Até 1500.'),
+      perguntas: z
+        .array(
+          z.object({
+            rotulo: z.string().describe('Nome curto do dado, ex.: "Porte da empresa" (até 60).'),
+            pergunta: z.string().optional().describe('Como perguntar (referência; a IA adapta ao tom). Até 300.'),
+            obrigatoria: z.boolean().describe('true = sem esta resposta a IA não encaminha.'),
+          })
+        )
+        .optional()
+        .describe('Lista inteira de perguntas (substitui a atual).'),
+      fora_do_perfil: z.string().optional().describe('Quando o lead está fora do perfil ("" = a IA nunca desqualifica sozinha).'),
+      mensagem_fora_do_perfil: z.string().optional().describe('Despedida do lead fora do perfil. Variáveis {nome}, {empresa}. Até 600.'),
+      motivo: MOTIVO,
+      aplicar: APLICAR,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  },
+  async ({ versao, interesse, nao_interesse, perguntas, fora_do_perfil, mensagem_fora_do_perfil, motivo, aplicar }) => {
+    const atual = await api('/api/comercial/qualificacao');
+    if (atual.tipo !== 'comercial') {
+      throw new Error('Esta empresa é do tipo Restaurante: a qualificação vale só para empresas do tipo Comercial (SDR).');
+    }
+    const q = atual.qualificacao || {};
+    const nova = {
+      interesse: interesse ?? q.interesse ?? '',
+      naoInteresse: nao_interesse ?? q.naoInteresse ?? '',
+      perguntas: perguntas
+        ? perguntas.map((p) => ({ rotulo: p.rotulo, pergunta: p.pergunta ?? '', obrigatoria: p.obrigatoria }))
+        : q.perguntas || [],
+      foraDoPerfil: fora_do_perfil ?? q.foraDoPerfil ?? '',
+      mensagemForaDoPerfil: mensagem_fora_do_perfil ?? q.mensagemForaDoPerfil ?? '',
+    };
+    const r = await api('/api/comercial/qualificacao', {}, {
+      metodo: 'PUT',
+      corpo: { ...nova, versao, motivo, simular: !aplicar },
+    });
+    return texto(relatorioDaAlteracao(r));
+  },
+  { escreve: true, soAdmin: true }
+);
+
 // ─── Historico das alteracoes ────────────────────────────────
 
 registrar(
@@ -1763,11 +1950,11 @@ registrar(
   {
     title: 'Listar alterações feitas pelo MCP',
     description:
-      'Histórico das alterações feitas por este MCP na base de conhecimento, nas regras e nas ' +
-      'ferramentas, com o antes, o depois e o motivo. O id de cada uma é o que ' +
+      'Histórico das alterações na base de conhecimento, nas regras, nas ferramentas, na Agenda e ' +
+      'na qualificação do Comercial (esta também quando salva pela tela), com o antes, o depois e o motivo. O id de cada uma é o que ' +
       'desfazer_alteracao recebe. O prompt tem histórico próprio (ver_prompt).',
     inputSchema: {
-      entidade: z.enum(['faq', 'regra', 'ferramentas', 'agenda', 'agenda_categoria']).optional(),
+      entidade: z.enum(['faq', 'regra', 'ferramentas', 'agenda', 'agenda_categoria', 'qualificacao']).optional(),
       limite: z.number().int().min(1).max(100).optional().describe('Padrão 30.'),
     },
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -1792,7 +1979,7 @@ registrar(
   {
     title: 'Desfazer alteração',
     description:
-      'Volta uma alteração da base de conhecimento, de uma regra ou das ferramentas ' +
+      'Volta uma alteração da base de conhecimento, de uma regra, das ferramentas ou da qualificação ' +
       '(listar_alteracoes). Só funciona se o registro ainda está como a alteração deixou; se ' +
       'mudou depois, é recusado para não apagar a mudança nova. Sem aplicar=true devolve a prévia.',
     inputSchema: {

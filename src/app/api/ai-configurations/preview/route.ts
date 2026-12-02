@@ -6,6 +6,7 @@ import { handleApiError } from '@/lib/api/errors'
 import { buildCapabilitiesPrompt, listCompanyTools } from '@/lib/ai-tools/registry'
 import { lerConfigMaestro } from '@/lib/maestro/config'
 import { montarPartesDoPrompt } from '@/lib/maestro/prompt'
+import { tipoNegocio } from '@/lib/tipoNegocio'
 
 /**
  * "Ver o que a IA recebe" (Agente de IA › Prompt): o prompt do Maestro deste
@@ -50,9 +51,10 @@ export async function GET(req: NextRequest) {
     if (!agente) return NextResponse.json({ error: 'Agente nao encontrado' }, { status: 404 })
 
     const [empresa, tools] = await Promise.all([
-      prisma.company.findFirst({ where: { id: auth.companyId }, select: { name: true, tradeName: true } }),
+      prisma.company.findFirst({ where: { id: auth.companyId }, select: { name: true, tradeName: true, settings: true } }),
       listCompanyTools(auth.companyId, { agentId: agente.id }),
     ])
+    const negocio = tipoNegocio(empresa?.settings)
 
     const config = lerConfigMaestro(agente)
     const partes = montarPartesDoPrompt({
@@ -60,9 +62,10 @@ export async function GET(req: NextRequest) {
       empresaNome: empresa?.tradeName || empresa?.name || '',
       clienteNome: 'Cliente',
       codigoConversa: null,
-      capacidades: buildCapabilitiesPrompt(tools),
+      capacidades: buildCapabilitiesPrompt(tools, { tipo: negocio }),
       // Exemplo da primeira resposta (a que usa a saudação).
       primeiraResposta: true,
+      tipo: negocio,
     })
 
     return NextResponse.json({

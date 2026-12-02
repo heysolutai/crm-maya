@@ -4,8 +4,9 @@ import { pauseClientAI } from '@/lib/ai/pause'
 import { logConversationEvent, type ConversationEventActor } from '@/lib/conversations/events'
 import { publishEvent } from '@/lib/realtime'
 import { carregarLinhas, ultimaFalaDoCliente } from '@/lib/maestro/historico'
-import { ETAPA_INTERESSE, FUNIS, dadosEmTexto, ehFunil, etapasAbertas, etapasDeEntrada, preencherResposta, type Funil } from './funis'
-import { REGRA_FALHA_IA, REGRAS_PADRAO } from './regras-padrao'
+import { ETAPA_INTERESSE, FUNIS, dadosEmTexto, ehFunil, etapasAbertas, etapasDeEntrada, funisDoTipo, preencherResposta, type Funil } from './funis'
+import { REGRA_FALHA_IA, REGRAS_PADRAO, REGRAS_PADRAO_COMERCIAL } from './regras-padrao'
+import { tipoNegocio, type TipoNegocio } from '@/lib/tipoNegocio'
 
 /**
  * Solicitacoes: a IA (ou o sistema) abre um card no funil de eventos
@@ -25,9 +26,11 @@ export type DadosSolicitacao = Record<string, string | number>
  */
 export async function garantirRegras(companyId: string): Promise<void> {
   const total = await prisma.handoffRule.count({ where: { companyId } })
+  // Primeira vez: as regras do tipo de negocio (Comercial tem as proprias).
+  const lista = total === 0 ? await regrasPadraoDaEmpresa(companyId) : REGRAS_PADRAO
   const faltando =
     total === 0
-      ? REGRAS_PADRAO
+      ? lista
       : (await prisma.handoffRule.findFirst({ where: { companyId, key: REGRA_FALHA_IA }, select: { id: true } }))
         ? []
         : REGRAS_PADRAO.filter((r) => r.key === REGRA_FALHA_IA)
@@ -47,11 +50,17 @@ export async function garantirRegras(companyId: string): Promise<void> {
       responseMessage: r.responseMessage,
       pauseAi: r.pauseAi,
       isSystem: r.isSystem ?? false,
-      sortOrder: REGRAS_PADRAO.indexOf(r),
+      sortOrder: lista.indexOf(r),
     })),
     // Duas leituras ao mesmo tempo (tela + IA) nao duplicam: chave unica.
     skipDuplicates: true,
   })
+}
+
+/** Regras padrao do tipo de negocio da empresa (restaurante: REGRAS_PADRAO). */
+export async function regrasPadraoDaEmpresa(companyId: string) {
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { settings: true } })
+  return tipoNegocio(company?.settings) === 'comercial' ? REGRAS_PADRAO_COMERCIAL : REGRAS_PADRAO
 }
 
 /** Regras do restaurante (todas), na ordem da tela. */
@@ -69,8 +78,15 @@ export async function regrasDaIA(companyId: string): Promise<HandoffRule[]> {
   return regras.filter((r) => r.isActive && !r.isSystem)
 }
 
-function textoDaNota(p: { regra: HandoffRule; origem: OrigemSolicitacao; resumo: string | null; dados: DadosSolicitacao; nova: boolean }): string {
-  const funil = ehFunil(p.regra.funnel) ? FUNIS[p.regra.funnel].label : p.regra.funnel
+function textoDaNota(p: {
+  regra: HandoffRule
+  origem: OrigemSolicitacao
+  resumo: string | null
+  dados: DadosSolicitacao
+  nova: boolean
+  tipo?: TipoNegocio
+}): string {
+  const funil = ehFunil(p.regra.funnel) ? funisDoTipo(p.tipo)[p.regra.funnel].label : p.regra.funnel
   const quem =
     p.origem === 'sistema_reservas'
       ? 'pela IA (sugestão do sistema de reservas)'
@@ -87,7 +103,7 @@ function textoDaNota(p: { regra: HandoffRule; origem: OrigemSolicitacao; resumo:
   return linhas.join('\n')
 }
 
-async function registrarNota(companyId: string, conversationId: string, note: string): Promise<void> {
+export async function registrarNota(companyId: string, conversationId: string, note: string): Promise<void> {
   try {
     const noteRecord = await prisma.conversationNote.create({
       data: { companyId, conversationId, createdBy: null, note },
@@ -99,7 +115,7 @@ async function registrarNota(companyId: string, conversationId: string, note: st
   }
 }
 
-async function aplicarEtiqueta(companyId: string, conversationId: string, etiqueta: string): Promise<void> {
+export async function aplicarEtiqueta(companyId: string, conversationId: string, etiqueta: string): Promise<void> {
   const tag = etiqueta.trim().slice(0, 60)
   if (!tag) return
   const conv = await prisma.conversation.findFirst({ where: { id: conversationId, companyId }, select: { tags: true } })
@@ -125,6 +141,8 @@ export interface AbrirSolicitacaoInput {
    * (fila, pausa, nota, evento): e o caso do fallback do Maestro.
    */
   soRegistrar?: boolean
+  /** Rotulos do funil na nota da conversa (padrao: restaurante). */
+  tipo?: TipoNegocio
 }
 
 export interface SolicitacaoAberta {
@@ -323,7 +341,7 @@ export async function abrirSolicitacao(p: AbrirSolicitacaoInput): Promise<Solici
   }
   if (p.soRegistrar) return { id, nova }
 
-  await registrarNota(p.companyId, conversationId, textoDaNota({ regra: p.regra, origem: p.origem, resumo, dados, nova }))
+  await registrarNota(p.companyId, conversationId, textoDaNota({ regra: p.regra, origem: p.origem, resumo, dados, nova, tipo: p.tipo }))
 
   if (nova) {
     await logConversationEvent({
@@ -363,9 +381,17 @@ export async function abrirSolicitacao(p: AbrirSolicitacaoInput): Promise<Solici
 }
 
 /** O que a ferramenta devolve para a IA: como responder o cliente agora. */
-export function respostaParaIA(regra: HandoffRule, vars: { nome?: string | null; resumo?: string | null; restaurante?: string | null }): string {
-  const funil = ehFunil(regra.funnel) ? FUNIS[regra.funnel].label : regra.funnel
-  const mensagem = preencherResposta(regra.responseMessage || '', vars)
+export function respostaParaIA(
+  regra: HandoffRule,
+  vars: { nome?: string | null; resumo?: string | null; restaurante?: string | null },
+  tipo: TipoNegocio = 'restaurante'
+): string {
+  const funil = ehFunil(regra.funnel) ? funisDoTipo(tipo)[regra.funnel].label : regra.funnel
+  // Comercial: {empresa} tambem vale (com o nome da empresa); restaurante segue igual.
+  const mensagem = preencherResposta(
+    regra.responseMessage || '',
+    tipo === 'comercial' ? { ...vars, empresa: vars.restaurante ?? null } : vars
+  )
   const partes = [`Solicitação registrada (${funil} › ${regra.name}).`]
   if (mensagem) {
     partes.push(

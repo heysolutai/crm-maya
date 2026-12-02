@@ -4,7 +4,8 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { authenticate } from '@/lib/api/auth'
 import { handleApiError } from '@/lib/api/errors'
-import { ETAPA_INTERESSE, FUNIS, dataDoCard, ehPedido, esperaPelaEquipeMin, etapasAbertas, type Funil } from '@/lib/solicitacoes/funis'
+import { ETAPA_FORA_DO_PERFIL, ETAPA_INTERESSE, dataDoCard, ehPedido, esperaPelaEquipeMin, etapasAbertas, funisDoTipo, type Funil } from '@/lib/solicitacoes/funis'
+import { tipoDaEmpresa } from '@/lib/tipoNegocio.server'
 import { abrirSolicitacao, garantirRegras } from '@/lib/solicitacoes/servico'
 import { INCLUDE_CARD, paraCard } from '@/lib/solicitacoes/api'
 
@@ -73,6 +74,7 @@ export async function GET(req: NextRequest) {
     const fim = new Date(`${somarDias(ateDia, 1)}T00:00:00-03:00`)
 
     await garantirRegras(companyId)
+    const tipo = await tipoDaEmpresa(companyId)
 
     const abertas = etapasAbertas(funil)
 
@@ -141,7 +143,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       funil,
       periodo: { desde: desdeDia, ate: ateDia },
-      etapas: FUNIS[funil].etapas,
+      etapas: funisDoTipo(tipo)[funil].etapas,
       itens: linhas.sort((a, b) => dataDoCard(b).getTime() - dataDoCard(a).getTime()).map(paraCard),
       resumo: {
         noMes: pedidos.length,
@@ -152,6 +154,18 @@ export async function GET(req: NextRequest) {
         fechadosNoMes: fechadosMes.length,
         valorFechadoNoMes: valorDe(fechadosMes),
         valorEmAberto: valorDe(abertasAgora),
+        // Comercial: o funil do SDR no periodo (leads -> qualificacao -> especialista -> ganho).
+        ...(tipo === 'comercial' && funil === 'eventos'
+          ? {
+              comercial: {
+                leads: doMes.length,
+                emQualificacao: emInteresse,
+                encaminhados: pedidos.length,
+                foraDoPerfil: doMes.filter((r) => r.stage === ETAPA_FORA_DO_PERFIL).length,
+                ganhos: fechadosMes.length,
+              },
+            }
+          : {}),
       },
       equipe: equipe.map((u) => ({ id: u.id, name: u.fullName || u.email })),
     })
@@ -189,6 +203,7 @@ export async function POST(req: NextRequest) {
       valorEstimado: valor ?? null,
       origem: 'atendente',
       actor: 'agent',
+      tipo: await tipoDaEmpresa(companyId),
     })
     const criada = await prisma.handoffRequest.findFirst({ where: { id, companyId }, include: INCLUDE_CARD })
     if (!criada) return NextResponse.json({ error: 'Nao encontrado' }, { status: 404 })

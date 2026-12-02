@@ -10,7 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { useAvisoEquipe, useRegrasEncaminhamento, type ConfigAviso } from '@/hooks/useSolicitacoes';
 import { TEMPLATE_SUGERIDO, textoDoAviso, textoDoTemplate, type ConteudoAviso } from '@/lib/solicitacoes/aviso-texto';
-import { FUNIS, type Funil } from '@/lib/solicitacoes/funis';
+import { funisDoTipo, type Funil } from '@/lib/solicitacoes/funis';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 import { cn } from '@/lib/utils';
 import { ListaTelefones } from './ListaTelefones';
 import { Passo } from './Passo';
@@ -37,6 +38,25 @@ const EXEMPLO: Record<Funil, { categoria: string; resumo: string; dados: [string
   },
 };
 
+/** Comercial (SDR): o especialista recebe o lead já qualificado. */
+const EXEMPLO_COMERCIAL: Record<Funil, { categoria: string; resumo: string; dados: [string, string][] }> = {
+  eventos: {
+    categoria: 'Lead qualificado',
+    resumo: 'Quer o plano empresarial para a equipe de vendas',
+    dados: [
+      ['Necessidade', 'Organizar o atendimento da equipe'],
+      ['Prazo', 'Ainda este mês'],
+      ['Nome completo', 'Ana Souza'],
+      ['Melhor horário para contato', 'Depois das 14h'],
+    ],
+  },
+  atendimento: {
+    categoria: 'Cliente atual (suporte)',
+    resumo: 'Não consegue acessar a conta',
+    dados: [['O que aconteceu', 'A senha não funciona desde ontem']],
+  },
+};
+
 function iguais(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
@@ -46,6 +66,7 @@ function iguais(a: string[], b: string[]): boolean {
  * lugar só (números do funil, conexão de envio e extras por categoria).
  */
 export function AvisoEquipe({ funil }: { funil: Funil }) {
+  const { comercial, tipo } = useTipoNegocio();
   const { config, salvar, testar } = useAvisoEquipe(funil, true);
   const regrasApi = useRegrasEncaminhamento();
   const regras = useMemo(() => (regrasApi.lista.data ?? []).filter((r) => r.funnel === funil), [regrasApi.lista.data, funil]);
@@ -120,7 +141,7 @@ export function AvisoEquipe({ funil }: { funil: Funil }) {
   };
 
   // Prévia: o celular de quem recebe, com a mensagem vinda do WhatsApp do restaurante.
-  const exemplo = EXEMPLO[funil];
+  const exemplo = (comercial ? EXEMPLO_COMERCIAL : EXEMPLO)[funil];
   const conteudo: ConteudoAviso = {
     funil,
     categoria: exemplo.categoria,
@@ -132,7 +153,7 @@ export function AvisoEquipe({ funil }: { funil: Funil }) {
   };
   const viaTemplate = conexao?.oficial ?? false;
   const textoPrevia = viaTemplate ? textoDoTemplate(conteudo) : textoDoAviso(conteudo);
-  const remetente = conexao?.nome || conexoes[0]?.nome || 'WhatsApp do restaurante';
+  const remetente = conexao?.nome || conexoes[0]?.nome || (comercial ? 'WhatsApp da empresa' : 'WhatsApp do restaurante');
 
   return (
     <div className="flex h-full flex-col">
@@ -144,8 +165,10 @@ export function AvisoEquipe({ funil }: { funil: Funil }) {
               titulo="Ligar o aviso"
               dica={
                 funil === 'eventos'
-                  ? 'Cada pedido que chega em Encaminhado manda uma mensagem no WhatsApp da equipe. Quem está só em Interesse não gera aviso.'
-                  : `Cada solicitação nova em ${FUNIS[funil].label} manda uma mensagem no WhatsApp da equipe.`
+                  ? comercial
+                    ? 'Cada lead que chega em Encaminhado manda uma mensagem no WhatsApp do especialista. Quem está só em qualificação não gera aviso.'
+                    : 'Cada pedido que chega em Encaminhado manda uma mensagem no WhatsApp da equipe. Quem está só em Interesse não gera aviso.'
+                  : `Cada solicitação nova em ${funisDoTipo(tipo)[funil].label} manda uma mensagem no WhatsApp da equipe.`
               }
               acao={<Switch checked={form.enabled} onCheckedChange={(enabled) => set({ enabled })} aria-label="Ligar o aviso" />}
               ultimo={!form.enabled}

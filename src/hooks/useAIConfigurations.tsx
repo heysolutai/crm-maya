@@ -233,6 +233,8 @@ export function useAIConfigurations(
     createConfiguration: createConfiguration.mutate,
     isCreating: createConfiguration.isPending,
     updateConfiguration: updateConfiguration.mutate,
+    /** Mesma gravação, esperando o fim (ex.: "Usar este modelo" do guia de SDR). */
+    updateConfigurationAsync: updateConfiguration.mutateAsync,
     isUpdating: updateConfiguration.isPending,
     deleteConfiguration: deleteConfiguration.mutate,
     isDeleting: deleteConfiguration.isPending,

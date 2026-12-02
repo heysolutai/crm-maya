@@ -15,6 +15,9 @@ import { ensureInboxAiAgent } from '@/lib/api/inbox-ai-agent'
 import { assertSafeUrl } from '@/lib/ai-tools/http'
 import { encryptSecret } from '@/lib/ai-tools/secrets'
 import { espelhoInstanceName, gerarChaveEspelho } from '@/lib/channels/espelho'
+import { publicWebhookUrl } from '@/lib/channels/webhook-url'
+import { CHAVE_PENDENTE, ehConexaoPendente, instanceNamePendente } from '@/lib/channels/conectar-depois'
+import { tipoDaEmpresa } from '@/lib/tipoNegocio.server'
 
 const createAgentSchema = z.object({
   channelType: z.enum(CHANNEL_TYPES),
@@ -30,7 +33,9 @@ const createAgentSchema = z.object({
   // Como obter a instancia no provider:
   //   'create'   -> provisiona uma instancia nova (default, comportamento antigo)
   //   'existing' -> adota uma instancia que ja existe, usando o token dela
-  mode: z.enum(['create', 'existing']).optional(),
+  //   'depois'   -> Comercial: cria a conexao SEM numero (configura e testa a
+  //                 IA antes); a instancia nasce depois pela aba Conexao
+  mode: z.enum(['create', 'existing', 'depois']).optional(),
   /** Token DA INSTANCIA existente: obrigatorio quando mode = 'existing'. */
   instanceToken: z.string().min(1).optional(),
   /** Identificador do restaurante no sistema de reservas. */
@@ -92,39 +97,11 @@ function mapAgent(i: any) {
     // Atalho pro identificador do restaurante (fica dentro do channel_config)
     restaurant_id: (i.channelConfig as Record<string, unknown> | null)?.restaurantId ?? null,
     ai_agent_id: i.aiAgentId,
+    // Comercial "Conectar depois": ainda sem instancia no provedor.
+    pendente: ehConexaoPendente(i.channelConfig, i.instanceApiKey),
     created_at: i.createdAt,
     updated_at: i.updatedAt,
   }
-}
-
-// De-para provider -> rota do receiver de webhook.
-//
-// Pegadinha: o channelType do provider NAO bate com o nome da pasta da rota.
-// Antes a URL era montada com `/api/webhooks/${channelType}`, entao um inbox
-// uazapi recebia webhook apontado pra /api/webhooks/uazapi -> rota inexistente
-// (404) -> a instancia nunca recebia mensagem (e o erro era engolido no setup).
-// So o notificame batia por coincidencia.
-//
-//   uazapi            -> /api/webhooks/whatsapp
-//   evolution_baileys -> /api/webhooks/evolution
-//   notificame        -> /api/webhooks/notificame
-//   whatsapp_cloud    -> /api/webhooks/whatsapp-cloud
-//
-// Quem chegar com um canal novo: cadastra aqui a rota correspondente.
-// (a inbox e resolvida pelo instanceName do payload; o agentId vai na query
-//  como identificador explicito/fallback).
-const WEBHOOK_ROUTE_BY_CHANNEL: Record<string, string> = {
-  uazapi: 'whatsapp',
-  evolution_baileys: 'evolution',
-  notificame: 'notificame',
-  whatsapp_cloud: 'whatsapp-cloud',
-}
-
-function publicWebhookUrl(req: NextRequest, channelType: string, agentId: string): string {
-  const envBase = process.env.PUBLIC_APP_URL || process.env.NEXT_PUBLIC_APP_URL
-  const base = envBase || `${req.nextUrl.protocol}//${req.nextUrl.host}`
-  const route = WEBHOOK_ROUTE_BY_CHANNEL[channelType] || channelType
-  return `${base.replace(/\/+$/, '')}/api/webhooks/${route}?agentId=${agentId}`
 }
 
 export async function GET(req: NextRequest) {
@@ -286,6 +263,40 @@ export async function POST(req: NextRequest) {
       )
       const criado = await prisma.inbox.findUnique({ where: { id: espelho.id } })
       return NextResponse.json({ ...mapAgent(criado || espelho), espelho_chave: chave }, { status: 201 })
+    }
+
+    // Comercial "Conectar depois": conexao SEM numero. Nada e criado no
+    // provedor; o numero entra depois pela aba Conexao (/provisionar).
+    if (mode === 'depois') {
+      if (channelType !== 'uazapi' || (await tipoDaEmpresa(companyId)) !== 'comercial') {
+        return NextResponse.json(
+          { error: 'Conectar depois so vale para o WhatsApp por QR Code no tipo Comercial.' },
+          { status: 400 }
+        )
+      }
+      const semNumero = await prisma.inbox.create({
+        data: {
+          companyId,
+          instanceName: instanceNamePendente(),
+          displayName,
+          channelType,
+          channelConfig: { [CHAVE_PENDENTE]: true } as Prisma.InputJsonValue,
+          status: 'disconnected',
+          isActive: true,
+        },
+      })
+      if (resolvedAiAgentId) {
+        await prisma.inbox.update({
+          where: { id: semNumero.id },
+          data: { aiAgentId: resolvedAiAgentId },
+        }).catch((e) => console.error('[agents:create depois] bind aiAgent failed', e))
+      } else {
+        await ensureInboxAiAgent(semNumero.id, companyId, displayName).catch((e) =>
+          console.error('[agents:create depois] ensureInboxAiAgent failed', e)
+        )
+      }
+      const criada = await prisma.inbox.findUnique({ where: { id: semNumero.id } })
+      return NextResponse.json(mapAgent(criada || semNumero), { status: 201 })
     }
 
     // NotificaMe usa URL fixa: preenche aqui pra a upsert de channelCredential
@@ -562,7 +573,11 @@ export async function DELETE(req: NextRequest) {
 
     // Tenta remover do provider antes de apagar local. Falha silenciosa pra
     // nao travar delete se o provider estiver fora do ar.
-    if (isChannelType(existing.channelType) && hasAdapter(existing.channelType as any)) {
+    if (
+      isChannelType(existing.channelType) &&
+      hasAdapter(existing.channelType as any) &&
+      !ehConexaoPendente(existing.channelConfig, existing.instanceApiKey)
+    ) {
       try {
         const adapter = getAdapter(existing.channelType as any)
         await adapter.remove({

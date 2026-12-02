@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { invokeFn } from '@/lib/api-functions';
 import { useToast } from './use-toast';
 import { getErrorMessage } from '@/utils/getErrorMessage';
+import type { TipoNegocio } from '@/lib/tipoNegocio';
 
 export interface Company {
   id: string;
@@ -52,6 +53,7 @@ export function useCompanies() {
       ownerEmail: string;
       ownerFullName?: string;
       ownerPassword?: string;
+      tipo?: TipoNegocio;
     }) => {
       const { data, error } = await invokeFn('create-company-with-owner', params);
       if (error) throw new Error(error);
@@ -59,10 +61,10 @@ export function useCompanies() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['companies'] });
-      toast({ title: 'Restaurante criado com sucesso!' });
+      toast({ title: 'Empresa criada com sucesso!' });
     },
     onError: (error: any) => {
-      toast({ title: 'Erro ao criar restaurante', description: getErrorMessage(error), variant: 'destructive' });
+      toast({ title: 'Erro ao criar empresa', description: getErrorMessage(error), variant: 'destructive' });
     },
   });
 
@@ -82,10 +84,10 @@ export function useCompanies() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['companies'] });
-      toast({ title: 'Restaurante atualizado com sucesso!' });
+      toast({ title: 'Empresa atualizada com sucesso!' });
     },
     onError: (error: any) => {
-      toast({ title: 'Erro ao atualizar restaurante', description: error.message, variant: 'destructive' });
+      toast({ title: 'Erro ao atualizar empresa', description: error.message, variant: 'destructive' });
     },
   });
 
@@ -99,10 +101,10 @@ export function useCompanies() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['companies'] });
-      toast({ title: 'Restaurante excluído com sucesso!' });
+      toast({ title: 'Empresa excluída com sucesso!' });
     },
     onError: (error: any) => {
-      toast({ title: 'Erro ao excluir restaurante', description: error.message, variant: 'destructive' });
+      toast({ title: 'Erro ao excluir empresa', description: error.message, variant: 'destructive' });
     },
   });
 

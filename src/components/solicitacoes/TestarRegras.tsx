@@ -10,12 +10,19 @@ import { useEffectiveCompanyId } from '@/hooks/useEffectiveCompanyId';
 import { useInboxes } from '@/hooks/useInboxes';
 import { useRegrasEncaminhamento } from '@/hooks/useSolicitacoes';
 import type { Funil } from '@/lib/solicitacoes/funis';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 import { cn } from '@/lib/utils';
 
 /** Frases que NÃO devem encaminhar (a IA tem que resolver sozinha). */
 const NAO_ENCAMINHA: Record<Funil, string[]> = {
   eventos: ['Quero reservar uma mesa para 4 pessoas no sábado às 20h', 'Vou comemorar meu aniversário aí, dá para reservar para 6?'],
   atendimento: ['Oi, tudo bem?', 'Qual o horário de funcionamento?'],
+};
+
+/** Comercial (SDR): lead ainda sem qualificar não vai para o especialista; dúvida a base responde. */
+const NAO_ENCAMINHA_COMERCIAL: Record<Funil, string[]> = {
+  eventos: ['Oi, queria saber como funciona', 'Quanto custa?'],
+  atendimento: ['Oi, tudo bem?', 'Vocês atendem a minha cidade?'],
 };
 
 function Frase({ texto, tipo }: { texto: string; tipo: 'sim' | 'nao' }) {
@@ -49,6 +56,7 @@ export function TestarRegras({ funil }: { funil: Funil }) {
   const { effectiveCompanyId: companyId } = useEffectiveCompanyId();
   const { inboxes, isLoading } = useInboxes();
   const { lista } = useRegrasEncaminhamento();
+  const { comercial } = useTipoNegocio();
   const conexoes = useMemo(
     () => inboxes.filter((i) => i.ai_agent_id && i.channel_type !== 'espelho'),
     [inboxes]
@@ -113,7 +121,7 @@ export function TestarRegras({ funil }: { funil: Funil }) {
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Não deve encaminhar</p>
             <ul className="space-y-1.5">
-              {NAO_ENCAMINHA[funil].map((f) => (
+              {(comercial ? NAO_ENCAMINHA_COMERCIAL : NAO_ENCAMINHA)[funil].map((f) => (
                 <Frase key={f} texto={f} tipo="nao" />
               ))}
             </ul>

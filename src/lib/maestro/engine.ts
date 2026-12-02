@@ -31,6 +31,7 @@ import {
 } from './historico'
 import { conversar, ErroModelo, type ChamadaTool, type ResultadoConversa, type ResultadoFerramenta } from './llm'
 import { montarSystemPrompt } from './prompt'
+import { tipoDaEmpresa } from '@/lib/tipoNegocio.server'
 import { lerSilencio } from './silencio'
 
 /**
@@ -349,7 +350,7 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
     if (!apiKey) return await falhar(MOTIVOS.MAESTRO_SEM_CHAVE, { avisar: true })
 
     // Modo do WhatsApp (function calls ou servidor MCP) decide o que a IA recebe.
-    const tools = await listCompanyTools(companyId, { agentId: agente.id })
+    const [tools, tipo] = await Promise.all([listCompanyTools(companyId, { agentId: agente.id }), tipoDaEmpresa(companyId)])
     // Pesquisa de avaliacao que acabou sem resposta: o cliente pode estar
     // respondendo agora (aviso no contexto + ferramenta para salvar a nota).
     const avaliacaoAtrasada = await avaliacaoAtrasadaDaConversa(companyId, conversationId)
@@ -358,8 +359,9 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
       empresaNome: conv.company.tradeName || conv.company.name,
       clienteNome,
       codigoConversa: conv.friendlyId,
-      capacidades: buildCapabilitiesPrompt(tools),
+      capacidades: buildCapabilitiesPrompt(tools, { tipo }),
       primeiraResposta: ehPrimeiraResposta(linhas),
+      tipo,
       ...(avaliacaoAtrasada ? { avaliacaoAtrasada: { enviadaEm: avaliacaoAtrasada.enviadaEm } } : {}),
     })
 

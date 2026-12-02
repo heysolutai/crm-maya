@@ -23,7 +23,8 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { enviarFoto, useRegrasEncaminhamento, type RegraApi, type RegraEditavel } from '@/hooks/useSolicitacoes';
-import { FUNIS, VARIAVEIS_RESPOSTA, preencherResposta, type Funil } from '@/lib/solicitacoes/funis';
+import { funisDoTipo, preencherResposta, variaveisDoTipo, type Funil } from '@/lib/solicitacoes/funis';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 import { PEDIDO_PADRAO, mensagemPedindoDados, respostaJuntaDoExemplo, resumoDoExemplo } from '@/lib/solicitacoes/perguntas';
 import { cn } from '@/lib/utils';
 import { ListaEditavel } from './ListaEditavel';
@@ -43,6 +44,12 @@ interface Props {
 const FRASE_PADRAO: Record<Funil, string> = {
   eventos: 'Oi! Quero fazer meu aniversário aí com cardápio fechado',
   atendimento: 'Vocês aceitam vale-refeição?',
+};
+
+/** Comercial (SDR): exemplo de lead pedindo o especialista e de pedido de atendente. */
+const FRASE_PADRAO_COMERCIAL: Record<Funil, string> = {
+  eventos: 'Gostei! Quero falar com alguém para fechar',
+  atendimento: 'Já sou cliente e preciso de ajuda com meu acesso',
 };
 
 const MAX_FOTOS = 5;
@@ -255,6 +262,9 @@ export function EditorRegra({ funil, regra, restaurante, onVoltar, onTestar }: P
   const sistema = regra?.isSystem ?? false;
   const salvando = salvar.isPending || criar.isPending;
   const set = (patch: Partial<RegraEditavel>) => setForm((f) => ({ ...f, ...patch }));
+  // Comercial (SDR): o funil 'eventos' é o dos especialistas (Oportunidades).
+  const { comercial, tipo } = useTipoNegocio();
+  const especialista = comercial && funil === 'eventos';
   const eventos = funil === 'eventos';
   const apresentar = eventos && form.flowMode === 'apresentar';
 
@@ -289,7 +299,7 @@ export function EditorRegra({ funil, regra, restaurante, onVoltar, onTestar }: P
 
   // Conversa de exemplo, do jeito que o cliente vê. O resumo final usa SÓ o
   // que o cliente respondeu aqui: é exatamente o que a IA foi instruída a fazer.
-  const frase = form.examples[0] || FRASE_PADRAO[funil];
+  const frase = form.examples[0] || (comercial ? FRASE_PADRAO_COMERCIAL : FRASE_PADRAO)[funil];
   const conversa: MensagemPreview[] = [{ de: 'eu', texto: frase, hora: '19:02' }];
   if (apresentar && form.introMessage.trim()) {
     conversa.push({ de: 'outro', texto: form.introMessage.trim(), imagens: form.introImages, hora: '19:02' });
@@ -303,6 +313,7 @@ export function EditorRegra({ funil, regra, restaurante, onVoltar, onTestar }: P
     nome: 'Ana',
     resumo: resumoDoExemplo(form.collectFields, frase),
     restaurante,
+    ...(comercial ? { empresa: restaurante } : {}),
   });
   if (resposta) conversa.push({ de: 'outro', texto: resposta, hora: '19:09' });
   if (form.pauseAi && resposta) conversa.push({ de: 'nota', texto: 'A conversa vai para a equipe e a IA para de responder.' });
@@ -318,7 +329,7 @@ export function EditorRegra({ funil, regra, restaurante, onVoltar, onTestar }: P
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div className="min-w-0">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{FUNIS[funil].label}</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{funisDoTipo(tipo)[funil].label}</p>
           <h2 className="truncate text-lg font-semibold">{regra ? regra.name : 'Nova regra'}</h2>
         </div>
       </div>
@@ -352,7 +363,7 @@ export function EditorRegra({ funil, regra, restaurante, onVoltar, onTestar }: P
                       id="regra-nome"
                       value={form.name}
                       onChange={(e) => set({ name: e.target.value })}
-                      placeholder={eventos ? 'Ex.: Casamento' : 'Ex.: Reclamação'}
+                      placeholder={especialista ? 'Ex.: Especialista em planos empresariais' : eventos ? 'Ex.: Casamento' : 'Ex.: Reclamação'}
                       maxLength={60}
                     />
                   </div>
@@ -365,7 +376,11 @@ export function EditorRegra({ funil, regra, restaurante, onVoltar, onTestar }: P
                       id="regra-quando"
                       value={form.trigger}
                       onChange={(e) => set({ trigger: e.target.value })}
-                      placeholder="Ex.: o cliente quer fazer um casamento ou festa de noivado no restaurante."
+                      placeholder={
+                        especialista
+                          ? 'Ex.: lead qualificado de empresa com mais de 20 funcionários que aceitou falar com o especialista.'
+                          : 'Ex.: o cliente quer fazer um casamento ou festa de noivado no restaurante.'
+                      }
                       rows={4}
                       maxLength={1000}
                     />
@@ -379,7 +394,11 @@ export function EditorRegra({ funil, regra, restaurante, onVoltar, onTestar }: P
                       id="regra-nao"
                       value={form.notWhen}
                       onChange={(e) => set({ notWhen: e.target.value })}
-                      placeholder="Ex.: reserva comum de mesa, mesmo de aniversário, sem cardápio fechado."
+                      placeholder={
+                        especialista
+                          ? 'Ex.: lead que ainda não respondeu as perguntas obrigatórias, ou cliente atual pedindo suporte.'
+                          : 'Ex.: reserva comum de mesa, mesmo de aniversário, sem cardápio fechado.'
+                      }
                       rows={2}
                       maxLength={1000}
                     />
@@ -390,7 +409,7 @@ export function EditorRegra({ funil, regra, restaurante, onVoltar, onTestar }: P
                       id="regra-exemplos"
                       itens={form.examples}
                       onChange={(examples) => set({ examples })}
-                      placeholder="Ex.: Vocês fazem casamento?"
+                      placeholder={especialista ? 'Ex.: Quero uma proposta' : 'Ex.: Vocês fazem casamento?'}
                       max={10}
                       aspas
                     />
@@ -398,7 +417,15 @@ export function EditorRegra({ funil, regra, restaurante, onVoltar, onTestar }: P
                 </Passo>
 
                 {eventos && (
-                  <Passo n={proximo()} titulo="Como a IA conduz (triagem)" dica="Escolha se a IA já coleta os dados ou se primeiro apresenta o que o restaurante oferece.">
+                  <Passo
+                    n={proximo()}
+                    titulo="Como a IA conduz (triagem)"
+                    dica={
+                      especialista
+                        ? 'Escolha se a IA segue direto na qualificação ou se primeiro manda a apresentação da oferta (logo depois do interesse).'
+                        : 'Escolha se a IA já coleta os dados ou se primeiro apresenta o que o restaurante oferece.'
+                    }
+                  >
                     <div className="grid gap-2 sm:grid-cols-2">
                       <Opcao
                         ativa={form.flowMode === 'coletar'}
@@ -475,7 +502,7 @@ export function EditorRegra({ funil, regra, restaurante, onVoltar, onTestar }: P
                     />
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-xs text-muted-foreground">Inserir:</span>
-                      {VARIAVEIS_RESPOSTA.map((v) => (
+                      {variaveisDoTipo(tipo).map((v) => (
                         <button
                           key={v.chave}
                           type="button"
@@ -483,7 +510,7 @@ export function EditorRegra({ funil, regra, restaurante, onVoltar, onTestar }: P
                           title={`Vira: ${v.descricao.toLowerCase()}`}
                           className="rounded-md border bg-background px-2 py-0.5 text-xs font-medium hover:bg-muted"
                         >
-                          {v.descricao.replace('Primeiro nome do cliente', 'Nome do cliente')}
+                          {v.descricao.replace('Primeiro nome do cliente', 'Nome do cliente').replace('Primeiro nome do lead', 'Nome do lead')}
                         </button>
                       ))}
                     </div>
@@ -530,7 +557,7 @@ export function EditorRegra({ funil, regra, restaurante, onVoltar, onTestar }: P
                       id="regra-etiqueta"
                       value={form.tag}
                       onChange={(e) => set({ tag: e.target.value })}
-                      placeholder="Ex.: Evento personalizado"
+                      placeholder={especialista ? 'Ex.: Lead qualificado' : 'Ex.: Evento personalizado'}
                       maxLength={60}
                     />
                     <p className="text-xs text-muted-foreground">Serve de filtro em Atendimentos. Quem é avisado fica na aba &quot;Aviso à equipe&quot;.</p>

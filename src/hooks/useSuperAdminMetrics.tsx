@@ -17,6 +17,7 @@ export function useSuperAdminMetrics() {
       totalClients: 0,
       aiMessages: 0,
       totalRevenue: 0,
+      porTipo: { restaurante: 0, comercial: 0 },
     },
     isLoading,
   };

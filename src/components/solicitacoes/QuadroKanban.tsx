@@ -16,6 +16,7 @@ import {
 import { Bot, CalendarDays, CheckCircle2, Clock, Hourglass, UserRound, Users } from 'lucide-react';
 import type { CardSolicitacao } from '@/hooks/useSolicitacoes';
 import { ETAPA_INTERESSE, dataDoCard, type Etapa, type Funil } from '@/lib/solicitacoes/funis';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 import { cn } from '@/lib/utils';
 import { BotaoWhatsApp } from './BotaoWhatsApp';
 import { NEON, NEON_HOVER, corDaEtapa } from './cores';
@@ -29,9 +30,28 @@ interface Props {
   onMover: (id: string, etapa: string) => void;
 }
 
+/** Comercial: lead em qualificação sem novidade no card há este tempo aparece como parado. */
+const PARADO_APOS_DIAS = 2;
+
 /** Situação do atendimento: esperando os dados (rosa), sem resposta (âmbar) ou já atendida (verde). */
 export function Situacao({ card }: { card: CardSolicitacao }) {
+  const { comercial } = useTipoNegocio();
   if (card.closedAt) return null;
+  if (card.stage === ETAPA_INTERESSE && comercial) {
+    // Comercial: a IA está qualificando; sem novidade há 2 dias, o lead está parado.
+    const dias = Math.floor((Date.now() - new Date(card.updatedAt).getTime()) / 86_400_000);
+    return dias >= PARADO_APOS_DIAS ? (
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+        <Clock className="h-3.5 w-3.5" />
+        Parado há {dias} dias
+      </span>
+    ) : (
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-pink-600 dark:text-pink-400">
+        <Bot className="h-3.5 w-3.5" />
+        IA qualificando
+      </span>
+    );
+  }
   if (card.stage === ETAPA_INTERESSE) {
     return (
       <span className="inline-flex items-center gap-1 text-xs font-medium text-pink-600 dark:text-pink-400">

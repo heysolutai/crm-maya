@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { alterarAgenda, alterarAgendaSchema, listarAgenda } from '@/lib/agenda/servico'
-import { autorizar, dadosInvalidos, responderErro } from '@/lib/mcp-crm/rota'
+import { autorizar, dadosInvalidos, responderErro, semAgendaNoComercial } from '@/lib/mcp-crm/rota'
 
 /**
  * Agenda da casa pelo MCP (Hermes).
@@ -22,6 +22,8 @@ export async function GET(req: NextRequest) {
   try {
     const r = await autorizar(req, false)
     if ('erro' in r) return r.erro
+    const semAgenda = await semAgendaNoComercial(r.companyId)
+    if (semAgenda) return semAgenda
     const sp = req.nextUrl.searchParams
     const parsed = filtrosSchema.safeParse({
       categoria: sp.get('categoria') ?? undefined,
@@ -43,6 +45,8 @@ export async function POST(req: NextRequest) {
   try {
     const r = await autorizar(req, true)
     if ('erro' in r) return r.erro
+    const semAgenda = await semAgendaNoComercial(r.companyId)
+    if (semAgenda) return semAgenda
     const parsed = alterarAgendaSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) return dadosInvalidos(parsed.error)
     return NextResponse.json(await alterarAgenda(r.companyId, parsed.data, 'mcp'))

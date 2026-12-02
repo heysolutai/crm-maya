@@ -6,12 +6,15 @@ import { randomBytes } from 'crypto';
 import { authenticate } from '@/lib/api/auth';
 import { handleCors, jsonResponse, errorResponse, badRequestResponse } from '@/lib/api/cors';
 import { handleApiErrorCors } from '@/lib/api/errors'
+import { TIPO_COMERCIAL } from '@/lib/tipoNegocio'
 
 const createCompanySchema = z.object({
   companyName: z.string().min(1, 'Company name is required'),
   ownerEmail: z.string().email('Invalid email format'),
   ownerFullName: z.string().optional(),
   ownerPassword: z.string().min(8, 'Password must be at least 8 characters').optional(),
+  // Tipo de negocio (v1.83). Sem ele, ou "restaurante", a empresa nasce como sempre.
+  tipo: z.enum(['restaurante', 'comercial']).optional(),
 });
 
 export async function OPTIONS(req: NextRequest) {
@@ -41,7 +44,7 @@ export async function POST(req: NextRequest) {
       return badRequestResponse('Invalid request data: ' + JSON.stringify(validation.error.flatten().fieldErrors));
     }
 
-    const { companyName, ownerFullName, ownerPassword } = validation.data;
+    const { companyName, ownerFullName, ownerPassword, tipo } = validation.data;
     const ownerEmail = validation.data.ownerEmail.toLowerCase();
 
     // Check if user already exists
@@ -90,6 +93,8 @@ export async function POST(req: NextRequest) {
         data: {
           name: companyName,
           email: ownerEmail,
+          // Comercial (SDR) ja nasce com o tipo gravado; restaurante nasce como sempre.
+          ...(tipo === 'comercial' ? { settings: { segment: TIPO_COMERCIAL } } : {}),
         },
       });
       companyId = newCompany.id;

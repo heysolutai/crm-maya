@@ -25,7 +25,13 @@
  * Onde fica cada valor (v1.78): valor ou regra GERAL da casa (rolha, couvert,
  * taxa, consumacao, entrada de sempre) = base de conhecimento; o que muda numa
  * data = Agenda da casa (consultar_agenda), que vale para aquela data.
+ *
+ * Comercial (v1.83): montarRoteiro(..., { tipo: 'comercial' }) usa o roteiro
+ * proprio (src/lib/comercial/roteiro.ts). Restaurante: nada aqui muda.
  */
+
+import type { TipoNegocio } from '@/lib/tipoNegocio'
+import { montarRoteiroComercial } from '@/lib/comercial/roteiro'
 
 export interface FerramentaDoRoteiro {
   name: string
@@ -347,7 +353,11 @@ function secaoOutras(ferramentas: FerramentaDoRoteiro[]): string[] {
   ]
 }
 
-export function montarRoteiro(ferramentas: FerramentaDoRoteiro[]): string {
+export function montarRoteiro(ferramentas: FerramentaDoRoteiro[], opcoes: { tipo?: TipoNegocio } = {}): string {
+  // Comercial (SDR): roteiro proprio, sem reservas, eventos nem "casa". As
+  // ferramentas externas nao sao reconhecidas pelo nome (uma
+  // "verificar_disponibilidade" do cliente nao vira reserva de restaurante).
+  if (opcoes.tipo === 'comercial') return montarRoteiroComercial(ferramentas)
   if (!ferramentas.length) return ''
   const nomes = new Set(ferramentas.map((f) => f.name))
   const tem = (n: string) => nomes.has(n)

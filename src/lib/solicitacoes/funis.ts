@@ -2,7 +2,12 @@
  * Funis das Solicitacoes e suas etapas. Arquivo puro (sem banco): a tela e o
  * servidor usam o mesmo. As chaves ficam gravadas em handoff_requests.stage,
  * entao nao mude uma existente (so o rotulo).
+ *
+ * Comercial (v1.83): as mesmas chaves, com outros rotulos (FUNIS_COMERCIAL).
+ * O funil 'eventos' guarda as oportunidades do SDR. Restaurante usa FUNIS.
  */
+
+import type { TipoNegocio } from '@/lib/tipoNegocio'
 
 export type Funil = 'eventos' | 'atendimento'
 
@@ -67,12 +72,49 @@ export const FUNIS: Record<Funil, DefinicaoFunil> = {
   },
 }
 
+/** Comercial: etapa final de quem nao era o perfil atendido (a IA ou a equipe desqualificou). */
+export const ETAPA_FORA_DO_PERFIL = 'fora_do_perfil'
+
+/**
+ * Funis do modo Comercial (SDR). Mesmas chaves do restaurante, outros
+ * rotulos, e a etapa final "Fora do perfil". Quem atua:
+ *   Em qualificacao (IA) -> Encaminhado (a IA entrega, o especialista assume)
+ *   -> Em contato (automatico na 1a resposta) -> Proposta -> Ganho/Perdido
+ *   (especialista). Fora do perfil: a IA (ou a equipe).
+ */
+export const FUNIS_COMERCIAL: Record<Funil, DefinicaoFunil> = {
+  eventos: {
+    label: 'Oportunidades',
+    descricao: 'Leads que demonstraram interesse: a IA qualifica e passa para o especialista, até o fechamento.',
+    etapas: [
+      { key: ETAPA_INTERESSE, label: 'Em qualificação', entrada: true, dica: 'A IA está conversando e qualificando o lead.' },
+      { key: 'novo', label: 'Encaminhado', entrada: true, dica: 'Qualificado: é a vez do especialista.' },
+      { key: 'em_contato', label: 'Em contato' },
+      { key: 'proposta', label: 'Proposta enviada' },
+      { key: 'fechado', label: 'Ganho', final: true, ganho: true },
+      { key: 'perdido', label: 'Perdido', final: true },
+      { key: ETAPA_FORA_DO_PERFIL, label: 'Fora do perfil', final: true, dica: 'Não era o perfil atendido.' },
+    ],
+    inicial: 'novo',
+    aoAtender: 'em_contato',
+  },
+  atendimento: {
+    ...FUNIS.atendimento,
+    descricao: 'O que a IA passou para a equipe fora da venda: pedido de atendente, suporte de cliente e outros assuntos.',
+  },
+}
+
+/** Funis com os rotulos do tipo de negocio. Restaurante: exatamente FUNIS. */
+export function funisDoTipo(tipo: TipoNegocio = 'restaurante'): Record<Funil, DefinicaoFunil> {
+  return tipo === 'comercial' ? FUNIS_COMERCIAL : FUNIS
+}
+
 export function ehFunil(v: unknown): v is Funil {
   return v === 'eventos' || v === 'atendimento'
 }
 
-export function etapaDe(funil: Funil, key: string): Etapa | undefined {
-  return FUNIS[funil].etapas.find((e) => e.key === key)
+export function etapaDe(funil: Funil, key: string, tipo: TipoNegocio = 'restaurante'): Etapa | undefined {
+  return funisDoTipo(tipo)[funil].etapas.find((e) => e.key === key)
 }
 
 export function etapasAbertas(funil: Funil): string[] {
@@ -103,7 +145,8 @@ export interface DatasDoCard {
  */
 export function ehPedido(c: Pick<DatasDoCard, 'stage' | 'interestAt' | 'forwardedAt'>): boolean {
   if (c.stage === ETAPA_INTERESSE) return false
-  return !(c.stage === 'perdido' && c.interestAt && !c.forwardedAt)
+  // Fora do perfil (so existe no Comercial) conta como o "perdido sem dados".
+  return !((c.stage === 'perdido' || c.stage === ETAPA_FORA_DO_PERFIL) && c.interestAt && !c.forwardedAt)
 }
 
 /** Data que vale para o card (ordem, "ha X", periodo): pedido > interesse > criacao. */
@@ -151,9 +194,28 @@ export const VARIAVEIS_RESPOSTA = [
   { chave: '{restaurante}', descricao: 'Nome do restaurante' },
 ] as const
 
-/** Troca as variaveis da resposta. Variavel sem valor some sem deixar buraco. */
-export function preencherResposta(modelo: string, vars: { nome?: string | null; resumo?: string | null; restaurante?: string | null }): string {
-  return modelo
+/** Comercial: {empresa} no lugar de {restaurante} (que continua funcionando). */
+export const VARIAVEIS_RESPOSTA_COMERCIAL = [
+  { chave: '{nome}', descricao: 'Primeiro nome do lead' },
+  { chave: '{resumo}', descricao: 'Resumo do pedido' },
+  { chave: '{empresa}', descricao: 'Nome da empresa' },
+] as const
+
+export function variaveisDoTipo(tipo: TipoNegocio = 'restaurante') {
+  return tipo === 'comercial' ? VARIAVEIS_RESPOSTA_COMERCIAL : VARIAVEIS_RESPOSTA
+}
+
+/**
+ * Troca as variaveis da resposta. Variavel sem valor some sem deixar buraco.
+ * {empresa} so e trocada quando quem chama manda `empresa` (Comercial): no
+ * restaurante o texto sai como sempre saiu.
+ */
+export function preencherResposta(
+  modelo: string,
+  vars: { nome?: string | null; resumo?: string | null; restaurante?: string | null; empresa?: string | null }
+): string {
+  const comEmpresa = vars.empresa === undefined ? modelo : modelo.replace(/\{empresa\}/g, vars.empresa?.trim() || '')
+  return comEmpresa
     .replace(/\{nome\}/g, vars.nome?.trim() || '')
     .replace(/\{resumo\}/g, vars.resumo?.trim() || '')
     .replace(/\{restaurante\}/g, vars.restaurante?.trim() || '')

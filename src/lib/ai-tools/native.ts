@@ -13,6 +13,9 @@ import { mensagemPedindoDados } from '@/lib/solicitacoes/perguntas'
 import { enviarImagensDaIA } from './enviar-midia'
 import { primeiroNomeDoCliente } from '@/lib/nomeCliente'
 import type { ToolContext, ToolParam } from './types'
+import { tipoNegocio, type TipoNegocio } from '@/lib/tipoNegocio'
+import { FERRAMENTAS_COMERCIAIS } from './comercial'
+import { FERRAMENTAS_DO_FUNIL } from '@/lib/comercial/roteiro'
 
 /**
  * Ferramentas NATIVAS: acoes do proprio CRM, iguais em todo segmento. O
@@ -31,6 +34,8 @@ export interface NativeTool {
   parameters: ToolParam[]
   isWrite: boolean
   run(ctx: ToolContext, args: Record<string, string | number | boolean>): Promise<{ ok: boolean; result: string; error?: string }>
+  /** Textos no modo Comercial (SDR), sem falar de restaurante. Ausente = os mesmos. */
+  comercial?: Partial<Pick<NativeTool, 'label' | 'help' | 'description' | 'promptHint' | 'run'>>
 }
 
 /**
@@ -68,6 +73,70 @@ async function regraDoFunil(companyId: string, funil: 'eventos' | 'atendimento',
   return regras.find((r) => r.key === pedida) ?? regras.find((r) => r.key === padrao) ?? regras[0] ?? null
 }
 
+/** Transferir para a equipe. `tipo` so muda os rotulos (nota e {empresa}): restaurante segue igual. */
+async function transferir(ctx: ToolContext, args: Record<string, string | number | boolean>, tipo: TipoNegocio) {
+  if (!ctx.conversa.id) return { ok: false, result: 'Sem conversa para transferir.', error: 'sem conversa' }
+  const regra = await regraDoFunil(ctx.empresa.id, 'atendimento', texto(args.categoria), REGRA_ATENDIMENTO_PADRAO)
+  if (regra) {
+    const motivo = texto(args.motivo) || null
+    await abrirSolicitacao({
+      companyId: ctx.empresa.id,
+      regra,
+      conversationId: ctx.conversa.id,
+      clientId: ctx.cliente.id,
+      clienteNome: ctx.cliente.nome || null,
+      clienteTelefone: ctx.cliente.telefone || null,
+      resumo: motivo,
+      dados: lerDados(args.dados),
+      origem: 'ia',
+      actor: 'ai',
+      ...(tipo === 'comercial' ? { tipo } : {}),
+    })
+    return {
+      ok: true,
+      result:
+        tipo === 'comercial'
+          ? respostaParaIA(regra, { nome: primeiroNome(ctx.cliente.nome), resumo: motivo, restaurante: ctx.empresa.nome }, tipo)
+          : respostaParaIA(regra, { nome: primeiroNome(ctx.cliente.nome), resumo: motivo, restaurante: ctx.empresa.nome }),
+    }
+  }
+
+  // Todas as regras de atendimento desligadas: transfere como sempre, sem card.
+  const conv = await prisma.conversation.update({
+    where: { id: ctx.conversa.id },
+    data: { status: 'pending', transferredTo: null, aiHandled: false, updatedAt: new Date() },
+    select: { clientId: true },
+  })
+  // A IA para de responder ate alguem retomar: a conversa agora e da equipe.
+  if (conv.clientId) {
+    await pauseClientAI({
+      companyId: ctx.empresa.id,
+      clientId: conv.clientId,
+      conversationId: ctx.conversa.id,
+      actor: 'ai',
+      minutes: null,
+    })
+  }
+  await logConversationEvent({
+    companyId: ctx.empresa.id,
+    conversationId: ctx.conversa.id,
+    type: 'handoff_human',
+    actor: 'ai',
+    metadata: { source: 'ai_tool', motivo: typeof args.motivo === 'string' ? args.motivo.slice(0, 300) : null },
+  })
+  await publishEvent(ctx.empresa.id, {
+    type: 'conversation:transferred',
+    conversationId: ctx.conversa.id,
+    targetUserId: null,
+    status: 'pending',
+    clientName: ctx.cliente.nome || null,
+  })
+  return {
+    ok: true,
+    result: 'Conversa transferida para a equipe. Avise o cliente, com educação, que um atendente vai continuar o atendimento em breve. Não responda mais nada depois disso.',
+  }
+}
+
 const transferirParaHumano: NativeTool = {
   name: 'transferir_para_humano',
   label: 'Transferir para um atendente',
@@ -87,64 +156,15 @@ const transferirParaHumano: NativeTool = {
     },
   ],
   isWrite: true,
-  async run(ctx, args) {
-    if (!ctx.conversa.id) return { ok: false, result: 'Sem conversa para transferir.', error: 'sem conversa' }
-    const regra = await regraDoFunil(ctx.empresa.id, 'atendimento', texto(args.categoria), REGRA_ATENDIMENTO_PADRAO)
-    if (regra) {
-      const motivo = texto(args.motivo) || null
-      await abrirSolicitacao({
-        companyId: ctx.empresa.id,
-        regra,
-        conversationId: ctx.conversa.id,
-        clientId: ctx.cliente.id,
-        clienteNome: ctx.cliente.nome || null,
-        clienteTelefone: ctx.cliente.telefone || null,
-        resumo: motivo,
-        dados: lerDados(args.dados),
-        origem: 'ia',
-        actor: 'ai',
-      })
-      return {
-        ok: true,
-        result: respostaParaIA(regra, { nome: primeiroNome(ctx.cliente.nome), resumo: motivo, restaurante: ctx.empresa.nome }),
-      }
-    }
-
-    // Todas as regras de atendimento desligadas: transfere como sempre, sem card.
-    const conv = await prisma.conversation.update({
-      where: { id: ctx.conversa.id },
-      data: { status: 'pending', transferredTo: null, aiHandled: false, updatedAt: new Date() },
-      select: { clientId: true },
-    })
-    // A IA para de responder ate alguem retomar: a conversa agora e da equipe.
-    if (conv.clientId) {
-      await pauseClientAI({
-        companyId: ctx.empresa.id,
-        clientId: conv.clientId,
-        conversationId: ctx.conversa.id,
-        actor: 'ai',
-        minutes: null,
-      })
-    }
-    await logConversationEvent({
-      companyId: ctx.empresa.id,
-      conversationId: ctx.conversa.id,
-      type: 'handoff_human',
-      actor: 'ai',
-      metadata: { source: 'ai_tool', motivo: typeof args.motivo === 'string' ? args.motivo.slice(0, 300) : null },
-    })
-    await publishEvent(ctx.empresa.id, {
-      type: 'conversation:transferred',
-      conversationId: ctx.conversa.id,
-      targetUserId: null,
-      status: 'pending',
-      clientName: ctx.cliente.nome || null,
-    })
-    return {
-      ok: true,
-      result: 'Conversa transferida para a equipe. Avise o cliente, com educação, que um atendente vai continuar o atendimento em breve. Não responda mais nada depois disso.',
-    }
+  comercial: {
+    help: 'A IA abre uma solicitação no CRM, em Atendimento humano (pedido de atendente, suporte de cliente…), e passa a conversa para a equipe.',
+    description:
+      'Passa a conversa para a equipe e abre uma solicitação em Atendimento humano, na categoria certa. Use quando o lead pedir uma pessoa para um assunto que não é a compra, for um cliente atual com um problema, reclamar, ou uma ferramenta falhar duas vezes. Lead que quer comprar ou falar com um especialista: use encaminhar_para_especialista.',
+    promptHint:
+      'Se o lead pedir um atendente para algo que não é a compra, for cliente atual com problema ou você não conseguir resolver, use transferir_para_humano com a categoria certa.',
+    run: (ctx, args) => transferir(ctx, args, 'comercial'),
   },
+  run: (ctx, args) => transferir(ctx, args, 'restaurante'),
 }
 
 const encaminharParaEventos: NativeTool = {
@@ -311,6 +331,12 @@ const buscarConhecimento: NativeTool = {
   promptHint: 'Para dúvidas sobre o estabelecimento, consulte buscar_conhecimento antes de responder. Não invente informações.',
   parameters: [{ key: 'pergunta', type: 'string', description: 'A dúvida do cliente, com suas palavras', required: true }],
   isWrite: false,
+  comercial: {
+    help: 'A IA consulta as perguntas e respostas cadastradas (produtos, planos, preços, condições...).',
+    description:
+      'Busca na base de conhecimento da empresa (produtos, serviços, planos, preços, condições, prazos, políticas). Use antes de responder qualquer dúvida sobre a empresa.',
+    promptHint: 'Para dúvidas sobre a empresa, consulte buscar_conhecimento antes de responder. Não invente informações.',
+  },
   async run(ctx, args) {
     if (!ctx.knowledge) {
       return { ok: false, result: 'Base de conhecimento não configurada. Não invente: diga que vai verificar com a equipe.', error: 'sem knowledge' }
@@ -374,12 +400,47 @@ export const NATIVE_TOOL_NAMES = NATIVE_TOOLS.map((t) => t.name)
 /** Ligadas por padrao quando o restaurante nunca configurou. */
 export const DEFAULT_NATIVE_TOOLS = ['buscar_conhecimento', 'transferir_para_humano']
 
-export function getNativeTool(name: string): NativeTool | undefined {
-  return NATIVE_TOOLS.find((t) => t.name === name)
+/**
+ * Nativa pelo nome. Comercial: so as que existem no Comercial (base,
+ * atendente e o funil), com os textos comerciais.
+ */
+export function getNativeTool(name: string, tipo: TipoNegocio = 'restaurante'): NativeTool | undefined {
+  if (tipo !== 'comercial') return NATIVE_TOOLS.find((t) => t.name === name)
+  const t = nativasDoComercial().find((x) => x.name === name)
+  return t?.comercial ? { ...t, ...t.comercial } : t
+}
+
+/**
+ * Comercial: nativas que existem (o funil entra pela chave "qualificar_leads").
+ * Funcao (e nao constante) para nao depender da ordem de carga dos modulos.
+ */
+function nativasDoComercial(): NativeTool[] {
+  return [buscarConhecimento, transferirParaHumano, ...FERRAMENTAS_COMERCIAIS]
+}
+
+/** Comercial: as chaves da aba Ferramentas. "qualificar_leads" liga as 4 ferramentas do funil juntas. */
+export const CHAVE_FUNIL_COMERCIAL = 'qualificar_leads'
+/** Nome e explicacao da chave do funil (aba Ferramentas e MCP usam os mesmos). */
+export const ROTULO_FUNIL_COMERCIAL = 'Qualificar e encaminhar leads'
+export const AJUDA_FUNIL_COMERCIAL =
+  'A IA registra o interesse, qualifica com as perguntas de CRM › Oportunidades › "Qualificação e especialistas" e passa o lead qualificado para o especialista.'
+export const NATIVAS_COMERCIAIS_TELA = ['buscar_conhecimento', 'transferir_para_humano', CHAVE_FUNIL_COMERCIAL]
+export const DEFAULT_NATIVE_TOOLS_COMERCIAL = NATIVAS_COMERCIAIS_TELA
+
+/** Comercial: chaves ligadas na tela (sem expandir o funil). */
+export function nativasEscolhidasComercial(settings: unknown): string[] {
+  const s = settings && typeof settings === 'object' ? (settings as Record<string, unknown>) : {}
+  const list = s.ai_native_tools
+  if (!Array.isArray(list)) return DEFAULT_NATIVE_TOOLS_COMERCIAL
+  return list.filter((n): n is string => typeof n === 'string' && NATIVAS_COMERCIAIS_TELA.includes(n))
 }
 
 /** Nativas ligadas pro restaurante (Company.settings.ai_native_tools). */
 export function enabledNativeNames(settings: unknown): string[] {
+  // Comercial: as chaves da tela, com o funil expandido nas 4 ferramentas.
+  if (tipoNegocio(settings) === 'comercial') {
+    return nativasEscolhidasComercial(settings).flatMap((n) => (n === CHAVE_FUNIL_COMERCIAL ? [...FERRAMENTAS_DO_FUNIL] : [n]))
+  }
   const s = settings && typeof settings === 'object' ? (settings as Record<string, unknown>) : {}
   const list = s.ai_native_tools
   if (!Array.isArray(list)) return DEFAULT_NATIVE_TOOLS

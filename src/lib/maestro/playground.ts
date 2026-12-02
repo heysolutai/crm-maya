@@ -26,7 +26,11 @@ import { montarSystemPrompt } from './prompt'
 import { lerSilencio } from './silencio'
 import { proximoPassoDaColeta } from '@/lib/ai-tools/native'
 import { regrasDaIA, respostaParaIA } from '@/lib/solicitacoes/servico'
-import { REGRA_ATENDIMENTO_PADRAO, REGRA_EVENTO_PADRAO } from '@/lib/solicitacoes/regras-padrao'
+import { REGRA_ATENDIMENTO_PADRAO, REGRA_ESPECIALISTA_PADRAO, REGRA_EVENTO_PADRAO } from '@/lib/solicitacoes/regras-padrao'
+import { tipoNegocio, type TipoNegocio } from '@/lib/tipoNegocio'
+import { tipoDaEmpresa } from '@/lib/tipoNegocio.server'
+import { lerQualificacao } from '@/lib/comercial/qualificacao'
+import { preencherResposta } from '@/lib/solicitacoes/funis'
 
 /**
  * Playground do Maestro ("Testar a IA"): o MESMO prompt, modelo e ferramentas
@@ -49,7 +53,80 @@ export const SO_EM_CONVERSA = new Set([
   'encaminhar_para_eventos',
   'apresentar_evento_personalizado',
   'registrar_reserva',
+  // Comercial (SDR): o card do lead so existe numa conversa de verdade.
+  'registrar_interesse',
+  'atualizar_qualificacao',
+  'encaminhar_para_especialista',
+  'marcar_fora_do_perfil',
+  'apresentar_oferta',
 ])
+
+/**
+ * Comercial: o que as ferramentas do funil devolvem no teste. Sem card de
+ * verdade, a trava das perguntas obrigatorias nao roda aqui (roda na conversa
+ * real); o resto e o mesmo texto que a IA receberia.
+ */
+async function simularFunilComercial(
+  companyId: string,
+  tool: Pick<ResolvedTool, 'name' | 'label'>,
+  args: Record<string, string | number | boolean>,
+  cliente: ClienteDoTeste | null,
+  empresa: { nome: string; settings: unknown }
+): Promise<{ texto: string; encerra: boolean } | null> {
+  const nome = primeiroNomeDoCliente(cliente?.nome) ?? ''
+  const categoria = typeof args.categoria === 'string' ? args.categoria : ''
+  switch (tool.name) {
+    case 'registrar_interesse':
+      return {
+        texto: 'Interesse registrado. Siga a conversa normalmente, com a qualificação do roteiro; não comente isso com o lead.',
+        encerra: false,
+      }
+    case 'atualizar_qualificacao': {
+      const duvida = typeof args.duvidas === 'string' && args.duvidas.trim()
+      return {
+        texto: [
+          'Gravado no card.',
+          duvida ? 'Diga ao lead que o especialista vai responder essa dúvida e siga a conversa (não transfira por isso).' : null,
+          'Siga a qualificação do roteiro; com as obrigatórias respondidas, pergunte se ficou alguma dúvida e se pode passar o contato para o especialista.',
+        ]
+          .filter(Boolean)
+          .join(' '),
+        encerra: false,
+      }
+    }
+    case 'marcar_fora_do_perfil': {
+      const q = lerQualificacao(empresa.settings)
+      const mensagem = preencherResposta(q.mensagemForaDoPerfil, { nome, empresa: empresa.nome, restaurante: empresa.nome })
+      return {
+        texto: mensagem
+          ? `Lead marcado como fora do perfil. Despeça-se com base nesta mensagem, adaptando ao contexto sem mudar o sentido: "${mensagem}". Se ele continuar com dúvidas sobre a empresa, responda normalmente; não reabra a qualificação.`
+          : 'Lead marcado como fora do perfil. Despeça-se com educação.',
+        encerra: false,
+      }
+    }
+    case 'apresentar_oferta': {
+      const regras = (await regrasDaIA(companyId)).filter((r) => r.funnel === 'eventos' && r.flowMode === 'apresentar')
+      const regra = regras.find((r) => r.key === categoria) ?? regras[0]
+      if (!regra?.introMessage.trim()) return null
+      const fotos = regra.introImages.length
+      return {
+        texto: `A apresentação foi enviada ao lead${fotos ? ` com ${fotos === 1 ? '1 foto' : `${fotos} fotos`}` : ''}: "${regra.introMessage.trim()}". Não repita a apresentação. Siga com a qualificação do roteiro.`,
+        encerra: false,
+      }
+    }
+    case 'encaminhar_para_especialista': {
+      const especialistas = (await regrasDaIA(companyId)).filter((r) => r.funnel === 'eventos')
+      const regra =
+        especialistas.find((r) => r.key === categoria) ??
+        especialistas.find((r) => r.key === REGRA_ESPECIALISTA_PADRAO) ??
+        especialistas[0]
+      if (!regra) return null
+      const resumo = typeof args.resumo === 'string' ? args.resumo : null
+      return { texto: respostaParaIA(regra, { nome, resumo, restaurante: empresa.nome }, 'comercial'), encerra: regra.pauseAi }
+    }
+  }
+  return null
+}
 
 /**
  * Simulação fiel às regras de encaminhamento do restaurante: a IA do teste
@@ -65,6 +142,15 @@ async function simularEncaminhamento(
 ): Promise<{ texto: string; encerra: boolean }> {
   const categoria = typeof args.categoria === 'string' ? args.categoria : ''
   try {
+    const dadosEmpresa = await prisma.company.findUnique({ where: { id: companyId }, select: { name: true, tradeName: true, settings: true } })
+    const tipo: TipoNegocio = tipoNegocio(dadosEmpresa?.settings)
+    if (tipo === 'comercial') {
+      const sim = await simularFunilComercial(companyId, tool, args, cliente, {
+        nome: dadosEmpresa?.tradeName || dadosEmpresa?.name || '',
+        settings: dadosEmpresa?.settings ?? null,
+      })
+      if (sim) return sim
+    }
     const regras = await regrasDaIA(companyId)
     if (tool.name === 'apresentar_evento_personalizado') {
       const comApresentacao = regras.filter((r) => r.funnel === 'eventos' && r.flowMode === 'apresentar')
@@ -83,11 +169,10 @@ async function simularEncaminhamento(
       const padrao = funil === 'atendimento' ? REGRA_ATENDIMENTO_PADRAO : REGRA_EVENTO_PADRAO
       const regra = doFunil.find((r) => r.key === categoria) ?? doFunil.find((r) => r.key === padrao) ?? doFunil[0]
       if (regra) {
-        const empresa = await prisma.company.findUnique({ where: { id: companyId }, select: { name: true, tradeName: true } })
         const resumo = typeof args.resumo === 'string' ? args.resumo : typeof args.motivo === 'string' ? args.motivo : null
         const nome = primeiroNomeDoCliente(cliente?.nome)
         return {
-          texto: `${respostaParaIA(regra, { nome, resumo, restaurante: empresa?.tradeName || empresa?.name || null })}`,
+          texto: `${respostaParaIA(regra, { nome, resumo, restaurante: dadosEmpresa?.tradeName || dadosEmpresa?.name || null }, tipo)}`,
           encerra: regra.pauseAi,
         }
       }
@@ -435,13 +520,14 @@ export async function prontidaoPlayground(p: {
 }): Promise<ProntidaoPlayground> {
   const agente = await carregarAgente(p.companyId, p.agentId)
   const config = configDoTeste(agente, p.modelo)
-  const [chave, inbox, tools, empresa] = await Promise.all([
+  const [chave, inbox, tools, empresa, tipo] = await Promise.all([
     resolverChave(agente, p.companyId, config.fornecedor),
     escolherInbox(p.companyId, agente.id, p.inboxId),
     listCompanyTools(p.companyId, { agentId: agente.id }),
     p.superAdmin
       ? prisma.company.findFirst({ where: { id: p.companyId }, select: { name: true, tradeName: true } })
       : Promise.resolve(null),
+    tipoDaEmpresa(p.companyId),
   ])
 
   const avisos: string[] = []
@@ -496,8 +582,9 @@ export async function prontidaoPlayground(p: {
             empresaNome: empresa?.tradeName || empresa?.name || '',
             clienteNome: 'Cliente Teste',
             codigoConversa: null,
-            capacidades: buildCapabilitiesPrompt(tools),
+            capacidades: buildCapabilitiesPrompt(tools, { tipo }),
             primeiraResposta: true,
+            tipo,
           }),
         }
       : {}),
@@ -537,11 +624,12 @@ export async function simularTurno(p: {
   }
 
   const [empresa, inbox, tools] = await Promise.all([
-    prisma.company.findFirst({ where: { id: p.companyId }, select: { name: true, tradeName: true } }),
+    prisma.company.findFirst({ where: { id: p.companyId }, select: { name: true, tradeName: true, settings: true } }),
     escolherInbox(p.companyId, agente.id, p.inboxId),
     listCompanyTools(p.companyId, { agentId: agente.id }),
   ])
   const inboxId = inbox?.id ?? null
+  const tipo = tipoNegocio(empresa?.settings)
 
   const system = montarSystemPrompt({
     config,
@@ -550,9 +638,10 @@ export async function simularTurno(p: {
     // sem nome, igual a um WhatsApp sem nome no perfil (ver nomeCliente.ts).
     clienteNome: p.cliente?.nome?.trim() || null,
     codigoConversa: null,
-    capacidades: buildCapabilitiesPrompt(tools),
+    capacidades: buildCapabilitiesPrompt(tools, { tipo }),
     // Mesma regra do atendimento real: a saudação só na primeira resposta.
     primeiraResposta: !historico.some((m) => m.role === 'assistant'),
+    tipo,
   })
 
   // Uma entrada por chamada, na ordem em que o modelo pede (o llm executa uma

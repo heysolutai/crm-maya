@@ -10,6 +10,10 @@ import { parseConfigFields } from './secrets'
 import type { ConfigField, FunctionDefinition, PostAction, ToolParam } from './types'
 import { registrarAvaliacaoAtrasada } from './avaliacao-atrasada'
 import { avaliacaoLigada } from '@/lib/avaliacao/ciclo'
+import { tipoNegocio, type TipoNegocio } from '@/lib/tipoNegocio'
+import { lerQualificacao } from '@/lib/comercial/qualificacao'
+import { roteiroAtendimentoComercial, roteiroOportunidades } from '@/lib/comercial/roteiro'
+import { apresentarOferta } from './comercial'
 
 /** Ferramenta pronta pra executar, nativa ou de integracao. */
 export interface ResolvedTool {
@@ -216,8 +220,9 @@ export async function listCompanyTools(
         }),
   ])
 
+  const tipo = tipoNegocio(company?.settings)
   const tools: ResolvedTool[] = enabledNativeNames(company?.settings)
-    .map((n) => getNativeTool(n))
+    .map((n) => getNativeTool(n, tipo))
     .filter((t): t is NativeTool => !!t)
     .map(fromNative)
 
@@ -230,7 +235,75 @@ export async function listCompanyTools(
   // Com uma ferramenta de reserva de integracao ligada, a nativa
   // "registrar_reserva" so confundiria a IA (duas formas de reservar).
   const temReservaExterna = tools.some((t) => t.source === 'integration' && t.http?.postActions.some((a) => a.type === 'registrar_reserva'))
-  return comRegrasDeEncaminhamento(companyId, temReservaExterna ? tools.filter((t) => t.name !== 'registrar_reserva') : tools)
+  const semDuplicar = temReservaExterna ? tools.filter((t) => t.name !== 'registrar_reserva') : tools
+  if (tipo === 'comercial') return comRegrasComerciais(companyId, semDuplicar, company?.settings)
+  return comRegrasDeEncaminhamento(companyId, semDuplicar)
+}
+
+/**
+ * Comercial (SDR): o funil ganha os especialistas (regras do funil de
+ * oportunidades) como lista fechada e o roteiro da qualificacao; o transferir
+ * ganha as regras de atendimento. Sem criterio de "fora do perfil", a IA nao
+ * desqualifica sozinha (a ferramenta nem e oferecida). Falha ao ler as regras:
+ * segue com as ferramentas como estao.
+ */
+async function comRegrasComerciais(companyId: string, tools: ResolvedTool[], settings: unknown): Promise<ResolvedTool[]> {
+  const temFunil = tools.some((t) => t.name === 'encaminhar_para_especialista')
+  if (!temFunil && !tools.some((t) => t.name === 'transferir_para_humano')) return tools
+  let regras: Awaited<ReturnType<typeof regrasDaIA>>
+  try {
+    regras = await regrasDaIA(companyId)
+  } catch (err) {
+    console.error('[ai-tools] falha ao ler as regras de encaminhamento (comercial):', (err as Error)?.message)
+    return tools
+  }
+  const q = lerQualificacao(settings)
+  const temForaDoPerfil = !!q.foraDoPerfil.trim()
+  const temBase = tools.some((t) => t.name === 'buscar_conhecimento')
+  const especialistas = regras.filter((r) => r.funnel === 'eventos')
+  const atendimento = regras.filter((r) => r.funnel === 'atendimento')
+  // Apresentacao so vale com texto cadastrado.
+  const comApresentacao = especialistas.filter((r) => r.flowMode === 'apresentar' && r.introMessage.trim())
+  const noRoteiro = especialistas.map((r) => (r.flowMode === 'apresentar' && !r.introMessage.trim() ? { ...r, flowMode: 'coletar' } : r))
+  const chaves = especialistas.map((r) => r.key)
+
+  const resultado = tools
+    .filter((t) => t.name !== 'marcar_fora_do_perfil' || temForaDoPerfil)
+    .map((t) => {
+      if (t.name === 'encaminhar_para_especialista') {
+        return {
+          ...t,
+          parameters: t.parameters.map((p) => (p.key === 'categoria' && chaves.length ? { ...p, enum: chaves, required: true } : p)),
+          roteiro: roteiroOportunidades(q, noRoteiro, { temBase, temForaDoPerfil }),
+        }
+      }
+      if (t.name === 'registrar_interesse' && chaves.length) {
+        return { ...t, parameters: t.parameters.map((p) => (p.key === 'categoria' ? { ...p, enum: chaves } : p)) }
+      }
+      if (t.name === 'transferir_para_humano' && atendimento.length) {
+        return {
+          ...t,
+          parameters: t.parameters.map((p) => (p.key === 'categoria' ? { ...p, enum: atendimento.map((r) => r.key), required: true } : p)),
+          roteiro: roteiroAtendimentoComercial(atendimento),
+        }
+      }
+      return t
+    })
+
+  if (temFunil && comApresentacao.length) {
+    const base = fromNative(apresentarOferta)
+    resultado.push({
+      ...base,
+      parameters: base.parameters.map((p) => (p.key === 'categoria' ? { ...p, enum: comApresentacao.map((r) => r.key) } : p)),
+    })
+  }
+  return resultado
+}
+
+/** Comercial: "Apresentar a oferta" vale se o funil estiver ligado (ela nao tem chave propria). */
+async function apresentarOfertaLigada(companyId: string): Promise<boolean> {
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { settings: true } })
+  return tipoNegocio(company?.settings) === 'comercial' && enabledNativeNames(company?.settings).includes('encaminhar_para_especialista')
 }
 
 /**
@@ -296,10 +369,16 @@ export async function resolveCompanyTool(companyId: string, name: string): Promi
   if (name === apresentarEventoPersonalizado.name) {
     return (await apresentarLigada(companyId)) ? fromNative(apresentarEventoPersonalizado) : null
   }
-  const native = getNativeTool(name)
+  if (name === apresentarOferta.name) {
+    return (await apresentarOfertaLigada(companyId)) ? fromNative(apresentarOferta) : null
+  }
+  // Nativa do restaurante ou do Comercial: so executa se existir no tipo da
+  // empresa E estiver ligada (restaurante nunca executa as do funil comercial).
+  const native = getNativeTool(name) ?? getNativeTool(name, 'comercial')
   if (native) {
     const company = await prisma.company.findUnique({ where: { id: companyId }, select: { settings: true } })
-    return enabledNativeNames(company?.settings).includes(name) ? fromNative(native) : null
+    const daEmpresa = getNativeTool(name, tipoNegocio(company?.settings))
+    return daEmpresa && enabledNativeNames(company?.settings).includes(name) ? fromNative(daEmpresa) : null
   }
   const tool = await prisma.integrationTool.findFirst({
     where: { name, isActive: true, integration: { isActive: true } },
@@ -322,7 +401,8 @@ export async function resolveCompanyTool(companyId: string, name: string): Promi
  */
 export async function resolveToolForTest(companyId: string, name: string): Promise<ResolvedTool | null> {
   if (name === apresentarEventoPersonalizado.name) return fromNative(apresentarEventoPersonalizado)
-  const native = getNativeTool(name)
+  if (name === apresentarOferta.name) return fromNative(apresentarOferta)
+  const native = getNativeTool(name) ?? getNativeTool(name, 'comercial')
   if (native) return fromNative(native)
   const tool = await prisma.integrationTool.findUnique({ where: { name }, include: { integration: true } })
   if (!tool) return null
@@ -349,8 +429,8 @@ export function toFunctions(tools: ResolvedTool[]): FunctionDefinition[] {
  * roteiro de quando e como usar cada ferramenta ligada (src/lib/ai-tools/roteiro.ts).
  * n8n: o roteiro congelado da v1.77 (roteiro-n8n.ts), para o motor n8n ficar intacto.
  */
-export function buildCapabilitiesPrompt(tools: ResolvedTool[], opcoes: { n8n?: boolean } = {}): string {
-  return opcoes.n8n ? montarRoteiroN8n(tools) : montarRoteiro(tools)
+export function buildCapabilitiesPrompt(tools: ResolvedTool[], opcoes: { n8n?: boolean; tipo?: TipoNegocio } = {}): string {
+  return opcoes.n8n ? montarRoteiroN8n(tools) : montarRoteiro(tools, { tipo: opcoes.tipo })
 }
 
 export { NATIVE_TOOLS }

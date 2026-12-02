@@ -15,6 +15,7 @@ import { useIntegrations } from '@/components/integrations/useIntegrations';
 import type { IntegrationsState } from '@/components/integrations/types';
 import { McpModePanel } from './McpModePanel';
 import { useToolMode, type ToolModeState } from './useToolMode';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 
 interface Props {
   /** Conexão (WhatsApp) em que a pessoa está. */
@@ -107,6 +108,8 @@ function Bloco({
 export function ToolsTab({ inboxId, agentId }: Props) {
   const { data, isLoading, isError, refetch, isFetching } = useIntegrations();
   const { query: modoQuery, trocarModo } = useToolMode(agentId);
+  const { comercial } = useTipoNegocio();
+  const casa = comercial ? 'da empresa' : 'do restaurante';
   // Aberto/fechado escolhido pela pessoa; sem escolha, aberto = ligado.
   const [abertos, setAbertos] = useState<Partial<Record<ModoExterno, boolean>>>({});
 
@@ -153,7 +156,7 @@ export function ToolsTab({ inboxId, agentId }: Props) {
     trocarModo.isPending && (trocarModo.variables === m || (trocarModo.variables === 'none' && estado?.modo === m));
 
   const notaVariosWhatsApp = variosWhatsApp && (
-    <p className="px-4 py-3 text-xs text-muted-foreground sm:px-6">Estas opções valem para todos os WhatsApp do restaurante.</p>
+    <p className="px-4 py-3 text-xs text-muted-foreground sm:px-6">Estas opções valem para todos os WhatsApp {casa}.</p>
   );
 
   return (
@@ -161,7 +164,7 @@ export function ToolsTab({ inboxId, agentId }: Props) {
       {!data.canEdit && (
         <Alert>
           <Info className="h-4 w-4" />
-          <AlertDescription>Só o administrador do restaurante pode mudar estas opções.</AlertDescription>
+          <AlertDescription>Só o administrador {casa} pode mudar estas opções.</AlertDescription>
         </Alert>
       )}
 
@@ -189,7 +192,7 @@ export function ToolsTab({ inboxId, agentId }: Props) {
           <Bloco
             icon={Wrench}
             titulo="Ferramentas (function calls)"
-            dica="Sistemas que o suporte conecta, como o de reservas."
+            dica={comercial ? 'Sistemas que o suporte conecta, como um CRM ou um catálogo.' : 'Sistemas que o suporte conecta, como o de reservas.'}
             ligado={modo === 'function_calls'}
             salvando={salvando('function_calls')}
             podeMudar={data.canEdit && !trocarModo.isPending}

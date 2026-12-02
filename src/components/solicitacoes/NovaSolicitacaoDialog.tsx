@@ -10,7 +10,8 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useAcoesSolicitacao, useRegrasEncaminhamento } from '@/hooks/useSolicitacoes';
-import { FUNIS, type Funil } from '@/lib/solicitacoes/funis';
+import { funisDoTipo, type Funil } from '@/lib/solicitacoes/funis';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 
 interface Props {
   open: boolean;
@@ -29,6 +30,7 @@ function mascara(v: string): string {
 
 /** A equipe registra um pedido que chegou por fora da IA (telefone, Instagram, balcão). */
 export function NovaSolicitacaoDialog({ open, onOpenChange, funil }: Props) {
+  const { comercial, tipo } = useTipoNegocio();
   const { criar } = useAcoesSolicitacao();
   const { lista } = useRegrasEncaminhamento();
   const categorias = (lista.data ?? []).filter((r) => r.funnel === funil && !r.isSystem && r.isActive);
@@ -72,7 +74,10 @@ export function NovaSolicitacaoDialog({ open, onOpenChange, funil }: Props) {
       <DialogContent className="sm:max-w-[480px]">
         <DialogHeader>
           <DialogTitle>Nova solicitação</DialogTitle>
-          <DialogDescription>{FUNIS[funil].label}: para pedidos que chegaram por telefone, Instagram ou no balcão.</DialogDescription>
+          <DialogDescription>
+            {funisDoTipo(tipo)[funil].label}:{' '}
+            {comercial ? 'para leads que chegaram por telefone, Instagram, indicação ou outro canal.' : 'para pedidos que chegaram por telefone, Instagram ou no balcão.'}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">

@@ -17,10 +17,15 @@ interface Props {
   solicitacaoId: string;
   /** Pergunta sugerida (o resumo da IA). */
   pergunta: string;
+  /**
+   * Comercial: a dúvida pendente do card que esta resposta cobre (sai da lista
+   * do card). Com ela, não há "marcar como resolvida" (a oportunidade segue).
+   */
+  duvida?: string;
 }
 
 /** A dúvida que a IA não soube vira pergunta e resposta da base: na próxima, a IA responde sozinha. */
-export function ConhecimentoDialog({ open, onOpenChange, solicitacaoId, pergunta: sugerida }: Props) {
+export function ConhecimentoDialog({ open, onOpenChange, solicitacaoId, pergunta: sugerida, duvida }: Props) {
   const { adicionarConhecimento } = useAcoesSolicitacao();
   const [pergunta, setPergunta] = useState(sugerida);
   const [resposta, setResposta] = useState('');
@@ -28,7 +33,13 @@ export function ConhecimentoDialog({ open, onOpenChange, solicitacaoId, pergunta
 
   const enviar = async () => {
     try {
-      const r = await adicionarConhecimento.mutateAsync({ id: solicitacaoId, pergunta, resposta, resolver });
+      const r = await adicionarConhecimento.mutateAsync({
+        id: solicitacaoId,
+        pergunta,
+        resposta,
+        resolver: duvida ? false : resolver,
+        ...(duvida ? { duvida } : {}),
+      });
       toast.success(
         r.indexada
           ? 'Pronto! A IA já sabe responder essa pergunta.'
@@ -68,10 +79,12 @@ export function ConhecimentoDialog({ open, onOpenChange, solicitacaoId, pergunta
               autoFocus
             />
           </div>
-          <label className="flex cursor-pointer items-center gap-2 text-sm">
-            <Checkbox checked={resolver} onCheckedChange={(v) => setResolver(v === true)} />
-            Marcar esta solicitação como resolvida
-          </label>
+          {!duvida && (
+            <label className="flex cursor-pointer items-center gap-2 text-sm">
+              <Checkbox checked={resolver} onCheckedChange={(v) => setResolver(v === true)} />
+              Marcar esta solicitação como resolvida
+            </label>
+          )}
         </div>
 
         <DialogFooter>

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { Prisma, type CompanyFaq, type HandoffRule } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
@@ -5,9 +6,12 @@ import { indexFaq, unindexFaq } from '@/lib/ai/faq-indexer'
 import { camposDaRegra, chaveDaRegra, telefonesSchema } from '@/lib/solicitacoes/api'
 import { listarRegras } from '@/lib/solicitacoes/servico'
 import { limparCacheEquipe } from '@/lib/solicitacoes/avisos'
-import { enabledNativeNames, NATIVE_TOOLS, NATIVE_TOOL_NAMES } from '@/lib/ai-tools/native'
+import { CHAVE_FUNIL_COMERCIAL, enabledNativeNames, getNativeTool, nativasEscolhidasComercial, NATIVAS_COMERCIAIS_TELA, NATIVE_TOOLS, NATIVE_TOOL_NAMES, ROTULO_FUNIL_COMERCIAL } from '@/lib/ai-tools/native'
 import { listCompanyTools, modoDe } from '@/lib/ai-tools/registry'
 import { desfazerDaAgenda } from '@/lib/agenda/servico'
+import { funisDoTipo } from '@/lib/solicitacoes/funis'
+import { rotuloDoTipo, tipoNegocio, type TipoNegocio } from '@/lib/tipoNegocio'
+import { lerQualificacao, qualificacaoSchema, type QualificacaoComercial } from '@/lib/comercial/qualificacao'
 
 /**
  * Configuracao do restaurante que o MCP do Hermes altera: base de
@@ -36,7 +40,7 @@ export class ErroConfig extends Error {
 
 export interface ResultadoAlteracao {
   simulado: boolean
-  entidade: 'faq' | 'regra' | 'ferramentas' | 'agenda' | 'agenda_categoria'
+  entidade: 'faq' | 'regra' | 'ferramentas' | 'agenda' | 'agenda_categoria' | 'qualificacao'
   acao: string
   id: string | null
   antes: Record<string, unknown> | null
@@ -257,6 +261,32 @@ export const GUIA_REGRA: { nome: string; campo: keyof HandoffRule; explicacao: s
   { nome: 'ativa', campo: 'isActive', explicacao: 'Liga ou desliga a regra (desligada, a IA não usa).' },
 ]
 
+/**
+ * Comercial (SDR): o funil 'eventos' e o de Oportunidades (cada regra e um
+ * especialista que recebe o lead qualificado). Mesmos campos; so mudam os
+ * exemplos e as variaveis da explicacao.
+ */
+const GUIA_REGRA_COMERCIAL: Partial<Record<string, string>> = {
+  nome: 'Nome da categoria (no funil de Oportunidades, o especialista ou a equipe que recebe o lead). 2 a 60 caracteres. Ex.: "Especialista em planos empresariais".',
+  quando_nao_usar:
+    'NÃO-GATILHO: o que parece, mas não é (evita encaminhar errado). Ex.: "Cliente atual pedindo suporte vai para atendimento humano". Até 1000.',
+  exemplos: 'Frases de lead que disparam a regra (até 10, 200 caracteres cada).',
+  dados_a_coletar:
+    'Dados para o especialista (até 8, 60 caracteres cada). No funil de Oportunidades são pedidos só depois da qualificação, numa mensagem só, em lista numerada. As perguntas de qualificação ficam em alterar_qualificacao, não aqui.',
+  frase_pedido_dados: 'Frase que abre o pedido de dados, antes da lista, no tom da empresa (vazio = a padrão). Até 500.',
+  caminho:
+    '"coletar" = sem apresentação. "apresentar" = logo depois do interesse, a IA manda a apresentação da oferta (texto e, se houver, fotos) e segue com a qualificação.',
+  resposta_final: 'O que a IA diz ao lead depois de encaminhar, com a identidade da empresa. Variáveis: {nome}, {resumo}, {empresa}. Até 1000.',
+  pausar_ia: 'true = depois de encaminhar, a conversa fica com o especialista/equipe e a IA para de responder esse lead.',
+}
+
+function guiaDoTipo(tipo: TipoNegocio) {
+  return GUIA_REGRA.map(({ nome, explicacao }) => ({
+    nome,
+    explicacao: (tipo === 'comercial' && GUIA_REGRA_COMERCIAL[nome]) || explicacao,
+  }))
+}
+
 /** Campos de regra pelo nome do MCP, com a validacao da tela. */
 const camposRegraMcp = {
   nome: camposDaRegra.name,
@@ -326,14 +356,21 @@ function conferirCaminho(foto: Record<string, unknown>) {
 }
 
 export async function listarRegrasMcp(companyId: string) {
-  const [regras, avisos] = await Promise.all([
+  const [regras, avisos, empresa] = await Promise.all([
     listarRegras(companyId),
     prisma.handoffNotify.findMany({
       where: { companyId },
       select: { funnel: true, enabled: true, phones: true, inbox: { select: { displayName: true, instanceName: true } } },
     }),
+    prisma.company.findFirst({ where: { id: companyId }, select: { settings: true } }),
   ])
+  const negocio = tipoNegocio(empresa?.settings)
+  const funis = funisDoTipo(negocio)
   return {
+    /** Tipo de negocio (os rotulos dos funis mudam; as chaves 'eventos'/'atendimento' nao). */
+    negocio,
+    negocioRotulo: rotuloDoTipo(negocio),
+    funis: { eventos: funis.eventos.label, atendimento: funis.atendimento.label },
     regras: regras.map((r) => ({ id: r.id, versao: versaoDe(r.updatedAt), ...fotoRegra(r) })),
     avisosDoFunil: avisos.map((a) => ({
       funil: a.funnel,
@@ -341,7 +378,7 @@ export async function listarRegrasMcp(companyId: string) {
       numeros: a.phones,
       enviadoPor: a.inbox ? a.inbox.displayName || a.inbox.instanceName : null,
     })),
-    guia: GUIA_REGRA.map(({ nome, explicacao }) => ({ nome, explicacao })),
+    guia: guiaDoTipo(negocio),
   }
 }
 
@@ -475,9 +512,38 @@ const MODO_EXPLICADO: Record<string, string> = {
   none: 'sem ferramentas externas: só as nativas',
 }
 
+/** Comercial: a chave da tela que liga as 4 ferramentas do funil de uma vez. */
+const FUNIL_COMERCIAL_NA_LISTA = {
+  rotulo: ROTULO_FUNIL_COMERCIAL,
+  oQueFaz:
+    'Liga o funil de Oportunidades: a IA registra o interesse, grava a qualificação, encaminha o lead qualificado ao especialista e marca quem está fora do perfil.',
+}
+
+/** Chaves nativas ligadas como aparecem na tela (Comercial: o funil e uma chave so). */
+function nativasLigadas(settings: unknown, negocio: TipoNegocio): string[] {
+  return negocio === 'comercial' ? nativasEscolhidasComercial(settings) : enabledNativeNames(settings)
+}
+
+/** Chaves que existem no tipo de negocio. */
+function nativasDoTipo(negocio: TipoNegocio): string[] {
+  return negocio === 'comercial' ? NATIVAS_COMERCIAIS_TELA : NATIVE_TOOL_NAMES
+}
+
+function nativasNaLista(negocio: TipoNegocio, ligadas: string[]) {
+  if (negocio !== 'comercial') {
+    return NATIVE_TOOLS.map((t) => ({ nome: t.name, rotulo: t.label, oQueFaz: t.help, ligada: ligadas.includes(t.name) }))
+  }
+  return NATIVAS_COMERCIAIS_TELA.map((nome) => {
+    if (nome === CHAVE_FUNIL_COMERCIAL) return { nome, ...FUNIL_COMERCIAL_NA_LISTA, ligada: ligadas.includes(nome) }
+    const t = getNativeTool(nome, 'comercial')
+    return { nome, rotulo: t?.label ?? nome, oQueFaz: t?.help ?? '', ligada: ligadas.includes(nome) }
+  })
+}
+
 export async function listarFerramentas(companyId: string, agentId: string | null) {
   const empresa = await prisma.company.findFirst({ where: { id: companyId }, select: { settings: true } })
-  const ligadas = enabledNativeNames(empresa?.settings)
+  const negocio = tipoNegocio(empresa?.settings)
+  const ligadas = nativasLigadas(empresa?.settings, negocio)
   const agente = agentId
     ? await prisma.aiAgent.findFirst({ where: { id: agentId, companyId }, select: { id: true, name: true, toolMode: true } })
     : null
@@ -486,7 +552,9 @@ export async function listarFerramentas(companyId: string, agentId: string | nul
   const recebe = await listCompanyTools(companyId, { agentId: agente?.id ?? null })
   return {
     versao: [...ligadas].sort().join(','),
-    nativas: NATIVE_TOOLS.map((t) => ({ nome: t.name, rotulo: t.label, oQueFaz: t.help, ligada: ligadas.includes(t.name) })),
+    negocio,
+    negocioRotulo: rotuloDoTipo(negocio),
+    nativas: nativasNaLista(negocio, ligadas),
     ...(agente
       ? { agente: { id: agente.id, nome: agente.name, modo: modoDe(agente.toolMode), modoExplicado: MODO_EXPLICADO[modoDe(agente.toolMode)] } }
       : {}),
@@ -499,21 +567,30 @@ export const alterarFerramentasSchema = z.object({
   motivo: z.string().trim().min(3).max(300),
   simular: z.boolean().default(true),
   versao: z.string().max(500),
-  ligar: z.array(z.string().refine((n) => NATIVE_TOOL_NAMES.includes(n), 'Ferramenta nativa desconhecida')).max(20).default([]),
-  desligar: z.array(z.string().refine((n) => NATIVE_TOOL_NAMES.includes(n), 'Ferramenta nativa desconhecida')).max(20).default([]),
+  // A lista valida depende do tipo de negocio: conferida em alterarFerramentas.
+  ligar: z.array(z.string().refine((n) => NATIVE_TOOL_NAMES.includes(n) || NATIVAS_COMERCIAIS_TELA.includes(n), 'Ferramenta nativa desconhecida')).max(20).default([]),
+  desligar: z.array(z.string().refine((n) => NATIVE_TOOL_NAMES.includes(n) || NATIVAS_COMERCIAIS_TELA.includes(n), 'Ferramenta nativa desconhecida')).max(20).default([]),
 })
 export type EntradaFerramentas = z.infer<typeof alterarFerramentasSchema>
 
 export async function alterarFerramentas(companyId: string, e: EntradaFerramentas): Promise<ResultadoAlteracao> {
   const empresa = await prisma.company.findFirst({ where: { id: companyId }, select: { settings: true } })
   if (!empresa) throw new ErroConfig('Restaurante não encontrado.', 404)
-  const antesLista = enabledNativeNames(empresa.settings)
+  const negocio = tipoNegocio(empresa.settings)
+  const validas = nativasDoTipo(negocio)
+  const fora = [...e.ligar, ...e.desligar].filter((n) => !validas.includes(n))
+  if (fora.length) {
+    throw new ErroConfig(
+      `Ferramenta nativa que não existe para ${rotuloDoTipo(negocio)}: ${fora.join(', ')}. Use: ${validas.join(', ')}.`
+    )
+  }
+  const antesLista = nativasLigadas(empresa.settings, negocio)
   if ([...antesLista].sort().join(',') !== e.versao) {
     throw new ErroConfig('As ferramentas mudaram depois da sua leitura. Leia de novo (listar_ferramentas) e refaça.', 409)
   }
   const ambos = e.ligar.filter((n) => e.desligar.includes(n))
   if (ambos.length) throw new ErroConfig(`Ligar e desligar a mesma ferramenta não dá: ${ambos.join(', ')}.`)
-  const depoisLista = NATIVE_TOOL_NAMES.filter((n) => (antesLista.includes(n) || e.ligar.includes(n)) && !e.desligar.includes(n))
+  const depoisLista = validas.filter((n) => (antesLista.includes(n) || e.ligar.includes(n)) && !e.desligar.includes(n))
   if (iguais([...antesLista].sort(), [...depoisLista].sort())) {
     throw new ErroConfig('As ferramentas já estão assim. Nada foi alterado.')
   }
@@ -717,11 +794,12 @@ export async function desfazerAlteracao(companyId: string, e: EntradaDesfazer): 
   if (c.entity === 'ferramentas') {
     const empresa = await prisma.company.findFirst({ where: { id: companyId }, select: { settings: true } })
     if (!empresa) throw new ErroConfig('Restaurante não encontrado.', 404)
-    const atualLista = enabledNativeNames(empresa.settings)
+    const negocio = tipoNegocio(empresa.settings)
+    const atualLista = nativasLigadas(empresa.settings, negocio)
     const depoisLista = Array.isArray(depois?.nativas) ? (depois!.nativas as string[]) : []
     const antesLista = Array.isArray(antes?.nativas) ? (antes!.nativas as string[]) : []
     if (!iguais([...atualLista].sort(), [...depoisLista].sort())) throw new ErroConfig(MUDOU_DEPOIS, 409)
-    const voltaLista = antesLista.filter((n) => NATIVE_TOOL_NAMES.includes(n))
+    const voltaLista = antesLista.filter((n) => nativasDoTipo(negocio).includes(n))
     if (e.simular) return { simulado: true, entidade: 'ferramentas', acao: 'desfazer', id: null, antes: { nativas: atualLista }, depois: { nativas: voltaLista } }
     const mudanca = await prisma.$transaction(async (tx) => {
       const n = await tx.company.updateMany({
@@ -738,5 +816,115 @@ export async function desfazerAlteracao(companyId: string, e: EntradaDesfazer): 
     return { simulado: false, entidade: 'ferramentas', acao: 'desfazer', id: null, antes: { nativas: atualLista }, depois: { nativas: voltaLista }, alteracaoId: mudanca.id }
   }
 
+  if (c.entity === 'qualificacao') {
+    const empresa = await prisma.company.findFirst({ where: { id: companyId }, select: { settings: true } })
+    if (!empresa) throw new ErroConfig('Empresa não encontrada.', 404)
+    if (tipoNegocio(empresa.settings) !== 'comercial') {
+      throw new ErroConfig('A qualificação vale só para empresas do tipo Comercial.', 409)
+    }
+    const atual = lerQualificacao(empresa.settings)
+    if (!depois || !iguais(atual, depois)) throw new ErroConfig(MUDOU_DEPOIS, 409)
+    const volta = qualificacaoSchema.safeParse(antes)
+    if (!volta.success) throw new ErroConfig('Sem o conteúdo anterior para voltar.', 409)
+    if (e.simular) return { simulado: true, entidade: 'qualificacao', acao: 'desfazer', id: null, antes: { ...atual }, depois: { ...volta.data } }
+    const mudanca = await gravarQualificacao(companyId, empresa.settings, atual, volta.data, 'desfazer', e.motivo, 'mcp', async (tx, nova) => {
+      await marcar(tx, nova)
+    })
+    return {
+      simulado: false,
+      entidade: 'qualificacao',
+      acao: 'desfazer',
+      id: null,
+      antes: { ...atual },
+      depois: { ...volta.data },
+      alteracaoId: mudanca.id,
+      versao: versaoDaQualificacao(volta.data),
+    }
+  }
+
   throw new ErroConfig('Tipo de alteração desconhecido.', 409)
+}
+
+// ─── Qualificacao do lead (Comercial) ───────────────────────────────────
+
+/** Marca de versao da qualificacao (o JSON nao tem updatedAt proprio). */
+export function versaoDaQualificacao(q: QualificacaoComercial): string {
+  return createHash('sha256').update(estavel(q)).digest('hex').slice(0, 16)
+}
+
+export interface OpcoesQualificacao {
+  /** Versao lida (GET). Ausente = sem conferencia (tela). */
+  versao?: string
+  /** true = so a previa (antes/depois), nada e gravado. */
+  simular?: boolean
+  motivo?: string
+  /** Quem alterou: 'mcp' (Hermes) ou 'tela'. */
+  origem: 'mcp' | 'tela'
+}
+
+/**
+ * Grava a qualificacao (settings.comercial.qualificacao) se o settings ainda
+ * esta como foi lido, junto com a ConfigChange (historico e desfazer).
+ */
+async function gravarQualificacao(
+  companyId: string,
+  settingsLidos: Prisma.JsonValue,
+  antes: QualificacaoComercial,
+  depois: QualificacaoComercial,
+  acao: string,
+  motivo: string,
+  origem: 'mcp' | 'tela',
+  depoisDeGravar?: (tx: Prisma.TransactionClient, nova: { id: string }) => Promise<void>
+) {
+  return prisma.$transaction(async (tx) => {
+    const settings = comoRecord(settingsLidos)
+    const comercial = { ...comoRecord(settings.comercial), qualificacao: depois }
+    const n = await tx.company.updateMany({
+      where: { id: companyId, settings: settingsIguais(settingsLidos) },
+      data: { settings: json({ ...settings, comercial }) },
+    })
+    if (n.count === 0) throw new ErroConfig('As configurações da empresa mudaram enquanto a alteração era gravada. Leia de novo.', 409)
+    const nova = await tx.configChange.create({
+      data: { companyId, entity: 'qualificacao', action: acao, before: json(antes), after: json(depois), reason: motivo, origin: origem },
+    })
+    if (depoisDeGravar) await depoisDeGravar(tx, nova)
+    return nova
+  })
+}
+
+/**
+ * Troca a qualificacao inteira (ja validada pelo qualificacaoSchema). So para
+ * empresa Comercial. Com `versao`, recusa se alguem mexeu depois da leitura.
+ */
+export async function alterarQualificacao(
+  companyId: string,
+  nova: QualificacaoComercial,
+  o: OpcoesQualificacao
+): Promise<ResultadoAlteracao> {
+  const empresa = await prisma.company.findFirst({ where: { id: companyId }, select: { settings: true } })
+  if (!empresa) throw new ErroConfig('Empresa não encontrada.', 404)
+  if (tipoNegocio(empresa.settings) !== 'comercial') {
+    throw new ErroConfig('A qualificação vale só para empresas do tipo Comercial.', 409)
+  }
+  const antes = lerQualificacao(empresa.settings)
+  if (o.versao && o.versao !== versaoDaQualificacao(antes)) {
+    throw new ErroConfig('A qualificação mudou depois da sua leitura. Leia de novo (ver_qualificacao) e refaça.', 409)
+  }
+  if (o.origem === 'mcp' && iguais(antes, nova)) {
+    throw new ErroConfig('Os valores enviados são iguais aos atuais. Nada foi alterado.')
+  }
+  if (o.simular) return { simulado: true, entidade: 'qualificacao', acao: 'editar', id: null, antes: { ...antes }, depois: { ...nova } }
+
+  const motivo = o.motivo?.trim() || (o.origem === 'tela' ? 'Alterado pela tela (CRM › Qualificação e especialistas)' : 'Alterado pelo MCP')
+  const mudanca = await gravarQualificacao(companyId, empresa.settings, antes, nova, 'editar', motivo, o.origem)
+  return {
+    simulado: false,
+    entidade: 'qualificacao',
+    acao: 'editar',
+    id: null,
+    antes: { ...antes },
+    depois: { ...nova },
+    alteracaoId: mudanca.id,
+    versao: versaoDaQualificacao(nova),
+  }
 }

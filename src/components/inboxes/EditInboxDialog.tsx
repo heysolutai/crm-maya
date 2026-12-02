@@ -19,6 +19,8 @@ import { toast } from 'sonner';
 import type { Inbox } from '@/hooks/useInboxes';
 
 interface Props {
+  /** Comercial (SDR): sem o campo de ID do restaurante (sistema de reservas). */
+  comercial?: boolean;
   open: boolean;
   onOpenChange: (v: boolean) => void;
   inbox: Inbox | null;
@@ -148,7 +150,7 @@ function CampoSecreto({
   );
 }
 
-export function EditInboxDialog({ open, onOpenChange, inbox, onSalvar, salvando }: Props) {
+export function EditInboxDialog({ open, onOpenChange, inbox, onSalvar, salvando, comercial = false }: Props) {
   const [nome, setNome] = useState('');
   const [telefone, setTelefone] = useState('');
   const [servidor, setServidor] = useState('');
@@ -227,6 +229,7 @@ export function EditInboxDialog({ open, onOpenChange, inbox, onSalvar, salvando 
             </div>
           </div>
 
+          {!comercial && (
           <div className="space-y-1.5">
             <Label className="text-xs">ID do restaurante</Label>
             <Input
@@ -239,6 +242,7 @@ export function EditInboxDialog({ open, onOpenChange, inbox, onSalvar, salvando 
               É por ele que as reservas criadas nesta caixa são vinculadas. Vazio desvincula.
             </p>
           </div>
+          )}
 
           <div className="space-y-1.5">
             <Label className="text-xs">Servidor</Label>

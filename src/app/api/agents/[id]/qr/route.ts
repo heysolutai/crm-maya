@@ -4,6 +4,7 @@ import { authenticate } from '@/lib/api/auth'
 import { getAdapter, hasAdapter } from '@/lib/channels/registry'
 import { isChannelType } from '@/lib/channels/types'
 import { respondToChannelError, clearAgentError } from '@/lib/channels/api-helpers'
+import { ehConexaoPendente } from '@/lib/channels/conectar-depois'
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -13,6 +14,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
     const agent = await prisma.inbox.findFirst({ where: { id, companyId } })
     if (!agent) return NextResponse.json({ error: 'Agente nao encontrado' }, { status: 404 })
+
+    // Comercial "Conectar depois": ainda sem instancia no provedor.
+    if (ehConexaoPendente(agent.channelConfig, agent.instanceApiKey)) {
+      return NextResponse.json(
+        {
+          error: 'Esta conexao ainda nao tem numero. Use "Conectar o numero agora" na aba Conexao da caixa de entrada.',
+          code: 'SEM_NUMERO',
+        },
+        { status: 409 }
+      )
+    }
 
     if (!isChannelType(agent.channelType) || !hasAdapter(agent.channelType as any)) {
       return NextResponse.json({ error: 'Canal sem adapter', code: 'NO_ADAPTER' }, { status: 400 })

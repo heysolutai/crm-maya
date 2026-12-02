@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { authenticate } from '@/lib/api/auth'
 import { handleApiError } from '@/lib/api/errors'
+import { Prisma } from '@prisma/client'
+import { CHAVES_PROTEGIDAS, manterChavesProtegidas } from '@/lib/tipoNegocio'
 
 const updateCompanySchema = z.object({
   id: z.string().uuid('Invalid id format'),
@@ -84,6 +86,18 @@ export async function PUT(req: NextRequest) {
     if (!isSuperAdmin) {
       delete (updates as any).subscriptionStatus
       delete (updates as any).isActive
+    }
+
+    // settings aqui SUBSTITUI o JSON inteiro: o tipo de negocio e a qualificacao
+    // comercial ficam como estao (so mudam pelas rotas proprias, validadas).
+    if (updates.settings !== undefined) {
+      const atual = (await prisma.company.findUnique({ where: { id }, select: { settings: true } }))?.settings
+      const atualObj = atual && typeof atual === 'object' && !Array.isArray(atual) ? (atual as Record<string, unknown>) : {}
+      const novo = updates.settings
+      const novoEhObjeto = !!novo && typeof novo === 'object' && !Array.isArray(novo)
+      if (novoEhObjeto || CHAVES_PROTEGIDAS.some((c) => c in atualObj)) {
+        updates.settings = manterChavesProtegidas(atualObj, novoEhObjeto ? (novo as Record<string, unknown>) : {}) as Prisma.InputJsonValue
+      }
     }
 
     const company = await prisma.company.update({ where: { id }, data: updates })

@@ -5,6 +5,7 @@ import { isCompanyAdmin } from '@/lib/api/company-admin'
 import { handleApiError } from '@/lib/api/errors'
 import { ErroConfig } from './configuracao'
 import { ErroAgenda } from '@/lib/agenda/servico'
+import { tipoDaEmpresa } from '@/lib/tipoNegocio.server'
 
 /**
  * Guarda das rotas /api/mcp-config (configuracao que o MCP do Hermes altera).
@@ -40,4 +41,19 @@ export function dadosInvalidos(error: z.ZodError): NextResponse {
 export function responderErro(error: unknown, contexto: string): NextResponse {
   if (error instanceof ErroConfig || error instanceof ErroAgenda) return NextResponse.json({ error: error.message }, { status: error.status })
   return handleApiError(error, contexto)
+}
+
+/**
+ * A Agenda da casa (o que vale em cada data) e do restaurante: no tipo
+ * Comercial ela nao existe, e as rotas de agenda do MCP recusam (null = segue).
+ */
+export async function semAgendaNoComercial(companyId: string): Promise<NextResponse | null> {
+  if ((await tipoDaEmpresa(companyId)) !== 'comercial') return null
+  return NextResponse.json(
+    {
+      error:
+        'A Agenda da Casa não existe para empresas do tipo Comercial (SDR). Informações gerais vão na base de conhecimento (alterar_base_conhecimento); quando qualificar e encaminhar, na qualificação (alterar_qualificacao) e nas regras (alterar_regra).',
+    },
+    { status: 409 }
+  )
 }

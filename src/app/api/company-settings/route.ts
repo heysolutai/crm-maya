@@ -5,6 +5,7 @@ import { prisma } from '@/lib/db'
 import { authenticate } from '@/lib/api/auth'
 import { handleApiError } from '@/lib/api/errors'
 import { isCompanyAdmin } from '@/lib/api/company-admin'
+import { manterChavesProtegidas } from '@/lib/tipoNegocio'
 
 /**
  * Chaves de settings com formato conhecido. As demais passam como estao
@@ -82,7 +83,8 @@ export async function PATCH(req: NextRequest) {
     if (!company) return NextResponse.json({ error: 'Company not found' }, { status: 404 })
 
     const currentSettings = (company.settings as Record<string, unknown> | null) || {}
-    const newSettings = { ...currentSettings, ...validation.data.settings }
+    // Tipo de negocio e qualificacao comercial so mudam pelas rotas proprias (validadas).
+    const newSettings = manterChavesProtegidas(currentSettings, { ...currentSettings, ...validation.data.settings })
 
     await prisma.company.update({
       where: { id: companyId },

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { BookPlus, Loader2, Phone, Trash2 } from 'lucide-react';
+import { BookPlus, Loader2, MessageCircleQuestion, Phone, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -19,6 +19,8 @@ import { ConhecimentoDialog } from './ConhecimentoDialog';
 import { corDaCategoria, corDaEtapa } from './cores';
 import { dataHora, duracao, iniciais, telefone, valorDoDado } from './formatos';
 import { BotaoWhatsApp } from './BotaoWhatsApp';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
+import { CAMPO_DUVIDAS } from '@/lib/comercial/qualificacao';
 
 interface Props {
   card: CardSolicitacao | null;
@@ -58,6 +60,9 @@ export function DetalheSolicitacao({ card, funil, etapas, equipe, isAdmin, onClo
   const [valor, setValor] = useState('');
   const [confirmarApagar, setConfirmarApagar] = useState(false);
   const [ensinar, setEnsinar] = useState(false);
+  // Comercial: a dúvida pendente que está sendo respondida (vira FAQ e sai do card).
+  const [duvidaEnsinando, setDuvidaEnsinando] = useState<string | null>(null);
+  const { comercial } = useTipoNegocio();
 
   useEffect(() => {
     setResumo(card?.summary ?? '');
@@ -79,7 +84,12 @@ export function DetalheSolicitacao({ card, funil, etapas, equipe, isAdmin, onClo
   const valorNumero = valor.trim() ? Number(valor.replace(/\./g, '').replace(',', '.')) : null;
   const valorMudou = (valorNumero ?? null) !== (card.estimatedValue ?? null);
   const resumoMudou = resumo.trim() !== (card.summary ?? '').trim();
-  const dados = Object.entries(card.data);
+  // Comercial: as dúvidas pendentes têm bloco próprio (com "adicionar à base").
+  const duvidasPendentes =
+    comercial && typeof card.data[CAMPO_DUVIDAS] === 'string'
+      ? String(card.data[CAMPO_DUVIDAS]).split(' | ').map((d) => d.trim()).filter(Boolean)
+      : [];
+  const dados = Object.entries(card.data).filter(([k]) => !(comercial && k === CAMPO_DUVIDAS));
   const podeEnsinar = isAdmin && funil === 'atendimento' && card.ruleKey === REGRA_ATENDIMENTO_PADRAO;
   const nome = card.customerName || telefone(card.customerPhone) || 'Cliente';
   const cor = corDaCategoria(card.category);
@@ -201,11 +211,37 @@ export function DetalheSolicitacao({ card, funil, etapas, equipe, isAdmin, onClo
 
           {card.stage === ETAPA_INTERESSE && (
             <p className="rounded-2xl border border-pink-500/20 bg-pink-500/[0.05] px-4 py-3 text-[13px] leading-snug text-foreground/80">
-              Recebeu a apresentação e ainda não mandou os dados. Quando mandar, o card vai sozinho para Encaminhado.
+              {comercial
+                ? 'A IA está qualificando este lead. Quando as perguntas obrigatórias estiverem respondidas e ele aceitar, o card vai sozinho para Encaminhado.'
+                : 'Recebeu a apresentação e ainda não mandou os dados. Quando mandar, o card vai sozinho para Encaminhado.'}
             </p>
           )}
 
-          <Bloco titulo={card.stage === ETAPA_INTERESSE ? 'O que o cliente escreveu' : 'Pedido'}>
+          {duvidasPendentes.length > 0 && (
+            <Bloco titulo="Dúvidas que a base não respondeu">
+              <ul className="space-y-2">
+                {duvidasPendentes.map((d) => (
+                  <li key={d} className="flex items-start justify-between gap-3 rounded-xl border bg-background px-3.5 py-2.5 text-sm">
+                    <span className="flex min-w-0 items-start gap-2">
+                      <MessageCircleQuestion className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                      <span>{d}</span>
+                    </span>
+                    {isAdmin && (
+                      <Button size="sm" variant="outline" className="shrink-0" onClick={() => setDuvidaEnsinando(d)}>
+                        <BookPlus className="mr-1.5 h-4 w-4" />
+                        Responder
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-muted-foreground">
+                Responda ao lead na conversa e, se quiser, salve a resposta na base: a IA passa a responder sozinha.
+              </p>
+            </Bloco>
+          )}
+
+          <Bloco titulo={card.stage === ETAPA_INTERESSE ? (comercial ? 'O que o lead procura' : 'O que o cliente escreveu') : 'Pedido'}>
             <Textarea
               id="sol-resumo"
               value={resumo}
@@ -226,7 +262,7 @@ export function DetalheSolicitacao({ card, funil, etapas, equipe, isAdmin, onClo
           </Bloco>
 
           {dados.length > 0 && (
-            <Bloco titulo="O que o cliente informou">
+            <Bloco titulo={comercial ? 'Qualificação e dados do lead' : 'O que o cliente informou'}>
               <dl className="divide-y overflow-hidden rounded-xl border">
                 {dados.map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-4 bg-background px-3.5 py-2.5 text-sm">
@@ -242,8 +278,16 @@ export function DetalheSolicitacao({ card, funil, etapas, equipe, isAdmin, onClo
             <ol className="relative space-y-3 border-l pl-5">
               {card.interestAt ? (
                 <>
-                  <ItemTempo cor="bg-pink-500" texto={`Recebeu a apresentação em ${dataHora(card.interestAt)}`} />
-                  {card.forwardedAt && <ItemTempo cor="bg-primary" texto={`Mandou os dados em ${dataHora(card.forwardedAt)}`} />}
+                  <ItemTempo
+                    cor="bg-pink-500"
+                    texto={comercial ? `Demonstrou interesse em ${dataHora(card.interestAt)}` : `Recebeu a apresentação em ${dataHora(card.interestAt)}`}
+                  />
+                  {card.forwardedAt && (
+                    <ItemTempo
+                      cor="bg-primary"
+                      texto={comercial ? `Encaminhado ao especialista em ${dataHora(card.forwardedAt)}` : `Mandou os dados em ${dataHora(card.forwardedAt)}`}
+                    />
+                  )}
                 </>
               ) : (
                 <ItemTempo cor="bg-primary" texto={`Aberta em ${dataHora(card.createdAt)}`} />
@@ -273,6 +317,16 @@ export function DetalheSolicitacao({ card, funil, etapas, equipe, isAdmin, onClo
 
         {ensinar && (
           <ConhecimentoDialog open={ensinar} onOpenChange={setEnsinar} solicitacaoId={card.id} pergunta={card.summary ?? ''} />
+        )}
+        {duvidaEnsinando && (
+          <ConhecimentoDialog
+            key={duvidaEnsinando}
+            open={!!duvidaEnsinando}
+            onOpenChange={(v) => !v && setDuvidaEnsinando(null)}
+            solicitacaoId={card.id}
+            pergunta={duvidaEnsinando}
+            duvida={duvidaEnsinando}
+          />
         )}
 
         <ConfirmDialog

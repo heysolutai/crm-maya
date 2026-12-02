@@ -128,3 +128,69 @@ export const REGRAS_PADRAO: RegraPadrao[] = [
     isSystem: true,
   },
 ]
+
+/** Comercial (v1.83): especialista padrao do funil de oportunidades. */
+export const REGRA_ESPECIALISTA_PADRAO = 'lead_qualificado'
+
+const REGRA_DE_FALHA = REGRAS_PADRAO.find((r) => r.key === REGRA_FALHA_IA) as RegraPadrao
+
+/**
+ * Regras que toda empresa COMERCIAL ganha na primeira vez (editaveis na tela).
+ * No funil 'eventos' (Oportunidades) ficam os especialistas; no 'atendimento',
+ * o que nao e venda. Sem "Duvida sem resposta": no Comercial a duvida que a
+ * base nao responde vira "duvida pendente" no card e a conversa segue.
+ */
+export const REGRAS_PADRAO_COMERCIAL: RegraPadrao[] = [
+  {
+    funnel: 'eventos',
+    key: REGRA_ESPECIALISTA_PADRAO,
+    name: 'Lead qualificado',
+    tag: 'Lead qualificado',
+    trigger:
+      'O lead respondeu às perguntas obrigatórias da qualificação e aceitou falar com um especialista, ou pediu para falar com um especialista ou vendedor.',
+    notWhen: 'Cliente atual pedindo suporte, fornecedor, vaga de emprego, ou lead que ainda não demonstrou interesse.',
+    examples: ['Quero contratar', 'Pode me passar para um especialista?', 'Quero uma proposta'],
+    collectFields: ['Nome completo', 'Melhor horário para contato'],
+    askMessage: 'Perfeito! Para eu passar para o nosso especialista, me manda por favor:',
+    responseMessage: 'Obrigado, {nome}! Já passei suas informações para o nosso especialista, que vai falar com você em breve.',
+    pauseAi: true,
+  },
+  {
+    funnel: 'atendimento',
+    key: 'pediu_atendente',
+    name: 'Pediu um atendente',
+    tag: 'Atendimento humano',
+    trigger: 'O lead pede, com essas palavras ou parecidas, para falar com uma pessoa ou atendente sobre um assunto que não é a compra.',
+    notWhen:
+      'Quer comprar, contratar ou falar com um vendedor ou especialista (isso é encaminhar para o especialista). Só cumprimentou ou fez uma pergunta que a base responde.',
+    examples: ['Quero falar com um atendente', 'Me passa para uma pessoa, por favor'],
+    collectFields: [],
+    responseMessage: 'Claro, {nome}! Já chamei alguém da nossa equipe para continuar com você. É só aguardar um instante.',
+    pauseAi: true,
+  },
+  {
+    funnel: 'atendimento',
+    key: 'cliente_atual',
+    name: 'Cliente atual (suporte)',
+    tag: 'Suporte',
+    trigger: 'Quem escreve já é cliente e precisa de ajuda: problema com o produto ou serviço, cobrança, acesso, reclamação ou cancelamento.',
+    notWhen: 'Lead novo com dúvida antes de comprar: responda pela base e siga a qualificação.',
+    examples: ['Já sou cliente e estou com um problema', 'Minha cobrança veio errada'],
+    collectFields: ['O que aconteceu'],
+    responseMessage: 'Entendi, {nome}. Já passei para o nosso time, que vai falar com você em seguida.',
+    pauseAi: true,
+  },
+  {
+    funnel: 'atendimento',
+    key: 'outros_assuntos',
+    name: 'Outros assuntos',
+    tag: 'Outros assuntos',
+    trigger: 'Assuntos que não são venda nem suporte: vaga de emprego, fornecedor, parceria, imprensa, divulgação.',
+    notWhen: 'Lead querendo comprar ou tirar dúvidas sobre a empresa.',
+    examples: ['Vocês estão contratando?', 'Quero oferecer um serviço para vocês'],
+    collectFields: ['Assunto'],
+    responseMessage: 'Obrigado pelo contato, {nome}! Vou repassar para o responsável.',
+    pauseAi: true,
+  },
+  REGRA_DE_FALHA,
+]

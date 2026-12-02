@@ -6,6 +6,7 @@ import { handleApiError } from '@/lib/api/errors'
 import { isCompanyAdmin } from '@/lib/api/company-admin'
 import { ehFunil, etapaDe, etapasDeEntrada } from '@/lib/solicitacoes/funis'
 import { INCLUDE_CARD, paraCard } from '@/lib/solicitacoes/api'
+import { tipoDaEmpresa } from '@/lib/tipoNegocio.server'
 
 /**
  * Uma solicitacao.
@@ -56,7 +57,8 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     } = {}
 
     if (body.stage !== undefined && body.stage !== atual.stage) {
-      const etapa = etapaDe(funil, body.stage)
+      // Etapas do tipo de negocio (Comercial tem "Fora do perfil").
+      const etapa = etapaDe(funil, body.stage, await tipoDaEmpresa(companyId))
       if (!etapa) return NextResponse.json({ error: 'Etapa invalida' }, { status: 400 })
       data.stage = etapa.key
       data.closedAt = etapa.final ? new Date() : null

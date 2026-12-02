@@ -6,6 +6,7 @@ import { getSystemSetting } from '@/lib/system-settings'
 import { getReviewWebhookUrl } from '@/lib/reviews/dispatch'
 import { consolidatePrompt } from '@/lib/promptConsolidation'
 import type { SetupStatus, SetupAgentStatus, SetupInboxStatus } from '@/components/setup/setup-status'
+import { tipoNegocio } from '@/lib/tipoNegocio'
 
 /**
  * Estado de configuracao do restaurante, pro checklist do setup.
@@ -158,6 +159,7 @@ export async function GET(req: NextRequest) {
         setupCompleted: settings.setup_completed === true,
         hasBusinessHours: Object.values(businessHours).some((day) => asRecord(day).enabled === true),
         atendimentoMode: typeof setupModes.atendimento === 'boolean' ? setupModes.atendimento : null,
+        tipo: tipoNegocio(company.settings),
       },
       inboxes: inboxStatus,
       agents: agentStatus,

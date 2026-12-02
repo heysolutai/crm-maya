@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Copy, Eye, Loader2, Store, UtensilsCrossed } from 'lucide-react';
+import { Briefcase, Copy, Eye, Loader2, Store, UtensilsCrossed } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -10,6 +10,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useInboxes } from '@/hooks/useInboxes';
 import { apiFetch } from '@/lib/api/client';
 import { PERFIS, perfilDoAgente } from '@/lib/agentProfile';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 
 interface Props {
   companyId: string;
@@ -61,9 +62,17 @@ export function CabecalhoPrompt({ companyId, agentId }: Props) {
   const { inboxes } = useInboxes();
   const [aberto, setAberto] = useState(false);
 
+  const { comercial } = useTipoNegocio();
   const perfil = perfilDoAgente(agentId, inboxes);
-  const { label, hint, porque } = PERFIS[perfil];
-  const Icone = perfil === 'reserve_maya' ? UtensilsCrossed : Store;
+  // Comercial (SDR): o tipo vem da empresa (escolhido pelo suporte), não da conexão.
+  const { label, hint, porque } = comercial
+    ? {
+        label: 'Comercial (SDR)',
+        hint: 'A IA qualifica o lead e encaminha para um especialista.',
+        porque: 'Tipo de negócio da empresa, definido pelo suporte.',
+      }
+    : PERFIS[perfil];
+  const Icone = comercial ? Briefcase : perfil === 'reserve_maya' ? UtensilsCrossed : Store;
   const podeVer = isSuperAdmin || role === 'company_admin';
 
   const previa = useQuery({
@@ -150,7 +159,9 @@ export function CabecalhoPrompt({ companyId, agentId }: Props) {
                       <p className="text-xs text-muted-foreground">
                         {s.chave === 'agente' && dados.textoPadrao
                           ? 'Nada salvo ainda na aba Prompt: a IA usa este texto padrão do sistema.'
-                          : s.origem}
+                          : comercial && s.chave === 'ferramentas'
+                            ? 'Montado sozinho a partir das ferramentas ligadas (aba Ferramentas) e da qualificação em CRM › Oportunidades.'
+                            : s.origem}
                       </p>
                       {texto ? (
                         <pre className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-relaxed">

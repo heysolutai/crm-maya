@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { consultarAgendaParaIA } from '@/lib/agenda/servico'
-import { autorizar, dadosInvalidos, responderErro } from '@/lib/mcp-crm/rota'
+import { autorizar, dadosInvalidos, responderErro, semAgendaNoComercial } from '@/lib/mcp-crm/rota'
 
 /**
  * O que a IA recebe de consultar_agenda numa data (auditoria do Hermes).
@@ -15,6 +15,8 @@ export async function GET(req: NextRequest) {
   try {
     const r = await autorizar(req, false)
     if ('erro' in r) return r.erro
+    const semAgenda = await semAgendaNoComercial(r.companyId)
+    if (semAgenda) return semAgenda
     const sp = req.nextUrl.searchParams
     const parsed = querySchema.safeParse({
       data: sp.get('data') ?? undefined,

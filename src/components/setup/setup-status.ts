@@ -8,7 +8,13 @@
  *
  * A API so devolve booleanos e contagens: nada de prompt, token ou URL. O
  * checklist precisa saber SE existe, nao O QUE e.
+ *
+ * Tipo de negocio (v1.83): no Comercial saem os itens que so fazem sentido
+ * para restaurante (ID na Reserve Maya, horario, endereco e todo o bloco de
+ * avaliacao). Restaurante: a lista de sempre.
  */
+
+import type { TipoNegocio } from '@/lib/tipoNegocio';
 
 export interface SetupInboxStatus {
   id: string;
@@ -61,6 +67,8 @@ export interface SetupStatus {
     hasBusinessHours: boolean;
     /** Escolha "IA Atendimento" salva no wizard (settings.setup_modes). Null = nunca escolheu. */
     atendimentoMode: boolean | null;
+    /** Tipo de negocio (settings.segment). Ausente = restaurante. */
+    tipo?: TipoNegocio;
   };
   inboxes: SetupInboxStatus[];
   agents: SetupAgentStatus[];
@@ -151,10 +159,17 @@ function servingAgents(status: SetupStatus): {
 /**
  * Monta o checklist a partir do estado real do restaurante. `modes` decide
  * quais blocos entram: sem "IA Avaliacao", nada de avaliacao e cobrado.
+ * `tipo` (padrao: o do status, senao restaurante): no Comercial saem os itens
+ * de restaurante e a avaliacao.
  */
-export function buildSetupChecklist(status: SetupStatus, modes: ChecklistModes): ChecklistItem[] {
+export function buildSetupChecklist(
+  status: SetupStatus,
+  modes: ChecklistModes,
+  tipo: TipoNegocio = status.company.tipo ?? 'restaurante'
+): ChecklistItem[] {
   const drafts: DraftItem[] = [];
   const activeInboxes = status.inboxes.filter((i) => i.isActive);
+  const comercial = tipo === 'comercial';
 
   // ── Canal ──
   const connected = activeInboxes.filter((i) => i.connected);
@@ -171,19 +186,21 @@ export function buildSetupChecklist(status: SetupStatus, modes: ChecklistModes):
           : 'Conexão criada, mas desconectada',
   });
 
-  const semRestaurante = activeInboxes.filter((i) => !i.restaurantId);
-  drafts.push({
-    label: 'ID do restaurante na Reserve Maya',
-    category: 'red',
-    group: 'canal',
-    ok: activeInboxes.length > 0 && semRestaurante.length === 0,
-    hint:
-      activeInboxes.length === 0
-        ? 'Crie uma conexão primeiro'
-        : semRestaurante.length > 0
-          ? `Falta em: ${listNames(semRestaurante.map((i) => i.name))}`
-          : undefined,
-  });
+  if (!comercial) {
+    const semRestaurante = activeInboxes.filter((i) => !i.restaurantId);
+    drafts.push({
+      label: 'ID do restaurante na Reserve Maya',
+      category: 'red',
+      group: 'canal',
+      ok: activeInboxes.length > 0 && semRestaurante.length === 0,
+      hint:
+        activeInboxes.length === 0
+          ? 'Crie uma conexão primeiro'
+          : semRestaurante.length > 0
+            ? `Falta em: ${listNames(semRestaurante.map((i) => i.name))}`
+            : undefined,
+    });
+  }
 
   drafts.push({
     label: 'API key do sistema',
@@ -257,19 +274,21 @@ export function buildSetupChecklist(status: SetupStatus, modes: ChecklistModes):
       hint: status.faqCount > 0 ? undefined : 'Nenhuma pergunta com resposta',
     });
 
-    drafts.push({
-      label: 'Horário de funcionamento',
-      category: 'yellow',
-      group: 'atendimento',
-      ok: status.company.hasBusinessHours || (agents.length > 0 && agents.every((a) => a.hasHours)),
-    });
+    if (!comercial) {
+      drafts.push({
+        label: 'Horário de funcionamento',
+        category: 'yellow',
+        group: 'atendimento',
+        ok: status.company.hasBusinessHours || (agents.length > 0 && agents.every((a) => a.hasHours)),
+      });
 
-    drafts.push({
-      label: 'Endereço',
-      category: 'yellow',
-      group: 'atendimento',
-      ok: agents.length > 0 && agents.every((a) => a.hasAddress),
-    });
+      drafts.push({
+        label: 'Endereço',
+        category: 'yellow',
+        group: 'atendimento',
+        ok: agents.length > 0 && agents.every((a) => a.hasAddress),
+      });
+    }
 
     drafts.push({
       label: 'Follow-up',
@@ -279,8 +298,8 @@ export function buildSetupChecklist(status: SetupStatus, modes: ChecklistModes):
     });
   }
 
-  // ── IA Avaliacao ──
-  if (modes.avaliacao) {
+  // ── IA Avaliacao ── (nao existe no Comercial)
+  if (modes.avaliacao && !comercial) {
     const review = status.review;
 
     drafts.push({

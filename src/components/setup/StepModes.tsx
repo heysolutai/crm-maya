@@ -14,7 +14,15 @@ interface Props {
   status: SetupStatus | null;
   value: ChecklistModes;
   onChange: (value: ChecklistModes) => void;
+  /** Comercial (SDR): so IA Atendimento (nao existe avaliacao pos-visita). */
+  comercial?: boolean;
 }
+
+/** IA Atendimento no Comercial: o que a IA faz no lugar de reservas e cardapio. */
+const ATENDIMENTO_COMERCIAL = {
+  description: 'Responde os leads no WhatsApp.',
+  bullets: ['Qualifica o lead', 'Tira dúvidas pela base de conhecimento', 'Encaminha para o especialista'],
+};
 
 const MODES: Array<{
   key: keyof ChecklistModes;
@@ -47,10 +55,13 @@ const MODES: Array<{
  *    settings.setup_modes so pra o wizard lembrar quais passos mostrar.
  */
 export const StepModes = forwardRef<SetupStepHandle, Props>(function StepModes(
-  { companyId, status, value, onChange },
+  { companyId, status, value, onChange, comercial = false },
   ref
 ) {
   const queryClient = useQueryClient();
+  const modos = comercial
+    ? MODES.filter((m) => m.key === 'atendimento').map((m) => ({ ...m, ...ATENDIMENTO_COMERCIAL }))
+    : MODES;
 
   useImperativeHandle(
     ref,
@@ -58,7 +69,8 @@ export const StepModes = forwardRef<SetupStepHandle, Props>(function StepModes(
       save: async () => {
         try {
           const reviewEnabled = status?.review?.enabled ?? false;
-          if (value.avaliacao !== reviewEnabled) {
+          // Comercial: o modulo de avaliacao nao aparece aqui e nao e mexido.
+          if (!comercial && value.avaliacao !== reviewEnabled) {
             await sendJson(
               '/api/admin/review-module',
               'PATCH',
@@ -87,13 +99,13 @@ export const StepModes = forwardRef<SetupStepHandle, Props>(function StepModes(
         }
       },
     }),
-    [companyId, status, value, queryClient]
+    [companyId, status, value, queryClient, comercial]
   );
 
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
-        {MODES.map((mode) => {
+        {modos.map((mode) => {
           const Icon = mode.icon;
           const checked = value[mode.key];
           return (
@@ -126,11 +138,18 @@ export const StepModes = forwardRef<SetupStepHandle, Props>(function StepModes(
         })}
       </div>
 
-      <p className="text-xs text-muted-foreground">
-        IA Avaliação liga ou desliga o módulo de avaliações do restaurante (a coleta diária e o
-        menu &quot;Avaliações&quot;). Desmarcar IA Atendimento só tira os passos de configuração do
-        agente deste setup: não desliga um agente que já esteja respondendo.
-      </p>
+      {comercial ? (
+        <p className="text-xs text-muted-foreground">
+          Desmarcar IA Atendimento só tira os passos de configuração do agente deste setup: não desliga um
+          agente que já esteja respondendo.
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          IA Avaliação liga ou desliga o módulo de avaliações do restaurante (a coleta diária e o
+          menu &quot;Avaliações&quot;). Desmarcar IA Atendimento só tira os passos de configuração do
+          agente deste setup: não desliga um agente que já esteja respondendo.
+        </p>
+      )}
     </div>
   );
 });

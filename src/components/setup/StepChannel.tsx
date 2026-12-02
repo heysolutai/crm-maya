@@ -21,6 +21,8 @@ interface Props {
   status: SetupStatus | null;
   isFetching: boolean;
   onRefresh: () => void;
+  /** Comercial: sem o ID do restaurante na Reserve Maya. */
+  comercial?: boolean;
 }
 
 const CLOUD_CHANNEL = 'whatsapp_cloud';
@@ -37,7 +39,7 @@ function channelLabel(channelType: string): string {
  * gravado via PUT /api/agents).
  */
 export const StepChannel = forwardRef<SetupStepHandle, Props>(function StepChannel(
-  { companyId, companyName, status, isFetching, onRefresh },
+  { companyId, companyName, status, isFetching, onRefresh, comercial = false },
   ref
 ) {
   const queryClient = useQueryClient();
@@ -96,12 +98,14 @@ export const StepChannel = forwardRef<SetupStepHandle, Props>(function StepChann
             QR Code
           </p>
           <p className="text-xs text-muted-foreground">
-            Conecta o WhatsApp do restaurante lendo o QR Code no celular.
+            {comercial
+              ? 'Conecta o WhatsApp da empresa lendo o QR Code no celular.'
+              : 'Conecta o WhatsApp do restaurante lendo o QR Code no celular.'}
           </p>
           {hasQrInbox ? (
             <WhatsAppConfigCard companyId={companyId} />
           ) : (
-            <QrInboxCreator companyId={companyId} defaultName={companyName} onCreated={onRefresh} />
+            <QrInboxCreator companyId={companyId} defaultName={companyName} onCreated={onRefresh} comercial={comercial} />
           )}
         </div>
 
@@ -117,6 +121,8 @@ export const StepChannel = forwardRef<SetupStepHandle, Props>(function StepChann
         </div>
       </div>
 
+      {/* Comercial: nao existe ID da Reserve Maya. */}
+      {!comercial && (
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
           <div className="space-y-1.5">
@@ -168,6 +174,7 @@ export const StepChannel = forwardRef<SetupStepHandle, Props>(function StepChann
           )}
         </CardContent>
       </Card>
+      )}
     </div>
   );
 });

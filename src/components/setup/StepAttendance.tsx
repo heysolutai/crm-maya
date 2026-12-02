@@ -22,6 +22,8 @@ interface Props {
   companyName: string;
   status: SetupStatus | null;
   onRefresh: () => void;
+  /** Comercial: "empresa" no lugar de "restaurante" nos textos. */
+  comercial?: boolean;
 }
 
 /**
@@ -34,7 +36,7 @@ interface Props {
  * O "Salvar e continuar" grava o webhook; prompt e FAQ salvam nos proprios cards.
  */
 export const StepAttendance = forwardRef<SetupStepHandle, Props>(function StepAttendance(
-  { companyId, companyName, status, onRefresh },
+  { companyId, companyName, status, onRefresh, comercial = false },
   ref
 ) {
   const queryClient = useQueryClient();
@@ -199,7 +201,7 @@ export const StepAttendance = forwardRef<SetupStepHandle, Props>(function StepAt
               <AlertTriangle className="h-4 w-4" />
               <AlertDescription>
                 Nenhuma conexão de WhatsApp ativa. Volte ao passo &quot;Canal WhatsApp&quot; para criar uma;
-                até lá, a configuração abaixo vale para o agente principal do restaurante.
+                até lá, a configuração abaixo vale para o agente principal {comercial ? 'da empresa' : 'do restaurante'}.
               </AlertDescription>
             </Alert>
           )}
@@ -246,7 +248,9 @@ export const StepAttendance = forwardRef<SetupStepHandle, Props>(function StepAt
               <p className="text-sm text-muted-foreground">
                 {selectedInbox
                   ? `${selectedInbox.name} ainda não tem agente de IA.`
-                  : 'O restaurante ainda não tem agente de IA.'}
+                  : comercial
+                    ? 'A empresa ainda não tem agente de IA.'
+                    : 'O restaurante ainda não tem agente de IA.'}
               </p>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Button onClick={handleCreateAgent} disabled={busy} size="sm">
@@ -308,8 +312,9 @@ export const StepAttendance = forwardRef<SetupStepHandle, Props>(function StepAt
               />
               {status?.globalWebhookConfigured ? (
                 <p className="text-xs text-muted-foreground">
-                  Deixe em branco para usar o webhook global (Configurações do sistema). Preencha só se este
-                  restaurante usa um fluxo próprio.
+                  {comercial
+                    ? 'Deixe em branco para usar o webhook global (Configurações do sistema). Preencha só se esta empresa usa um fluxo próprio.'
+                    : 'Deixe em branco para usar o webhook global (Configurações do sistema). Preencha só se este restaurante usa um fluxo próprio.'}
                 </p>
               ) : (
                 <p className="text-xs text-destructive">
@@ -324,13 +329,13 @@ export const StepAttendance = forwardRef<SetupStepHandle, Props>(function StepAt
             <p className="text-xs text-muted-foreground">
               O prompt é salvo pelo botão &quot;Salvar configuração&quot; do próprio card.
             </p>
-            <SimpleAgentConfig key={agentId} companyId={companyId} agentId={agentId} />
+            <SimpleAgentConfig key={agentId} companyId={companyId} agentId={agentId} tipo={comercial ? 'comercial' : 'restaurante'} />
           </div>
         </>
       )}
 
       {/* FAQ / base de conhecimento */}
-      <FAQManager companyId={companyId} />
+      <FAQManager companyId={companyId} tipo={comercial ? 'comercial' : 'restaurante'} />
     </div>
   );
 });

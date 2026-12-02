@@ -1,14 +1,22 @@
 import { useState } from 'react';
 import { CreateCompanyDialog } from '@/components/super-admin/CreateCompanyDialog';
-import { CompaniesTable } from '@/components/super-admin/CompaniesTable';
+import { CompaniesTable, type FiltroTipo } from '@/components/super-admin/CompaniesTable';
 import { useCompanies } from '@/hooks/useCompanies';
-import { Building2, TrendingUp, Clock, AlertTriangle, Plus } from 'lucide-react';
+import { tipoNegocio } from '@/lib/tipoNegocio';
 
 export default function Companies() {
   const { companies, isLoading } = useCompanies();
   const [searchTerm, setSearchTerm] = useState('');
+  const [filtroTipo, setFiltroTipo] = useState<FiltroTipo>('todos');
+
+  const contagemPorTipo: Record<FiltroTipo, number> = { todos: 0, restaurante: 0, comercial: 0 };
+  for (const c of companies || []) {
+    contagemPorTipo.todos += 1;
+    contagemPorTipo[tipoNegocio(c.settings)] += 1;
+  }
 
   const filteredCompanies = (companies || []).filter(c => {
+    if (filtroTipo !== 'todos' && tipoNegocio(c.settings) !== filtroTipo) return false;
     const term = searchTerm.toLowerCase();
     return c.name.toLowerCase().includes(term) ||
       c.trade_name?.toLowerCase().includes(term) ||
@@ -32,7 +40,7 @@ export default function Companies() {
 
   const statsCards = [
     {
-      title: 'TOTAL RESTAURANTES',
+      title: 'TOTAL DE EMPRESAS',
       value: totalCompanies,
       subtitle: `+${totalCompanies > 0 ? Math.round((activeCount / totalCompanies) * 100) : 0}%`,
       subtitleColor: 'text-emerald-400',
@@ -62,9 +70,9 @@ export default function Companies() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Lista de Restaurantes</h1>
+          <h1 className="text-2xl font-bold">Empresas</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Gerencie e monitore todos os restaurantes cadastrados no ecossistema.
+            Gerencie e monitore todas as empresas cadastradas, de todos os tipos de negócio.
           </p>
         </div>
         <CreateCompanyDialog />
@@ -82,6 +90,9 @@ export default function Companies() {
             searchTerm={searchTerm}
             onSearchChange={setSearchTerm}
             totalCount={totalCompanies}
+            filtroTipo={filtroTipo}
+            onFiltroTipoChange={setFiltroTipo}
+            contagemPorTipo={contagemPorTipo}
           />
         )}
       </div>

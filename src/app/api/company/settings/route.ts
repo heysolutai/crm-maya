@@ -1,9 +1,11 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
+import type { Prisma } from '@prisma/client';
 import { authenticate } from '@/lib/api/auth';
 import { handleCors, jsonResponse, errorResponse, badRequestResponse } from '@/lib/api/cors';
 import { handleApiErrorCors } from '@/lib/api/errors'
+import { manterChavesProtegidas } from '@/lib/tipoNegocio'
 
 const updateSettingsSchema = z.object({
   company_id: z.string().uuid('Invalid company_id format').optional(),
@@ -70,11 +72,12 @@ export async function PUT(req: NextRequest) {
     });
 
     const currentSettings = (existing?.settings as Record<string, unknown>) || {};
-    const mergedSettings = { ...currentSettings, ...settings };
+    // Tipo de negocio e qualificacao comercial so mudam pelas rotas proprias (validadas).
+    const mergedSettings = manterChavesProtegidas(currentSettings, { ...currentSettings, ...settings });
 
     const updated = await prisma.company.update({
       where: { id: targetCompanyId! },
-      data: { settings: mergedSettings },
+      data: { settings: mergedSettings as Prisma.InputJsonValue },
       select: { id: true, name: true, settings: true },
     });
 

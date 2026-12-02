@@ -26,6 +26,8 @@ export interface Inbox {
   metadata: Record<string, unknown> | null;
   channel_config: Record<string, unknown> | null;
   ai_agent_id: string | null;
+  /** Comercial "Conectar depois": conexão ainda sem número (sem instância no provedor). */
+  pendente?: boolean;
   /** Atalho pro channel_config.restaurantId, que a API já extrai. */
   restaurant_id?: string | null;
   created_at: string;
@@ -64,7 +66,7 @@ export function useInboxes() {
       aiAgentId?: string;
       createAiAgentNamed?: string;
       /** 'create' provisiona instancia nova; 'existing' adota uma pelo token. */
-      mode?: 'create' | 'existing';
+      mode?: 'create' | 'existing' | 'depois';
       instanceToken?: string;
       restaurantId?: string;
     }) => {

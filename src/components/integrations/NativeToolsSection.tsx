@@ -19,6 +19,8 @@ interface Props {
 const REGRAS_DO_CRM: Record<string, 'atendimento' | 'eventos'> = {
   transferir_para_humano: 'atendimento',
   encaminhar_para_eventos: 'eventos',
+  // Comercial: qualificacao e especialistas (CRM › Oportunidades).
+  qualificar_leads: 'eventos',
 };
 
 /** Uma linha por habilidade, cada chave salva na hora. */
@@ -57,7 +59,7 @@ export function NativeToolsSection({ native, tools, canEdit }: Props) {
                 href={`/app/crm?funil=${REGRAS_DO_CRM[tool.name]}&regras=1`}
                 className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
               >
-                Ver regras e avisos
+                {tool.name === 'qualificar_leads' ? 'Ver qualificação e especialistas' : 'Ver regras e avisos'}
                 <ArrowRight className="h-3 w-3" />
               </Link>
             )}

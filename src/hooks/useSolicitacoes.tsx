@@ -17,6 +17,8 @@ export interface ResumoSolicitacoes {
   fechadosNoMes: number;
   valorFechadoNoMes: number;
   valorEmAberto: number;
+  /** Só empresa Comercial, funil Oportunidades: o funil do SDR no período. */
+  comercial?: { leads: number; emQualificacao: number; encaminhados: number; foraDoPerfil: number; ganhos: number };
 }
 
 export interface QuadroSolicitacoes {
@@ -121,7 +123,7 @@ export function useAcoesSolicitacao() {
   });
 
   const adicionarConhecimento = useMutation({
-    mutationFn: async ({ id, ...dados }: { id: string; pergunta: string; resposta: string; resolver: boolean }) =>
+    mutationFn: async ({ id, ...dados }: { id: string; pergunta: string; resposta: string; resolver: boolean; duvida?: string }) =>
       json<{ success: boolean; indexada: boolean }>(
         await apiFetch(`/api/solicitacoes/${id}/conhecimento`, {
           method: 'POST',

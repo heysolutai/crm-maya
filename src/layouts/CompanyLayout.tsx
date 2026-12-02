@@ -11,6 +11,7 @@ import { useTotalUnreadConversations } from '@/hooks/useTotalUnreadConversations
 import { useSidebarCounts } from '@/hooks/useSidebarCounts';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useWhatsAppStatus } from '@/hooks/useWhatsAppStatus';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -94,6 +95,8 @@ interface NavItem {
   impersonationOnly?: boolean;
   /** So aparece com o modulo de avaliacao ligado (ReviewSettings.enabled). */
   requireReviewModule?: boolean;
+  /** So de restaurante: some no tipo de negocio Comercial (SDR). */
+  soRestaurante?: boolean;
   countKey?: 'unread' | 'appointmentsToday' | 'pendingFollowUps';
 }
 
@@ -114,7 +117,7 @@ const navGroups: NavGroup[] = [
       { name: 'CRM', href: '/app/crm', icon: Kanban, roles: ['agent', 'manager', 'company_admin'] },
       { name: 'Clientes', href: '/app/clients', icon: Users, roles: ['viewer', 'agent', 'manager', 'company_admin'], requirePermission: 'can_access_crm' },
       // O que a IA informa em cada data (entrada, rodízio, atração): o dono mantém aqui.
-      { name: 'Agenda da Casa', href: '/app/agenda', icon: CalendarDays, roles: ['company_admin'] },
+      { name: 'Agenda da Casa', href: '/app/agenda', icon: CalendarDays, roles: ['company_admin'], soRestaurante: true },
       { name: 'Avaliações', href: '/app/reviews', icon: Star, roles: ['agent', 'manager', 'company_admin'], requireReviewModule: true },
       { name: 'Relatórios', href: '/app/reports', icon: BarChart3, roles: ['manager', 'company_admin'] },
     ],
@@ -187,6 +190,8 @@ export default function CompanyLayout({ children }: { children: ReactNode }) {
     staleTime: 5 * 60 * 1000,
   });
   const reviewModuleEnabled = reviewModule?.enabled === true;
+  // Tipo de negocio: enquanto carrega vale restaurante (o menu de sempre).
+  const { comercial } = useTipoNegocio();
 
   useEffect(() => {
     if (effectiveCompanyId && !isImpersonating) {
@@ -223,6 +228,7 @@ export default function CompanyLayout({ children }: { children: ReactNode }) {
   const filterNavItem = (item: NavItem): boolean => {
     if (item.impersonationOnly && !isImpersonating) return false;
     if (item.requireReviewModule && !reviewModuleEnabled) return false;
+    if (item.soRestaurante && comercial) return false;
     if (isSuperAdmin) return item.roles.includes('company_admin');
     if (!item.roles.includes(role || '')) return false;
     if (role && ['super_admin', 'company_admin', 'manager'].includes(role)) return true;

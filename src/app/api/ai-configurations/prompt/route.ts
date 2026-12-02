@@ -22,6 +22,8 @@ import { numerosDoTeste } from '@/lib/ai/so-um-numero'
 import { buildCapabilitiesPrompt, listCompanyTools } from '@/lib/ai-tools/registry'
 import { lerConfigMaestro } from '@/lib/maestro/config'
 import { montarPartesDoPrompt } from '@/lib/maestro/prompt'
+import { rotuloDoTipo, tipoNegocio, type TipoNegocio } from '@/lib/tipoNegocio'
+import { tipoDaEmpresa } from '@/lib/tipoNegocio.server'
 
 /**
  * Prompt do agente de IA para o MCP do CRM (auditoria + ajuste).
@@ -115,7 +117,7 @@ function tipoDe(a: AgenteLido): PerfilAgente {
   return a.inboxes.some((i) => idDoReserveMaya(i.channelConfig)) ? 'reserve_maya' : 'personalizado'
 }
 
-function resumo(a: AgenteLido) {
+function resumo(a: AgenteLido, negocio: TipoNegocio) {
   const prompts = comoRecord(a.prompts)
   const atual = consolidatePrompt(prompts)
   const historico = lerHistorico(prompts)
@@ -128,6 +130,9 @@ function resumo(a: AgenteLido) {
     numerosDeTeste: numerosDoTeste(a.onlyPhone),
     motor: a.engine,
     tipo: tipoDe(a),
+    /** Tipo de negocio da empresa (Comercial: so o prompt avancado vale). */
+    negocio,
+    negocioRotulo: rotuloDoTipo(negocio),
     modo,
     conexoes: a.inboxes.map((i) => ({
       id: i.id,
@@ -208,12 +213,15 @@ export async function GET(req: NextRequest) {
 
     const id = req.nextUrl.searchParams.get('id')
     if (!id) {
-      const agentes = await prisma.aiAgent.findMany({
-        where: { companyId },
-        orderBy: { createdAt: 'asc' },
-        select: selectAgente(companyId),
-      })
-      return NextResponse.json({ data: agentes.map(resumo) })
+      const [agentes, negocio] = await Promise.all([
+        prisma.aiAgent.findMany({
+          where: { companyId },
+          orderBy: { createdAt: 'asc' },
+          select: selectAgente(companyId),
+        }),
+        tipoDaEmpresa(companyId),
+      ])
+      return NextResponse.json({ data: agentes.map((a) => resumo(a, negocio)) })
     }
 
     const parsed = z
@@ -250,26 +258,29 @@ export async function GET(req: NextRequest) {
 
     const tipo = tipoDe(agente)
     const config = lerConfigMaestro(agente)
+    const negocioDaEmpresa = await tipoDaEmpresa(companyId)
 
     // "Ver o que a IA recebe": as mesmas 4 partes da tela (exemplo de primeira resposta).
     let partes: ReturnType<typeof montarPartesDoPrompt> | null = null
     if (parsed.data.partes) {
       const [empresa, tools] = await Promise.all([
-        prisma.company.findFirst({ where: { id: companyId }, select: { name: true, tradeName: true } }),
+        prisma.company.findFirst({ where: { id: companyId }, select: { name: true, tradeName: true, settings: true } }),
         listCompanyTools(companyId, { agentId: agente.id }),
       ])
+      const negocio = tipoNegocio(empresa?.settings)
       partes = montarPartesDoPrompt({
         config,
         empresaNome: empresa?.tradeName || empresa?.name || '',
         clienteNome: 'Cliente',
         codigoConversa: null,
-        capacidades: buildCapabilitiesPrompt(tools),
+        capacidades: buildCapabilitiesPrompt(tools, { tipo: negocio }),
         primeiraResposta: true,
+        tipo: negocio,
       })
     }
 
     return NextResponse.json({
-      ...resumo(agente),
+      ...resumo(agente, negocioDaEmpresa),
       tipoExplicado: PERFIS[tipo].hint,
       modelo: config.modelo,
       temperatura: config.temperatura,
@@ -304,6 +315,20 @@ function ocorrencias(texto: string, trecho: string): number[] {
 
 const SEM_MODO =
   'Este agente ainda não tem prompt salvo. O modo (simples ou avançado) é escolhido só na plataforma: salve uma vez pela aba Prompt e depois altere por aqui.'
+
+const COMERCIAL_SEM_CAMPOS =
+  'Empresa Comercial usa o prompt avançado: use alterar_prompt (trocar+por, ou prompt_novo para o primeiro texto). O modo simples é só para restaurante.'
+
+/**
+ * Comercial: so existe o texto livre. Vale em qualquer modo (o modo simples
+ * nao aparece na tela do Comercial); sem texto salvo, so prompt_novo.
+ */
+function formatoRecusadoComercial(modo: ModoPrompt, d: { trocar?: string }): string | null {
+  if (modo === 'nenhum' && d.trocar !== undefined) {
+    return 'Este agente ainda não tem texto: escreva o primeiro com prompt_novo.'
+  }
+  return null
+}
 
 /** Por que o formato pedido nao vale no modo em uso (null = vale). */
 function formatoRecusado(modo: ModoPrompt, pedido: 'campos' | 'texto'): string | null {
@@ -352,6 +377,7 @@ export async function PATCH(req: NextRequest) {
       )
     }
     const modo = modoDoPrompt(prompts)
+    const negocio = await tipoDaEmpresa(companyId)
 
     let novo: string
     /** Formulario novo do modo simples (so quando a alteracao mexe nos campos). */
@@ -359,6 +385,7 @@ export async function PATCH(req: NextRequest) {
     const mudancas: Mudanca[] = []
 
     if (d.campos !== undefined) {
+      if (negocio === 'comercial') return NextResponse.json({ error: COMERCIAL_SEM_CAMPOS }, { status: 409 })
       const recusa = formatoRecusado(modo, 'campos')
       if (recusa) return NextResponse.json({ error: recusa }, { status: 409 })
 
@@ -399,7 +426,8 @@ export async function PATCH(req: NextRequest) {
       if (modo === 'nenhum') return NextResponse.json({ error: SEM_MODO }, { status: 409 })
       const versao = lerHistorico(prompts)[d.restaurar - 1]
       if (!versao) return NextResponse.json({ error: `Nao existe a versao anterior ${d.restaurar}.` }, { status: 404 })
-      if (modo === 'simples') {
+      // Comercial nao tem modo simples na tela: a versao volta como texto livre.
+      if (modo === 'simples' && negocio !== 'comercial') {
         // Volta os campos junto: o agente continua no modo simples.
         if (!versao.simple) {
           return NextResponse.json(
@@ -423,7 +451,7 @@ export async function PATCH(req: NextRequest) {
         }
       }
     } else {
-      const recusa = formatoRecusado(modo, 'texto')
+      const recusa = negocio === 'comercial' ? formatoRecusadoComercial(modo, d) : formatoRecusado(modo, 'texto')
       if (recusa) return NextResponse.json({ error: recusa }, { status: 409 })
       if (d.trocar !== undefined) {
         const achados = ocorrencias(atual, d.trocar)

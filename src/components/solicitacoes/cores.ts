@@ -113,6 +113,8 @@ const TOM_DA_ETAPA: Record<string, NomeTom> = {
   proposta: 'ambar',
   fechado: 'verde',
   perdido: 'neutro',
+  // Comercial (SDR): desqualificado
+  fora_do_perfil: 'neutro',
   // Atendimento humano
   aguardando: 'ambar',
   em_atendimento: 'azul',

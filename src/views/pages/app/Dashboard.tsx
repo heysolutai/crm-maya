@@ -1,3 +1,4 @@
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 import { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -35,6 +36,7 @@ function getPeriodLabel(preset: PresetKey, from: Date, to: Date): string {
 }
 
 export default function CompanyDashboard() {
+  const { comercial } = useTipoNegocio();
   const [preset, setPreset] = useState<PresetKey>('7d');
   const [customFrom, setCustomFrom] = useState<Date>();
   const [customTo, setCustomTo] = useState<Date>();
@@ -81,7 +83,9 @@ export default function CompanyDashboard() {
         <div>
           <h1 className="text-[28px] font-bold tracking-tight">Dashboard</h1>
           <p className="text-muted-foreground text-[14px] mt-1">
-            Como foi o período: conversas, eventos personalizados e o que foi passado para a equipe.
+            {comercial
+              ? 'Como foi o período: conversas, leads encaminhados aos especialistas e o que foi passado para a equipe.'
+              : 'Como foi o período: conversas, eventos personalizados e o que foi passado para a equipe.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

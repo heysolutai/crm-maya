@@ -10,6 +10,8 @@ import { TeamTab } from '@/components/super-admin/company-details/TeamTab';
 import { RolePermissionsConfig } from '@/components/settings/RolePermissionsConfig';
 import { AIPermissionsConfig } from '@/components/super-admin/company-details/AIPermissionsConfig';
 import { cn } from '@/lib/utils';
+import { useTipoNegocioAdmin } from '@/hooks/useTipoNegocioAdmin';
+import { TipoNegocioBadge } from '@/components/super-admin/TipoNegocioBadge';
 
 const sections = [
   { key: 'basic', label: 'Dados Básicos', icon: Building2 },
@@ -29,6 +31,7 @@ export default function CompanyDetails() {
   const defaultTab = (searchParams.get('tab') || 'basic') as SectionKey;
   const [activeSection, setActiveSection] = useState<SectionKey>(defaultTab);
   const { company, users, isLoading, isLoadingUsers, error } = useCompanyDetails(id);
+  const { tipo } = useTipoNegocioAdmin(id);
 
   const isSetupIncomplete = company && (company.settings as any)?.setup_completed !== true;
 
@@ -37,7 +40,7 @@ export default function CompanyDetails() {
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto mb-4" />
-          <p className="text-muted-foreground">Carregando restaurante...</p>
+          <p className="text-muted-foreground">Carregando empresa...</p>
         </div>
       </div>
     );
@@ -48,13 +51,13 @@ export default function CompanyDetails() {
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
           <Building2 className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-          <h2 className="text-2xl font-bold mb-2">Restaurante não encontrado</h2>
+          <h2 className="text-2xl font-bold mb-2">Empresa não encontrada</h2>
           <p className="text-muted-foreground mb-4">
-            O restaurante que você está procurando não existe ou foi removida
+            A empresa que você está procurando não existe ou foi removida
           </p>
           <Button onClick={() => router.push('/super-admin/companies')}>
             <ArrowLeft className="h-4 w-4 mr-2" />
-            Voltar para Restaurantes
+            Voltar para Empresas
           </Button>
         </div>
       </div>
@@ -111,9 +114,10 @@ export default function CompanyDetails() {
             <h1 className="text-2xl font-bold flex items-center gap-2">
               <Building2 className="h-6 w-6" />
               {company.name}
+              {tipo && <TipoNegocioBadge tipo={tipo} />}
             </h1>
             <p className="text-sm text-muted-foreground">
-              Gerencie todos os aspectos deste restaurante
+              Gerencie todos os aspectos desta empresa
             </p>
           </div>
         </div>
@@ -130,7 +134,7 @@ export default function CompanyDetails() {
           <AlertTriangle className="h-5 w-5 text-yellow-600 dark:text-yellow-400 shrink-0" />
           <div className="flex-1">
             <p className="text-sm font-medium text-yellow-800 dark:text-yellow-200">
-              O setup deste restaurante não foi concluído.
+              O setup desta empresa não foi concluído.
             </p>
             <p className="text-xs text-yellow-700 dark:text-yellow-300">
               Complete o setup nas Configurações de IA.

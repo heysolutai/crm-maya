@@ -47,6 +47,8 @@ import {
   Eye,
 } from 'lucide-react';
 import { CHANNEL_REGISTRY, type ChannelType } from '@/lib/channels/types';
+import { rotuloDoCanal } from '@/lib/channels/rotulo';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 import { cn } from '@/lib/utils';
 
 const channelIcon: Record<ChannelType, typeof Smartphone> = {
@@ -72,6 +74,8 @@ export default function Inboxes() {
   const { inboxes, isLoading, createInbox, updateInbox, deleteInbox, isCreating, isUpdating, isDeleting } = useInboxes();
   const [editando, setEditando] = useState<Inbox | null>(null);
   const { credentialFor, hasCredentialFor } = useChannelCredentials();
+  // Comercial (SDR): textos sem restaurante, sem ID de reservas e com "Conectar depois".
+  const { comercial } = useTipoNegocio();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [cloudDialogOpen, setCloudDialogOpen] = useState(false);
@@ -96,7 +100,8 @@ export default function Inboxes() {
   const [editingCredential, setEditingCredential] = useState(false);
   // Como obter a instancia: criar uma nova no provider ou adotar uma existente
   // colando o token dela.
-  const [instanceMode, setInstanceMode] = useState<'create' | 'existing'>('create');
+  // Comercial tambem tem 'depois': cria a conexao sem numero para configurar e testar a IA antes.
+  const [instanceMode, setInstanceMode] = useState<'create' | 'existing' | 'depois'>('create');
   const [instanceToken, setInstanceToken] = useState('');
   // Servidor UazAPI da instancia existente (padrao Heysolut; ex.: NicoChat).
   const [instanceServer, setInstanceServer] = useState('');
@@ -129,6 +134,7 @@ export default function Inboxes() {
   // canais só sabem provisionar instância nova.
   const supportsInstanceMode = selectedChannel === 'uazapi';
   const adotando = supportsInstanceMode && instanceMode === 'existing';
+  const conectarDepois = comercial && supportsInstanceMode && instanceMode === 'depois';
 
   // Tipo do canal selecionado no dropdown do NotificaMe (whatsapp/instagram/facebook/...).
   // Define se exigimos o "Token do Canal" (so WhatsApp).
@@ -234,9 +240,10 @@ export default function Inboxes() {
       {
         channelType: selectedChannel,
         displayName: displayName.trim(),
-        mode: supportsInstanceMode ? instanceMode : undefined,
+        mode: supportsInstanceMode ? (conectarDepois ? 'depois' : instanceMode === 'depois' ? 'create' : instanceMode) : undefined,
         instanceToken: adotando ? instanceToken.trim() : undefined,
-        restaurantId: restaurantId.trim() || undefined,
+        // ID do restaurante no sistema de reservas: so restaurante.
+        restaurantId: comercial ? undefined : restaurantId.trim() || undefined,
         // Instancia existente: o servidor escolhido (Heysolut, NicoChat...).
         // Demais canais: URL/token apenas se o user explicitamente preencheu
         // (1a vez ou edicao). Se nao mandou, o backend usa a credencial salva.
@@ -274,6 +281,11 @@ export default function Inboxes() {
             setCredenciaisEspelho({ inboxId: inbox.id, chave: inbox.espelho_chave });
             return;
           }
+          // Conexao sem numero (Comercial): vai direto para o Agente de IA, sem QR.
+          if (inbox.pendente) {
+            router.push(`/app/inboxes/${inbox.id}?aba=agent`);
+            return;
+          }
           // Canal de QR: a tela de detalhe ja abre o QR Code (?conectar=1).
           const isQr = CHANNEL_REGISTRY[inbox.channel_type as ChannelType]?.connectionMode === 'qr';
           router.push(`/app/inboxes/${inbox.id}${isQr ? '?conectar=1' : ''}`);
@@ -309,8 +321,12 @@ export default function Inboxes() {
       ) : inboxes.length === 0 ? (
         <EmptyState
           icon={InboxIcon}
-          title="Conecte o WhatsApp do seu restaurante"
-          description="Conecte um número e deixe a IA atender os clientes e registrar reservas: 24h, sem perder mensagem."
+          title={comercial ? 'Conecte o WhatsApp da sua empresa' : 'Conecte o WhatsApp do seu restaurante'}
+          description={
+            comercial
+              ? 'Conecte um número e deixe a IA atender e qualificar seus leads: 24h, sem perder mensagem. Sem o número ainda? Crie a conexão com "Conectar depois" e já configure a IA.'
+              : 'Conecte um número e deixe a IA atender os clientes e registrar reservas: 24h, sem perder mensagem.'
+          }
           actionLabel="Conectar WhatsApp"
           onAction={() => setDialogOpen(true)}
         />
@@ -318,8 +334,10 @@ export default function Inboxes() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {inboxes.map((inbox) => {
             const Icon = channelIcon[inbox.channel_type] || Smartphone;
-            const channelMeta = CHANNEL_REGISTRY[inbox.channel_type];
-            const status = statusStyles[inbox.status || 'disconnected'] || statusStyles.disconnected;
+            const rotulo = rotuloDoCanal(inbox.channel_type, comercial);
+            const status = inbox.pendente
+              ? { dot: 'bg-gray-400', label: 'Sem número ainda' }
+              : statusStyles[inbox.status || 'disconnected'] || statusStyles.disconnected;
             return (
               <Card
                 key={inbox.id}
@@ -335,7 +353,7 @@ export default function Inboxes() {
                       <div className="min-w-0">
                         <p className="font-semibold truncate">{inbox.display_name}</p>
                         <p className="text-xs text-muted-foreground truncate">
-                          {channelMeta?.label || inbox.channel_type}
+                          {rotulo.label}
                         </p>
                       </div>
                     </div>
@@ -438,7 +456,7 @@ export default function Inboxes() {
                       <Icon className="h-5 w-5 shrink-0 text-muted-foreground" />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <p className="font-medium text-sm truncate">{c.label}</p>
+                          <p className="font-medium text-sm truncate">{rotuloDoCanal(c.type, comercial).label}</p>
                           {disabled && (
                             <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4">
                               Em breve
@@ -468,7 +486,7 @@ export default function Inboxes() {
             {supportsInstanceMode && (
               <div className="space-y-2">
                 <Label>Instância</Label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className={cn('grid gap-2', comercial ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2')}>
                   <button
                     type="button"
                     onClick={() => setInstanceMode('create')}
@@ -499,6 +517,23 @@ export default function Inboxes() {
                       Conecta a uma instância que já existe
                     </p>
                   </button>
+                  {comercial && (
+                    <button
+                      type="button"
+                      onClick={() => setInstanceMode('depois')}
+                      className={cn(
+                        'rounded-lg border p-3 text-left transition-all',
+                        instanceMode === 'depois'
+                          ? 'border-primary bg-primary/5'
+                          : 'border-border hover:border-foreground/20'
+                      )}
+                    >
+                      <p className="font-medium text-sm">Conectar depois</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Cria sem número para configurar e testar a IA antes
+                      </p>
+                    </button>
+                  )}
                 </div>
 
                 {instanceMode === 'existing' && (
@@ -527,7 +562,7 @@ export default function Inboxes() {
               </div>
             )}
 
-            {!ehEspelho && (
+            {!ehEspelho && !comercial && (
               <div className="space-y-2">
                 <Label htmlFor="restaurant-id">ID do restaurante</Label>
                 <Input
@@ -776,6 +811,12 @@ export default function Inboxes() {
                   fica sempre desligada e não dá para responder por esta conexão. Depois de criar, você recebe a URL e
                   a chave para configurar lá.
                 </p>
+              ) : conectarDepois ? (
+                <p className="text-xs text-muted-foreground">
+                  A conexão nasce <strong>sem número</strong>, com o Agente IA pronto para configurar e testar em{' '}
+                  <strong>Testar a IA</strong>. Quando o número estiver em mãos, conecte na aba{' '}
+                  <strong>Conexão</strong>: a instância e o QR Code são criados nessa hora.
+                </p>
               ) : adotando ? (
                 <p className="text-xs text-muted-foreground">
                   Esta conexão terá seu próprio Agente IA, criado <strong>desligado</strong>: as
@@ -810,7 +851,7 @@ export default function Inboxes() {
               }
             >
               {isCreating && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              Criar caixa de entrada
+              {conectarDepois ? 'Criar sem número' : 'Criar caixa de entrada'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -893,6 +934,7 @@ export default function Inboxes() {
         inbox={editando}
         onSalvar={updateInbox}
         salvando={isUpdating}
+        comercial={comercial}
       />
     </div>
   );

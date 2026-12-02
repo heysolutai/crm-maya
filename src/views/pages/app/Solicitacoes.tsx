@@ -21,6 +21,9 @@ import {
   Settings2,
   Timer,
   Trophy,
+  Target,
+  UserRoundCheck,
+  Briefcase,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -29,7 +32,8 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useAuth } from '@/hooks/useAuth';
 import { useAcoesSolicitacao, useQuadroSolicitacoes, type PeriodoCRM, type ResumoSolicitacoes } from '@/hooks/useSolicitacoes';
-import { FUNIS, FUNIS_VALIDOS, ehFunil, type Funil } from '@/lib/solicitacoes/funis';
+import { FUNIS_VALIDOS, ehFunil, funisDoTipo, type Funil } from '@/lib/solicitacoes/funis';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 import { cn } from '@/lib/utils';
 import { DetalheSolicitacao } from '@/components/solicitacoes/DetalheSolicitacao';
 import { ListaSolicitacoes } from '@/components/solicitacoes/ListaSolicitacoes';
@@ -93,7 +97,40 @@ function Numero({
   );
 }
 
-function ResumoDoPeriodo({ funil, resumo }: { funil: Funil; resumo: ResumoSolicitacoes }) {
+/** Comercial (SDR): leads -> qualificação -> especialista -> ganho, no período. */
+function ResumoComercial({ resumo }: { resumo: ResumoSolicitacoes }) {
+  const c = resumo.comercial ?? { leads: 0, emQualificacao: 0, encaminhados: 0, foraDoPerfil: 0, ganhos: 0 };
+  const taxa = c.leads ? Math.round((c.encaminhados / c.leads) * 100) : null;
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      <Numero
+        tom="azul"
+        icone={Target}
+        rotulo="Leads no período"
+        valor={String(c.leads)}
+        detalhe={`${c.emQualificacao} em qualificação · ${c.foraDoPerfil} fora do perfil`}
+      />
+      <Numero
+        tom="ambar"
+        icone={UserRoundCheck}
+        rotulo="Encaminhados"
+        valor={String(c.encaminhados)}
+        detalhe={taxa === null ? 'nenhum lead no período' : `${taxa}% dos leads`}
+      />
+      <Numero
+        tom="verde"
+        icone={Trophy}
+        rotulo="Ganhos"
+        valor={String(c.ganhos)}
+        detalhe={resumo.valorFechadoNoMes ? emReais(resumo.valorFechadoNoMes) : 'nenhum valor fechado'}
+      />
+      <Numero tom="violeta" icone={Timer} rotulo="Tempo até o especialista" valor={duracao(resumo.tempoMedioAtendimentoMin)} detalhe="do encaminhamento ao 1º contato" />
+    </div>
+  );
+}
+
+function ResumoDoPeriodo({ funil, resumo, comercial }: { funil: Funil; resumo: ResumoSolicitacoes; comercial: boolean }) {
+  if (funil === 'eventos' && comercial) return <ResumoComercial resumo={resumo} />;
   if (funil === 'eventos') {
     return (
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
@@ -189,6 +226,9 @@ export default function Solicitacoes() {
   const params = useSearchParams();
   const { role, isSuperAdmin } = useAuth();
   const isAdmin = isSuperAdmin || role === 'company_admin';
+  // Comercial (SDR): os mesmos funis com nomes de vendas (Oportunidades).
+  const { comercial, tipo } = useTipoNegocio();
+  const funis = funisDoTipo(tipo);
 
   const funilDaUrl = params.get('funil');
   const [funil, setFunil] = useState<Funil>(ehFunil(funilDaUrl) ? funilDaUrl : 'eventos');
@@ -272,13 +312,13 @@ export default function Solicitacoes() {
             <Kanban className="h-7 w-7 shrink-0 text-primary" />
             CRM
           </h1>
-          <p className="mt-1 text-[15px] text-muted-foreground">{FUNIS[funil].descricao}</p>
+          <p className="mt-1 text-[15px] text-muted-foreground">{funis[funil].descricao}</p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           {isAdmin && (
             <Button variant="outline" onClick={() => setRegrasAbertas(true)}>
               <Settings2 className="mr-2 h-4 w-4" />
-              Regras e avisos
+              {comercial && funil === 'eventos' ? 'Qualificação e especialistas' : 'Regras e avisos'}
             </Button>
           )}
           <Button onClick={() => setNovaAberta(true)}>
@@ -292,7 +332,7 @@ export default function Solicitacoes() {
       <div role="tablist" aria-label="Funil" className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 sm:inline-flex">
         {FUNIS_VALIDOS.map((f) => {
           const ativo = funil === f;
-          const Icone = ICONE_FUNIL[f];
+          const Icone = comercial && f === 'eventos' ? Briefcase : ICONE_FUNIL[f];
           return (
             <button
               key={f}
@@ -306,7 +346,7 @@ export default function Solicitacoes() {
               )}
             >
               <Icone className={cn('h-4 w-4', ativo && 'text-primary')} />
-              {FUNIS[f].label}
+              {funis[f].label}
             </button>
           );
         })}
@@ -386,7 +426,7 @@ export default function Solicitacoes() {
         </div>
       ) : (
         <>
-          <ResumoDoPeriodo funil={funil} resumo={data.resumo} />
+          <ResumoDoPeriodo funil={funil} resumo={data.resumo} comercial={comercial} />
           {visao === 'quadro' ? (
             <QuadroKanban funil={funil} etapas={data.etapas} itens={data.itens} onAbrir={setAbertoId} onMover={mover} />
           ) : (
@@ -395,7 +435,9 @@ export default function Solicitacoes() {
           {data.itens.length === 0 && !buscaAplicada && visao === 'quadro' && (
             <p className="text-center text-sm text-muted-foreground">
               {funil === 'eventos'
-                ? 'Nenhum pedido neste período. Quando um cliente pedir um evento personalizado, a IA abre o card aqui.'
+                ? comercial
+                  ? 'Nenhum lead neste período. No primeiro sinal de interesse, a IA abre o card aqui, em Em qualificação.'
+                  : 'Nenhum pedido neste período. Quando um cliente pedir um evento personalizado, a IA abre o card aqui.'
                 : 'Nenhum encaminhamento neste período. Quando a IA passar uma conversa para a equipe, o motivo aparece aqui.'}
             </p>
           )}
@@ -410,7 +452,9 @@ export default function Solicitacoes() {
         isAdmin={isAdmin}
         onClose={() => setAbertoId(null)}
       />
-      {isAdmin && <RegrasSheet open={regrasAbertas} onOpenChange={setRegrasAbertas} funil={funil} restaurante="Seu Restaurante" />}
+      {isAdmin && (
+        <RegrasSheet open={regrasAbertas} onOpenChange={setRegrasAbertas} funil={funil} restaurante={comercial ? 'Sua empresa' : 'Seu Restaurante'} />
+      )}
       <NovaSolicitacaoDialog open={novaAberta} onOpenChange={setNovaAberta} funil={funil} />
     </div>
   );

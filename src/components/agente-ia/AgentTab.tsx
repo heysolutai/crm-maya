@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
-import { Key, MessageSquareText, SlidersHorizontal, Wrench } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowRight, Key, ListChecks, MessageSquareText, SlidersHorizontal, Wrench } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SimpleAgentConfig } from '@/components/ai/SimpleAgentConfig';
 import { APIKeysSubTab } from '@/components/super-admin/company-details/ai-config/APIKeysSubTab';
@@ -12,6 +14,7 @@ import { BehaviorTab } from './BehaviorTab';
 import { IaLigadaCard } from './IaLigadaCard';
 import { CabecalhoPrompt } from './CabecalhoPrompt';
 import { ToolsTab } from './ToolsTab';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 
 type SubTabId = 'prompt' | 'tools' | 'behavior' | 'providers';
 
@@ -44,6 +47,10 @@ export function AgentTab({ inboxId, companyId, agentId, isSuperAdmin, canProvide
   // Mesmo dado do card "IA ligada" (cache do React Query): sem consulta extra.
   const { configurations } = useAIConfigurations({ companyId, agentId });
   const iaDesligada = configurations?.[0]?.is_active === false;
+
+  // Comercial (SDR): a qualificação do lead e os especialistas ficam no CRM
+  // (valem para a empresa toda); aqui fica só o atalho para lá.
+  const { comercial } = useTipoNegocio();
 
   const subTabs: SubTab[] = [
     { id: 'prompt', label: 'Prompt', icon: MessageSquareText },
@@ -93,6 +100,27 @@ export function AgentTab({ inboxId, companyId, agentId, isSuperAdmin, canProvide
       {/* Situação deste WhatsApp: o que impede a IA de atender (ou "Tudo funcionando").
           IA desligada: o card acima já diz; aqui só aparece outro problema, se houver. */}
       <SituacaoCard inboxId={inboxId} ocultarSeOk={iaDesligada} />
+
+      {comercial && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 p-3 sm:p-4">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <ListChecks className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">Qualificação do lead e especialistas ficam no CRM</p>
+              <p className="text-xs text-muted-foreground">
+                Perguntas, fora do perfil e para quem a IA passa o lead: CRM › Oportunidades. Valem para todos os WhatsApp da
+                empresa.
+              </p>
+            </div>
+          </div>
+          <Button asChild variant="outline" size="sm" className="shrink-0 gap-1">
+            <Link href="/app/crm?funil=eventos&regras=1">
+              Ajustar no CRM
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </Button>
+        </div>
+      )}
 
       <Tabs value={ativa} onValueChange={trocar} className="space-y-4">
         <TabsList className="h-auto w-full justify-start gap-1 overflow-x-auto p-1">

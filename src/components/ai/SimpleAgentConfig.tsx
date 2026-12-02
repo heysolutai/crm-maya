@@ -15,6 +15,9 @@ import { useSyncedDraft } from '@/components/agente-ia/useSyncedDraft';
 import { cn } from '@/lib/utils';
 import { useInboxes } from '@/hooks/useInboxes';
 import { perfilDoAgente } from '@/lib/agentProfile';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
+import type { TipoNegocio } from '@/lib/tipoNegocio';
+import { GuiaSDR } from '@/components/agente-ia/GuiaSDR';
 import {
   TONES,
   VERBOSITY,
@@ -32,6 +35,12 @@ interface Props {
   agentId?: string;
   /** Avisa quando há alterações ainda não salvas (para o aviso ao sair da tela). */
   onDirtyChange?: (dirty: boolean) => void;
+  /**
+   * Tipo de negócio da empresa, quando quem usa já sabe (assistente de
+   * configuração do super-admin, que não está personificando). Sem ele, vale
+   * o da empresa do login/personificação.
+   */
+  tipo?: TipoNegocio;
 }
 
 type Modo = 'simples' | 'avancado';
@@ -105,10 +114,14 @@ function CampoTexto({
   );
 }
 
-export function SimpleAgentConfig({ companyId, agentId, onDirtyChange }: Props) {
-  const { configurations, isLoading, updateConfiguration, isUpdating } = useAIConfigurations(
+export function SimpleAgentConfig({ companyId, agentId, onDirtyChange, tipo: tipoInformado }: Props) {
+  const { configurations, isLoading, updateConfiguration, updateConfigurationAsync, isUpdating } = useAIConfigurations(
     agentId ? { companyId, agentId } : companyId
   );
+  // Comercial (SDR): sem o formulário de restaurante; o texto é o prompt avançado.
+  const daSessao = useTipoNegocio();
+  const comercial = tipoInformado ? tipoInformado === 'comercial' : daSessao.comercial;
+  const carregandoTipo = tipoInformado ? false : daSessao.carregando;
   const existingConfig = configurations?.[0];
   // Tipo do agente: vem da conexão (com ID do Reserve Maya = restaurante Reserve Maya).
   const { inboxes } = useInboxes();
@@ -170,13 +183,46 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange }: Props) 
     salvar();
   };
 
-  if (isLoading) {
+  if (isLoading || carregandoTipo) {
     return (
       <Card>
         <CardContent className="flex items-center justify-center py-12">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </CardContent>
       </Card>
+    );
+  }
+
+  if (comercial) {
+    return (
+      <div className="space-y-4">
+        <Alert>
+          <Info className="h-4 w-4" />
+          <AlertDescription>
+            Empresa Comercial: aqui você escreve o texto da IA (quem ela é, a oferta, o jeito de conversar, de qualificar e de
+            responder objeções). O sistema soma sozinho as regras do WhatsApp, o roteiro de qualificação e encaminhamento (CRM ›
+            Oportunidades › &quot;Qualificação e especialistas&quot;) e a data de hoje.
+          </AlertDescription>
+        </Alert>
+        {existingConfig ? (
+          <>
+            <GuiaSDR
+              textoAtual={existingConfig.prompts.prompt_completo ?? ''}
+              salvando={isUpdating}
+              onUsar={async (texto) => {
+                await updateConfigurationAsync({ id: existingConfig.id, updates: { prompts: { prompt_completo: texto } } });
+              }}
+            />
+            <AIPromptsEditor
+              key={`${existingConfig.id}:${existingConfig.updated_at}`}
+              companyId={companyId}
+              agentId={agentId}
+              variant="simple"
+              showVariablesCard
+            />
+          </>
+        ) : null}
+      </div>
     );
   }
 

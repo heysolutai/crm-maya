@@ -1,5 +1,6 @@
 "use client";
 
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 import { useRouter } from 'next/navigation';
 import { useOnboarding, OnboardingStatus } from '@/hooks/useOnboarding';
 import { Button } from '@/components/ui/button';
@@ -13,6 +14,8 @@ interface Step {
   /** Título depois de feito. */
   doneTitle: string;
   desc: string;
+  /** Texto no tipo Comercial (sem restaurante). Ausente = o mesmo. */
+  descComercial?: string;
   href: string;
   cta: string;
 }
@@ -26,6 +29,7 @@ const STEPS: Step[] = [
     title: 'Conecte o WhatsApp',
     doneTitle: 'WhatsApp conectado',
     desc: 'Conecte o número do seu restaurante (API Reservemaya) e a IA já começa a atender.',
+    descComercial: 'Conecte o número da sua empresa e a IA já começa a atender.',
     href: '/app/inboxes',
     cta: 'Conectar',
   },
@@ -35,6 +39,7 @@ const STEPS: Step[] = [
     title: 'Configure o agente de IA',
     doneTitle: 'Agente de IA configurado',
     desc: 'Defina como a IA fala com seus clientes: tom, horário e o que ela pode fazer.',
+    descComercial: 'Escreva o prompt da IA e defina como ela qualifica e encaminha os leads.',
     href: '/app/inboxes',
     cta: 'Configurar',
   },
@@ -44,12 +49,14 @@ const STEPS: Step[] = [
     title: 'Adicione o conhecimento',
     doneTitle: 'Conhecimento adicionado',
     desc: 'Suba um PDF de perguntas e respostas, ou preencha as FAQs aqui mesmo no CRM.',
+    descComercial: 'Importe uma planilha, cole um texto ou preencha as FAQs aqui mesmo no CRM.',
     href: '/app/inboxes',
     cta: 'Adicionar',
   },
 ];
 
 export function OnboardingChecklist() {
+  const { comercial } = useTipoNegocio();
   const router = useRouter();
   const { data, isLoading } = useOnboarding();
 
@@ -71,7 +78,9 @@ export function OnboardingChecklist() {
         <span className="text-sm font-semibold text-primary">{done}/{total}</span>
       </div>
       <p className="text-sm text-muted-foreground mb-4">
-        Configure seu restaurante em 3 passos pra IA começar a atender seus clientes.
+        {comercial
+          ? 'Configure sua empresa em 3 passos pra IA começar a atender seus leads.'
+          : 'Configure seu restaurante em 3 passos pra IA começar a atender seus clientes.'}
       </p>
 
       <div className="h-1.5 w-full rounded-full bg-primary/10 mb-4 overflow-hidden">
@@ -106,7 +115,7 @@ export function OnboardingChecklist() {
                 <p className={cn('font-medium text-sm', isDone && 'text-muted-foreground')}>
                   {isDone ? step.doneTitle : step.title}
                 </p>
-                {!isDone && <p className="text-xs text-muted-foreground">{step.desc}</p>}
+                {!isDone && <p className="text-xs text-muted-foreground">{comercial && step.descComercial ? step.descComercial : step.desc}</p>}
               </div>
               {!isDone && (
                 <Button

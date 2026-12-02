@@ -28,8 +28,20 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { TipoNegocioBadge } from '@/components/super-admin/TipoNegocioBadge';
+import { tipoNegocio, type TipoNegocio } from '@/lib/tipoNegocio';
+import { cn } from '@/lib/utils';
 
 const ITEMS_PER_PAGE = 10;
+
+/** Filtro da lista por tipo de negocio. */
+export type FiltroTipo = 'todos' | TipoNegocio;
+
+const FILTROS_TIPO: { value: FiltroTipo; label: string }[] = [
+  { value: 'todos', label: 'Todos' },
+  { value: 'restaurante', label: 'Restaurantes' },
+  { value: 'comercial', label: 'Comercial (SDR)' },
+];
 
 const formatMemoryName = (name: string): string => {
   return name
@@ -65,9 +77,20 @@ interface CompaniesTableProps {
   searchTerm: string;
   onSearchChange: (value: string) => void;
   totalCount: number;
+  filtroTipo: FiltroTipo;
+  onFiltroTipoChange: (value: FiltroTipo) => void;
+  contagemPorTipo: Record<FiltroTipo, number>;
 }
 
-export function CompaniesTable({ companies, searchTerm, onSearchChange, totalCount }: CompaniesTableProps) {
+export function CompaniesTable({
+  companies,
+  searchTerm,
+  onSearchChange,
+  totalCount,
+  filtroTipo,
+  onFiltroTipoChange,
+  contagemPorTipo,
+}: CompaniesTableProps) {
   const router = useRouter();
   const { startImpersonation } = useImpersonation();
   const { deleteCompany, isDeleting } = useCompanies();
@@ -198,21 +221,29 @@ export function CompaniesTable({ companies, searchTerm, onSearchChange, totalCou
     return format(new Date(dateString), "dd MMM, yyyy", { locale: ptBR });
   };
 
-  if (companies.length === 0 && !searchTerm) {
+  if (totalCount === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-center">
         <Building2 className="h-12 w-12 text-muted-foreground mb-4" />
-        <h3 className="text-lg font-semibold mb-2">Nenhum restaurante encontrado</h3>
+        <h3 className="text-lg font-semibold mb-2">Nenhuma empresa cadastrada</h3>
         <p className="text-sm text-muted-foreground">
-          Crie seu primeiro restaurante usando o botão acima
+          Crie a primeira empresa usando o botão acima
         </p>
       </div>
     );
   }
 
+  const semResultado = (
+    <p className="py-10 text-center text-sm text-muted-foreground">
+      {filtroTipo === 'comercial' && !searchTerm
+        ? 'Nenhuma empresa Comercial (SDR) ainda. Crie uma em "Nova empresa".'
+        : 'Nenhuma empresa encontrada com esse filtro.'}
+    </p>
+  );
+
   return (
     <>
-      <div className="px-6 py-4 border-b border-border/30">
+      <div className="px-6 py-4 border-b border-border/30 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <input
           type="text"
           placeholder="Buscar por nome, nome fantasia ou email..."
@@ -223,7 +254,33 @@ export function CompaniesTable({ companies, searchTerm, onSearchChange, totalCou
           }}
           className="w-full max-w-sm bg-muted/50 border border-border/40 rounded-xl px-4 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/50 transition-colors"
         />
+        <div role="group" aria-label="Filtrar por tipo de negócio" className="flex flex-wrap items-center gap-1.5">
+          {FILTROS_TIPO.map((f) => {
+            const ativo = filtroTipo === f.value;
+            return (
+              <button
+                key={f.value}
+                type="button"
+                aria-pressed={ativo}
+                onClick={() => {
+                  onFiltroTipoChange(f.value);
+                  setCurrentPage(0);
+                }}
+                className={cn(
+                  'rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  ativo
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-border/40 bg-muted/50 text-muted-foreground hover:text-foreground'
+                )}
+              >
+                {f.label}
+                <span className={cn('ml-1.5 tabular-nums', ativo ? 'opacity-90' : 'opacity-70')}>{contagemPorTipo[f.value]}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
+      {paginatedCompanies.length === 0 && semResultado}
       {/* Mobile: Card layout */}
       <div className="md:hidden divide-y divide-border/20">
         {paginatedCompanies.map((company, index) => {
@@ -237,7 +294,8 @@ export function CompaniesTable({ companies, searchTerm, onSearchChange, totalCou
               </div>
               <div className="flex-1 min-w-0">
                 <p className="font-medium text-sm truncate">{company.name}</p>
-                <div className="flex items-center gap-2 mt-1">
+                <div className="flex flex-wrap items-center gap-2 mt-1">
+                  <TipoNegocioBadge tipo={tipoNegocio(company.settings)} className="px-2 py-0" />
                   <Badge variant="outline" className={`text-[10px] font-medium rounded-full px-2 py-0 border ${status.className}`}>
                     {status.label}
                   </Badge>
@@ -306,12 +364,13 @@ export function CompaniesTable({ companies, searchTerm, onSearchChange, totalCou
       </div>
 
       {/* Desktop: Table layout */}
-      <Table className="hidden md:table">
+      <Table className={paginatedCompanies.length === 0 ? 'hidden' : 'hidden md:table'}>
         <TableHeader>
           <TableRow className="border-border/30 hover:bg-transparent">
             <TableHead className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest cursor-pointer select-none hover:text-foreground transition-colors" onClick={() => handleSort('name')}>
-              <span className="flex items-center">Restaurante <SortIcon col="name" /></span>
+              <span className="flex items-center">Empresa <SortIcon col="name" /></span>
             </TableHead>
+            <TableHead className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest">Tipo</TableHead>
             <TableHead className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest">IA Memory</TableHead>
             <TableHead className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest cursor-pointer select-none hover:text-foreground transition-colors" onClick={() => handleSort('email')}>
               <span className="flex items-center">Email de Contato <SortIcon col="email" /></span>
@@ -350,6 +409,9 @@ export function CompaniesTable({ companies, searchTerm, onSearchChange, totalCou
                   </div>
                 </TableCell>
                 <TableCell>
+                  <TipoNegocioBadge tipo={tipoNegocio(company.settings)} />
+                </TableCell>
+                <TableCell>
                   <Badge variant="outline" className={`text-[10px] font-medium rounded-full px-2.5 py-0.5 ${isActive ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' : 'bg-muted text-muted-foreground border-border'}`}>
                     {isActive ? 'Ativo' : 'Inativo'}
                   </Badge>
@@ -386,7 +448,7 @@ export function CompaniesTable({ companies, searchTerm, onSearchChange, totalCou
                             </button>
                           </TooltipTrigger>
                           <TooltipContent>
-                            {ticket.label === 'OK' ? 'Sem tickets abertos' : 'Clique para ver os tickets deste restaurante'}
+                            {ticket.label === 'OK' ? 'Sem tickets abertos' : 'Clique para ver os tickets desta empresa'}
                           </TooltipContent>
                         </Tooltip>
                       </TooltipProvider>
@@ -416,7 +478,7 @@ export function CompaniesTable({ companies, searchTerm, onSearchChange, totalCou
                       size="icon"
                       className="h-8 w-8 rounded-xl text-muted-foreground hover:text-primary"
                       onClick={() => handleImpersonate(company)}
-                      title="Acessar como restaurante"
+                      title="Acessar como esta empresa"
                     >
                       <Eye className="h-3.5 w-3.5" />
                     </Button>
@@ -451,7 +513,8 @@ export function CompaniesTable({ companies, searchTerm, onSearchChange, totalCou
       {/* Footer with pagination */}
       <div className="px-6 py-3 border-t border-border/30 flex items-center justify-between">
         <p className="text-xs text-muted-foreground">
-          Mostrando {paginatedCompanies.length} de {totalCount} restaurantes
+          Mostrando {paginatedCompanies.length} de {companies.length} {companies.length === 1 ? 'empresa' : 'empresas'}
+          {companies.length !== totalCount && ` (total: ${totalCount})`}
         </p>
         <div className="flex items-center gap-2">
           <Button
@@ -478,9 +541,9 @@ export function CompaniesTable({ companies, searchTerm, onSearchChange, totalCou
       <AlertDialog open={!!companyToDelete} onOpenChange={() => setCompanyToDelete(null)}>
         <AlertDialogContent className="rounded-2xl">
           <AlertDialogHeader>
-            <AlertDialogTitle>Excluir Restaurante</AlertDialogTitle>
+            <AlertDialogTitle>Excluir empresa</AlertDialogTitle>
             <AlertDialogDescription>
-              Tem certeza que deseja excluir o restaurante <strong>{companyToDelete?.name}</strong>?
+              Tem certeza que deseja excluir a empresa <strong>{companyToDelete?.name}</strong>?
               <br /><br />
               Esta ação é irreversível e irá excluir todos os dados relacionados.
             </AlertDialogDescription>
@@ -492,7 +555,7 @@ export function CompaniesTable({ companies, searchTerm, onSearchChange, totalCou
               disabled={isDeleting}
               className="rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {isDeleting ? 'Excluindo...' : 'Excluir Restaurante'}
+              {isDeleting ? 'Excluindo...' : 'Excluir empresa'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

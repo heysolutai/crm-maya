@@ -38,6 +38,8 @@ import {
 import { EspelhoConexaoCard } from '@/components/inboxes/EspelhoConexao';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { CHANNEL_REGISTRY, type ChannelType } from '@/lib/channels/types';
+import { rotuloDoCanal } from '@/lib/channels/rotulo';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 import { explicarErroConexao } from '@/lib/erros/envio';
 import { cn } from '@/lib/utils';
 import { useEffectiveCompanyId } from '@/hooks/useEffectiveCompanyId';
@@ -89,6 +91,14 @@ export default function InboxDetail({ inboxId }: Props) {
   const { company } = useCompanySettings();
   const { isSuperAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState('connection');
+  const { comercial } = useTipoNegocio();
+
+  // ?aba=agent (ex.: conexao criada sem numero): abre direto nessa aba. Le a
+  // URL no efeito (nao useSearchParams) pra nao exigir Suspense na pagina.
+  useEffect(() => {
+    const aba = new URLSearchParams(window.location.search).get('aba');
+    if (aba && tabs.some((t) => t.id === aba)) setActiveTab(aba);
+  }, []);
 
   const inbox = inboxes.find((a) => a.id === inboxId);
 
@@ -130,8 +140,10 @@ export default function InboxDetail({ inboxId }: Props) {
   }
 
   const Icon = channelIcon[inbox.channel_type] || Smartphone;
-  const channelMeta = CHANNEL_REGISTRY[inbox.channel_type];
-  const status = statusStyles[inbox.status || 'disconnected'] || statusStyles.disconnected;
+  const rotulo = rotuloDoCanal(inbox.channel_type, comercial);
+  const status = inbox.pendente
+    ? { ...statusStyles.disconnected, label: 'Sem número ainda' }
+    : statusStyles[inbox.status || 'disconnected'] || statusStyles.disconnected;
 
   // Agente dedicado desta conexao (1:1). Passa o id do agente; se faltar
   // (legado), o id da inbox tambem resolve no endpoint de ai-configurations.
@@ -189,7 +201,7 @@ export default function InboxDetail({ inboxId }: Props) {
               </Badge>
             </div>
             <p className="text-sm text-muted-foreground mt-1">
-              {channelMeta?.label}
+              {rotulo.label}
               {inbox.phone_number && (
                 <>
                   {' · '}
@@ -266,6 +278,10 @@ function ConnectionTab({ inbox }: { inbox: ReturnType<typeof useInboxes>['inboxe
   const [qrLoading, setQrLoading] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [pairingCode, setPairingCode] = useState<string | null>(null);
+  // Comercial: descricao sem a marca de reservas e conexao criada sem numero.
+  const { comercial } = useTipoNegocio();
+  const descricaoCanal = rotuloDoCanal(inbox.channel_type, comercial).description;
+  const [provisionando, setProvisionando] = useState(false);
 
   const isConnected = inbox.status === 'connected';
   const isConnecting = inbox.status === 'connecting' && !!inbox.qr_code;
@@ -303,6 +319,25 @@ function ConnectionTab({ inbox }: { inbox: ReturnType<typeof useInboxes>['inboxe
     }
   };
 
+  // Conexao criada sem numero (Comercial "Conectar depois"): cria a instancia
+  // agora e ja mostra o QR Code.
+  const handleConectarNumero = async () => {
+    setProvisionando(true);
+    try {
+      const res = await apiFetch(`/api/agents/${inbox.id}/provisionar?companyId=${companyId}`, { method: 'POST' });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; status?: string; tem_qr?: boolean };
+      if (!res.ok) throw new Error(data.error || 'Não foi possível conectar o número agora.');
+      await queryClient.invalidateQueries({ queryKey: ['inboxes'] });
+      // Instancia criada sem QR na resposta: pede o QR na hora.
+      if (!data.tem_qr && data.status !== 'connected') await handleGenerateQr();
+      toast({ title: 'Instância criada', description: 'Leia o QR Code com o WhatsApp do número que vai atender.' });
+    } catch (e) {
+      toast({ title: 'Erro ao conectar o número', description: (e as Error).message, variant: 'destructive' });
+    } finally {
+      setProvisionando(false);
+    }
+  };
+
   // Caixa recem-criada na tela de Conexoes (?conectar=1): ja abre o QR, sem o
   // admin ter que procurar o botao. Le a URL no efeito (nao useSearchParams)
   // pra nao exigir Suspense na pagina.
@@ -310,12 +345,12 @@ function ConnectionTab({ inbox }: { inbox: ReturnType<typeof useInboxes>['inboxe
   useEffect(() => {
     if (autoQrRef.current) return;
     if (new URLSearchParams(window.location.search).get('conectar') !== '1') return;
-    if (isTokenMode || !isAvailable || isConnected || inbox.qr_code) return;
+    if (inbox.pendente || isTokenMode || !isAvailable || isConnected || inbox.qr_code) return;
     autoQrRef.current = true;
     void handleGenerateQr();
     // handleGenerateQr muda a cada render; o ref ja garante uma execucao so.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isTokenMode, isAvailable, isConnected, inbox.qr_code]);
+  }, [inbox.pendente, isTokenMode, isAvailable, isConnected, inbox.qr_code]);
 
   const handleDisconnect = async () => {
     setDisconnecting(true);
@@ -349,6 +384,36 @@ function ConnectionTab({ inbox }: { inbox: ReturnType<typeof useInboxes>['inboxe
     );
   }
 
+  // Comercial "Conectar depois": ainda sem instancia. A IA ja pode ser
+  // configurada e testada; o numero entra por aqui quando estiver em maos.
+  if (inbox.pendente) {
+    return (
+      <Card>
+        <CardContent className="p-6 space-y-5">
+          <div>
+            <h3 className="text-lg font-semibold">Conexão do canal</h3>
+            <p className="text-sm text-muted-foreground">{descricaoCanal}</p>
+          </div>
+          <div className="rounded-lg border bg-muted/30 p-6 text-center space-y-3">
+            <Smartphone className="h-10 w-10 mx-auto text-muted-foreground" />
+            <div className="space-y-1">
+              <p className="font-medium">Esta conexão ainda não tem número</p>
+              <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                Você já pode configurar o Agente de IA e as perguntas e respostas, e conversar com a IA em Testar a
+                IA. Quando o número estiver em mãos, conecte por aqui: a instância e o QR Code são criados nessa
+                hora.
+              </p>
+            </div>
+            <Button onClick={handleConectarNumero} disabled={provisionando}>
+              {provisionando && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Conectar o número agora
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
   if (!isAvailable) {
     return (
       <Card>
@@ -374,7 +439,7 @@ function ConnectionTab({ inbox }: { inbox: ReturnType<typeof useInboxes>['inboxe
       <CardContent className="p-6 space-y-5">
         <div>
           <h3 className="text-lg font-semibold">Conexão do canal</h3>
-          <p className="text-sm text-muted-foreground">{channelMeta?.description}</p>
+          <p className="text-sm text-muted-foreground">{descricaoCanal}</p>
         </div>
 
         {inbox.api_url && (
@@ -510,6 +575,7 @@ function ConnectionTab({ inbox }: { inbox: ReturnType<typeof useInboxes>['inboxe
 }
 
 function MembersTab({ inboxId }: { inboxId: string }) {
+  const { comercial } = useTipoNegocio();
   const { members, memberUserIds, isLoading, replaceMembers, isSaving } = useInboxMembers(inboxId);
   const { teamMembers, isLoading: loadingTeam } = useTeam();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -593,7 +659,7 @@ function MembersTab({ inboxId }: { inboxId: string }) {
           </div>
         ) : teamMembers.length === 0 ? (
           <div className="rounded-lg border border-dashed p-8 text-center text-muted-foreground text-sm">
-            Nenhum atendente cadastrado neste restaurante.
+            Nenhum atendente cadastrado {comercial ? "nesta empresa" : "neste restaurante"}.
           </div>
         ) : (
           <div className="space-y-1 max-h-[420px] overflow-y-auto -mx-1 px-1">

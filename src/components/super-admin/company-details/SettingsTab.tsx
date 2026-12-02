@@ -6,6 +6,7 @@ import { Switch } from '@/components/ui/switch';
 import { Settings, Bot, Star } from 'lucide-react';
 import { Company } from '@/hooks/useCompanies';
 import { WhatsAppConfigCard } from './WhatsAppConfigCard';
+import { TipoNegocioCard } from './TipoNegocioCard';
 
 import { useToast } from '@/hooks/use-toast';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -101,6 +102,9 @@ export function SettingsTab({ company }: SettingsTabProps) {
           Configurações do restaurante e gerenciamento de conta
         </p>
       </div>
+
+      {/* Tipo de negocio (Restaurante / Comercial): so o super-admin troca. */}
+      <TipoNegocioCard companyId={company.id} />
 
       {/* WhatsApp Configuration */}
       <WhatsAppConfigCard companyId={company.id} />
