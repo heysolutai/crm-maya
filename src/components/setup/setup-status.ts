@@ -2,9 +2,9 @@
  * Estado de configuracao de um restaurante: contrato do GET /api/setup-checklist
  * e o checklist derivado dele.
  *
- * Fica num arquivo sem React de proposito: a rota (servidor) importa os tipos,
- * o hook `useSetupChecklist` e a tela de setup do super-admin montam o checklist
- * com a MESMA funcao. Assim o "o que falta" nunca diverge entre as telas.
+ * Fica num arquivo sem React de proposito: a rota (servidor) importa os tipos.
+ * (O setup guiado do super-admin, que montava o checklist na tela, saiu na
+ * v1.86; a rota continua para quem a consulta.)
  *
  * A API so devolve booleanos e contagens: nada de prompt, token ou URL. O
  * checklist precisa saber SE existe, nao O QUE e.

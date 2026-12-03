@@ -7,6 +7,7 @@ import { publishEvent } from '@/lib/realtime'
 import { z } from 'zod'
 import { handleApiError } from '@/lib/api/errors'
 import { concluirAtendimentosDaConversa } from '@/lib/solicitacoes/servico'
+import { aoAtualizarConversa } from '@/lib/follow-up/servico'
 import type { Prisma } from '@prisma/client'
 
 const createConversationSchema = z.object({
@@ -456,6 +457,18 @@ export async function PUT(req: NextRequest) {
       await concluirAtendimentosDaConversa(companyId, conversation.id)
     }
 
+    // Follow-up por etiqueta (v1.86): colocar a etiqueta "Follow-up" (pessoa
+    // logada) agenda as etapas; tirar ou encerrar a conversa cancela. A tela
+    // recebe o resultado em `followUp` para explicar o que aconteceu. Nunca lanca.
+    const followUp = await aoAtualizarConversa({
+      companyId,
+      conversationId: conversation.id,
+      tagsAntes: existing.tags,
+      tagsDepois: updates.tags,
+      encerrou: statusChanged && updates.status === 'closed',
+      porPessoa: !!agentId,
+    })
+
     // Transferencia direta a um agente (muda transferredTo): notifica o alvo.
     // Transferencia pra fila/departamento passa pelo /api/messaging/transfer.
     if (updates.transferredTo && updates.transferredTo !== existing.transferredTo) {
@@ -477,7 +490,7 @@ export async function PUT(req: NextRequest) {
       })
     }
 
-    return NextResponse.json(conversation)
+    return NextResponse.json(followUp ? { ...conversation, followUp } : conversation)
   } catch (error) {
     return handleApiError(error, 'Erro ao atualizar conversa')
   }

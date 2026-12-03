@@ -6,7 +6,8 @@ import { handleCors, jsonResponse, errorResponse, badRequestResponse } from '@/l
 import { phoneVariants, canonicalPhone, restaurantIdDaInbox } from '@/lib/api/utils';
 import { enqueueInboundMessage, N8N_DEBOUNCE_MS, enqueueTranscription, enqueueMediaProcessing } from '@/lib/queue';
 import { despacharParaIA, decidirDestinoIA, ErroDespacho } from '@/lib/maestro/despacho';
-import { consumirResumeUrl, emFluxoExterno } from '@/lib/conversations/resume-url';
+import { consumirResumeUrl } from '@/lib/conversations/resume-url';
+import { clienteRespondeu } from '@/lib/follow-up/servico';
 import { uploadToB2, buildB2Key, MIME_TO_EXT, deleteMediaFromUrl } from '@/lib/storage';
 import { publishEvent } from '@/lib/realtime';
 import { sendPushToCompany } from '@/lib/push';
@@ -2033,139 +2034,15 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // ===== INÍCIO: Criar jobs de follow-up =====
+    // ===== Follow-up (v1.86): so por etiqueta =====
+    // O follow-up so existe quando um atendente coloca a etiqueta "Follow-up"
+    // na conversa (src/lib/follow-up). Antes, TODA mensagem de cliente agendava
+    // as etapas em todas as conversas. Aqui so se encerra: o cliente respondeu,
+    // entao o que estava agendado nao sai e a etiqueta sai sozinha.
     if (payload.type === 'incoming') {
-      console.log('[Follow-up] Processing incoming message for follow-up jobs...');
-
-      // Cancelar jobs de follow-up pendentes quando cliente responde
-      await prisma.followUpJob.updateMany({
-        where: { conversationId, status: 'pending' },
-        data: { status: 'cancelled' },
-      });
-      console.log('[Follow-up] Cancelled pending jobs due to client response');
-
-      // GUARD: Verificar se a IA está pausada para este cliente (atendimento manual)
-      const followUpClient = await prisma.client.findUnique({
-        where: { id: clientId },
-        select: { aiPaused: true, aiPausedUntil: true },
-      });
-
-      // GUARD: Verificar se a conversa está ativa
-      const followUpConv = await prisma.conversation.findUnique({
-        where: { id: conversationId },
-        select: {
-          status: true,
-          resumeUrl: true,
-          resumeUrlExpiresAt: true,
-
-        },
-      });
-
-      // Conversa de avaliacao (ja tem review vinculada) nao recebe follow-up:
-      // o cliente respondeu a pesquisa; insistir depois disso e spam.
-      const conversaDeAvaliacao = await prisma.review.findFirst({
-        where: { conversationId, companyId },
-        select: { id: true },
-      });
-
-      // ...mas a Review so nasce no FIM do fluxo, quando o n8n chama
-      // POST /api/reviews. Durante a conversa inteira ela nao existe, e era por
-      // isso que toda resposta do cliente agendava follow-up: 24h depois a IA
-      // acordava numa conversa que nao era dela e mandava mensagem sem pe nem
-      // cabeca. Quem cobre essa janela e a marca de fluxo externo.
-      const souFluxoExterno = followUpConv ? emFluxoExterno(followUpConv) : false;
-
-      const shouldCreateFollowUps =
-        !isAiPausedNow(followUpClient) &&
-        followUpConv?.status !== 'closed' &&
-        !conversaDeAvaliacao &&
-        !souFluxoExterno;
-
-      if (!shouldCreateFollowUps) {
-        console.log(`[Follow-up] Skipping follow-up creation: ai_paused=${followUpClient?.aiPaused}, conv_status=${followUpConv?.status}, avaliacao=${!!conversaDeAvaliacao}, fluxo_externo=${souFluxoExterno}`);
-      } else {
-        // Resolve AiAgent vinculado a inbox da conversa atual (se houver),
-        // senao usa o primeiro AiAgent ativo do restaurante (back-compat).
-        const followUpConvData = await prisma.conversation.findUnique({
-          where: { id: conversationId },
-          select: { inbox: { select: { aiAgentId: true, id: true } } },
-        });
-        const followUpAiConfig = followUpConvData?.inbox?.aiAgentId
-          ? await prisma.aiAgent.findFirst({
-              where: { id: followUpConvData.inbox.aiAgentId, companyId, isActive: true },
-              select: { followUpStages: true, followUpEnabled: true },
-            })
-          : await prisma.aiAgent.findFirst({
-              where: { companyId, isActive: true },
-              select: { followUpStages: true, followUpEnabled: true },
-            });
-        const followUpInboxId = followUpConvData?.inbox?.id || null;
-
-        if (followUpAiConfig?.followUpEnabled && (followUpAiConfig.followUpStages as any)?.length > 0) {
-          const followUpStages = (followUpAiConfig.followUpStages as any[]).filter((s: any) => s.enabled !== false);
-          const messageReceivedAt = new Date(message.createdAt);
-
-          if (followUpStages.length === 0) {
-            console.log('[Follow-up] All stages are disabled, skipping job creation');
-          } else {
-            console.log(`[Follow-up] Creating ${followUpStages.length} jobs for conversation ${conversationId} (${(followUpAiConfig.followUpStages as any[]).length - followUpStages.length} disabled)`);
-
-            const followUpClientData = await prisma.client.findUnique({
-              where: { id: clientId },
-              select: { firstName: true, phone: true },
-            });
-
-            const jobsToUpsert = followUpStages.map((stage: any) => {
-              const scheduledFor = new Date(messageReceivedAt);
-              scheduledFor.setHours(scheduledFor.getHours() + (stage.delay_hours || 24));
-
-              let messageText = stage.message || '';
-              if (followUpClientData) {
-                messageText = messageText
-                  .replace(/\[client_name\]/g, followUpClientData.firstName || 'Cliente')
-                  .replace(/\[client_phone\]/g, followUpClientData.phone || '');
-              }
-
-              return {
-                conversationId: conversationId!,
-                companyId,
-                clientId,
-                stageOrder: stage.order,
-                scheduledFor,
-                messageText,
-                inboxId: followUpInboxId,
-                status: 'pending' as const,
-              };
-            });
-
-            // Use transactions to upsert follow-up jobs
-            for (const job of jobsToUpsert) {
-              try {
-                const existing = await prisma.followUpJob.findFirst({
-                  where: { conversationId: job.conversationId, stageOrder: job.stageOrder },
-                });
-
-                if (existing) {
-                  await prisma.followUpJob.update({
-                    where: { id: existing.id },
-                    data: job,
-                  });
-                } else {
-                  await prisma.followUpJob.create({ data: job });
-                }
-              } catch (jobError) {
-                console.error('[Follow-up] Error upserting job:', jobError);
-              }
-            }
-
-            console.log(`[Follow-up] Successfully created/updated ${jobsToUpsert.length} jobs`);
-          }
-        } else {
-          console.log('[Follow-up] Follow-up disabled or no stages configured');
-        }
-      }
+      await clienteRespondeu(companyId, conversationId);
     }
-    // ===== FIM: Criar jobs de follow-up =====
+    // ===== FIM: Follow-up =====
 
     // Retornar sucesso
     return jsonResponse({

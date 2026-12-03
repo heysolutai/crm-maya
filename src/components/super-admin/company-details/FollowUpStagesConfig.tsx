@@ -77,7 +77,7 @@ export function FollowUpStagesConfig({ stages, onChange }: FollowUpStagesConfigP
             {isEnabled && (
               <CardContent className="space-y-4">
                 <div className="space-y-3">
-                  <Label>Tempo de espera após último contato</Label>
+                  <Label>Quanto tempo depois de colocar a etiqueta Follow-up</Label>
                   
                   <div className="flex items-start gap-4">
                     <Input
@@ -125,7 +125,7 @@ export function FollowUpStagesConfig({ stages, onChange }: FollowUpStagesConfigP
                   </div>
                   
                   <p className="text-xs text-muted-foreground">
-                    = {stage.delay_hours.toFixed(2)} horas após o último contato do cliente
+                    = {stage.delay_hours.toFixed(2)} horas depois de colocar a etiqueta (só sai das 9h às 20h)
                   </p>
                 </div>
 

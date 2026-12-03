@@ -26,7 +26,6 @@ export default function Companies() {
   const totalCompanies = companies?.length || 0;
   const activeCount = companies?.filter(c => c.subscription_status === 'active').length || 0;
   const trialCount = companies?.filter(c => c.subscription_status === 'trial').length || 0;
-  const pendingSetupCount = companies?.filter(c => (c.settings as any)?.setup_completed !== true).length || 0;
 
   const now = new Date();
   const sevenDaysFromNow = new Date();
@@ -54,7 +53,7 @@ export default function Companies() {
     {
       title: 'EM TRIAL',
       value: trialCount,
-      subtitle: pendingSetupCount > 0 ? 'Setup' : 'OK',
+      subtitle: 'Período de teste',
       subtitleColor: 'text-amber-400',
     },
     {

@@ -2,88 +2,12 @@ import { Worker, Queue } from 'bullmq'
 import { getRedisConnection } from '../connection'
 import { QUEUE_NAMES, type CronTickJob } from '../queues'
 import { prisma } from '@/lib/db'
-import { isAiPausedNow } from '@/lib/ai/pause'
-import { motivoIaNaoAtende } from '@/lib/ai/so-um-numero'
 import { sendCloudTextInWindow } from '@/lib/channels/cloud-window'
 import { prepararTextoParaWhatsApp } from '@/lib/whatsapp/texto-whatsapp'
 import { finalizarAvaliacoesVencidas } from '@/lib/avaliacao/ciclo'
-
-interface EtapaFollowUp {
-  order?: number | string
-  message?: string
-  enabled?: boolean
-}
-
-type Conferencia = { cancelar: string } | { texto: string }
-
-/**
- * Confere, NA HORA DO ENVIO, se o follow-up ainda deve sair e com qual texto.
- *
- * Antes o worker so olhava se a conversa estava fechada e mandava o
- * `messageText` congelado no job. Todas as travas (follow-up desligado, IA
- * pausada, conversa de avaliacao) valiam so na CRIACAO do job, entao nada que
- * se corrigia depois alcancava os jobs ja agendados: etapa com texto errado ou
- * follow-up desligado continuavam saindo por dias (etapas de 24h, 72h, 168h).
- *
- * Agora a configuracao do agente e a fonte da verdade no envio: desligou,
- * apagou a etapa ou corrigiu o texto, o job obedece.
- */
-async function conferirEnvio(
-  job: { companyId: string; conversationId: string | null; inboxId: string | null; stageOrder: number; createdAt: Date },
-  client: { firstName: string; phone: string | null; aiPaused: boolean; aiPausedUntil: Date | null }
-): Promise<Conferencia> {
-  if (isAiPausedNow(client)) return { cancelar: 'IA pausada para o cliente (atendimento manual)' }
-
-  // Mesmo agente que a criacao usa: o da inbox, senao o primeiro ativo.
-  const inbox = job.inboxId
-    ? await prisma.inbox.findFirst({
-        where: { id: job.inboxId, companyId: job.companyId },
-        select: { aiAgentId: true },
-      })
-    : null
-  const agente = inbox?.aiAgentId
-    ? await prisma.aiAgent.findFirst({
-        where: { id: inbox.aiAgentId, companyId: job.companyId, isActive: true },
-        select: { isActive: true, onlyPhone: true, followUpEnabled: true, followUpStages: true },
-      })
-    : await prisma.aiAgent.findFirst({
-        where: { companyId: job.companyId, isActive: true },
-        select: { isActive: true, onlyPhone: true, followUpEnabled: true, followUpStages: true },
-      })
-  if (!agente?.followUpEnabled) return { cancelar: 'Follow-up desligado no agente' }
-  if (motivoIaNaoAtende(agente, client.phone)) return { cancelar: 'IA ligada so para outro numero (teste)' }
-
-  const etapas = Array.isArray(agente.followUpStages) ? (agente.followUpStages as EtapaFollowUp[]) : []
-  const etapa = etapas.find((e) => Number(e.order) === job.stageOrder && e.enabled !== false)
-  if (!etapa) return { cancelar: `Etapa ${job.stageOrder} removida ou desligada` }
-  if (!etapa.message?.trim()) return { cancelar: `Etapa ${job.stageOrder} sem texto` }
-
-  if (job.conversationId) {
-    const conversa = await prisma.conversation.findFirst({
-      where: { id: job.conversationId, companyId: job.companyId },
-      select: { status: true, resumeUrlExpiresAt: true },
-    })
-    if (conversa?.status === 'closed') return { cancelar: 'Conversation already closed' }
-
-    // Fluxo externo (avaliacao) esteve na conversa durante a vida do job: a
-    // conversa passou a ser do fluxo. `resumeUrlExpiresAt` nao e limpo junto
-    // com a url, entao continua marcando a janela mesmo depois de vencer.
-    if (conversa?.resumeUrlExpiresAt && conversa.resumeUrlExpiresAt > job.createdAt) {
-      return { cancelar: 'Conversa entrou em fluxo externo (avaliacao) depois do agendamento' }
-    }
-
-    const avaliacao = await prisma.review.findFirst({
-      where: { conversationId: job.conversationId, companyId: job.companyId },
-      select: { id: true },
-    })
-    if (avaliacao) return { cancelar: 'Conversa de avaliacao' }
-  }
-
-  const texto = etapa.message
-    .replace(/\[client_name\]/g, client.firstName || 'Cliente')
-    .replace(/\[client_phone\]/g, client.phone || '')
-  return { texto }
-}
+// Follow-up por etiqueta (v1.86): as travas e o texto de cada envio ficam em
+// src/lib/follow-up (conferirEnvio). Aqui só se envia e se registra.
+import { conferirEnvio, encerrarSeTerminou, pararFollowUp } from '@/lib/follow-up/servico'
 
 async function processFollowUps() {
   // Avaliacoes que passaram do prazo: fecha e devolve o cliente ao Maestro
@@ -134,7 +58,7 @@ async function processFollowUps() {
 
       if (job.inboxId) {
         const foundInstance = await prisma.inbox.findFirst({
-          where: { id: job.inboxId, isActive: true },
+          where: { id: job.inboxId, companyId: job.companyId, isActive: true },
           select: { id: true, apiUrl: true, instanceApiKey: true, channelType: true },
         })
         if (foundInstance?.apiUrl && foundInstance?.instanceApiKey) {
@@ -142,17 +66,8 @@ async function processFollowUps() {
         }
       }
 
-      // Fallback: find any active inbox for this company
-      if (!instance) {
-        const foundInstance = await prisma.inbox.findFirst({
-          where: { companyId: job.companyId, isActive: true },
-          select: { id: true, apiUrl: true, instanceApiKey: true, channelType: true },
-        })
-        if (foundInstance?.apiUrl && foundInstance?.instanceApiKey) {
-          instance = { id: foundInstance.id, apiUrl: foundInstance.apiUrl, instanceApiKey: foundInstance.instanceApiKey, channelType: foundInstance.channelType }
-        }
-      }
-
+      // Sem a conexão da própria conversa, não sai: mandar por outro número da
+      // empresa (o antigo "qualquer conexão ativa") confundiria o cliente.
       if (!instance) {
         console.warn(`[Cron Follow-ups] No active WhatsApp instance for company ${job.companyId}`)
         await prisma.followUpJob.update({
@@ -176,7 +91,7 @@ async function processFollowUps() {
 
       const client = await prisma.client.findFirst({
         where: { id: job.clientId, companyId: job.companyId },
-        select: { phone: true, firstName: true, aiPaused: true, aiPausedUntil: true },
+        select: { phone: true, firstName: true },
       })
 
       if (!client?.phone) {
@@ -190,14 +105,31 @@ async function processFollowUps() {
       }
 
       // Travas e texto conferidos no envio, contra a configuracao ATUAL do
-      // agente (ver `conferirEnvio`). O `messageText` do job fica so de registro.
+      // agente e a etiqueta da conversa (ver `conferirEnvio`). O `messageText`
+      // do job fica so de registro.
       const conferido = await conferirEnvio(job, client)
+      if ('adiarPara' in conferido) {
+        // Fora das 9h-20h: volta pra fila no proximo horario, sem gastar tentativa.
+        await prisma.followUpJob.update({
+          where: { id: job.id },
+          data: { status: 'pending', scheduledFor: conferido.adiarPara, attempts: job.attempts || 0 },
+        })
+        continue
+      }
       if ('cancelar' in conferido) {
         console.log(`[Cron Follow-ups] Job ${job.id} cancelado: ${conferido.cancelar}`)
         await prisma.followUpJob.update({
           where: { id: job.id },
           data: { status: 'cancelled', errorMessage: conferido.cancelar },
         })
+        if (conferido.pararSequencia && job.conversationId) {
+          await pararFollowUp({
+            companyId: job.companyId,
+            conversationId: job.conversationId,
+            motivo: conferido.cancelar,
+            tirarEtiqueta: conferido.tirarEtiqueta === true,
+          })
+        }
         continue
       }
       // Mesma normalizacao de todo texto que sai (markdown, "\n" literal, travessao).
@@ -275,6 +207,9 @@ async function processFollowUps() {
 
       processed++
       console.log(`[Cron Follow-ups] Sent follow-up ${job.id} (stage ${job.stageOrder}) to ${cleanPhone}`)
+
+      // Ultima etapa enviada: a sequencia terminou e a etiqueta sai sozinha.
+      if (job.conversationId) await encerrarSeTerminou(job.companyId, job.conversationId)
 
     } catch (err: any) {
       console.error(`[Cron Follow-ups] Error processing job ${job.id}:`, err.message)

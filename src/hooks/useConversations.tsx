@@ -9,6 +9,7 @@ import { useToast } from './use-toast';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { getErrorMessage } from '@/utils/getErrorMessage';
 import { formatarDuracao, prazoOtimista } from '@/components/conversations/ai-pause';
+import { avisoDoFollowUp } from '@/lib/follow-up/aviso';
 
 export type ConversationFilters = {
   /** Busca no servidor: nome do contato ou telefone (so digitos). */
@@ -959,9 +960,10 @@ export function useConversations(filters?: ConversationFilters) {
       }
       return await res.json();
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
-      toast({ title: 'Etiqueta adicionada com sucesso' });
+      // Etiqueta "Follow-up": diz o que foi agendado (ou por que não foi).
+      toast(avisoDoFollowUp(data?.followUp) ?? { title: 'Etiqueta adicionada com sucesso' });
     },
     onError: (error: any) => {
       toast({ title: 'Erro ao adicionar etiqueta', description: getErrorMessage(error), variant: 'destructive' });
@@ -988,9 +990,10 @@ export function useConversations(filters?: ConversationFilters) {
       }
       return await res.json();
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
-      toast({ title: 'Etiqueta removida com sucesso' });
+      // Etiqueta "Follow-up" retirada: diz quantas mensagens deixaram de sair.
+      toast(avisoDoFollowUp(data?.followUp) ?? { title: 'Etiqueta removida com sucesso' });
     },
     onError: (error: any) => {
       toast({ title: 'Erro ao remover etiqueta', description: getErrorMessage(error), variant: 'destructive' });

@@ -25,7 +25,6 @@ import { RolePermissionsConfig } from '@/components/settings/RolePermissionsConf
 import { AIPermissionsConfig } from '@/components/super-admin/company-details/AIPermissionsConfig';
 import { IaAvancadaTab } from '@/components/super-admin/company-details/IaAvancadaTab';
 import { ApiKeysTab } from '@/components/super-admin/company-details/ApiKeysTab';
-import { SetupDaEmpresaBanner } from '@/components/super-admin/company-details/SetupDaEmpresaBanner';
 import { cn } from '@/lib/utils';
 import { useTipoNegocioAdmin } from '@/hooks/useTipoNegocioAdmin';
 import { TipoNegocioBadge } from '@/components/super-admin/TipoNegocioBadge';
@@ -96,8 +95,6 @@ function CompanyDetailsConteudo() {
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
   }, [isDirty]);
-
-  const isSetupIncomplete = company && (company.settings as Record<string, unknown> | null)?.setup_completed !== true;
 
   const irPara = (secao: SectionKey) => {
     if (secao === activeSection) return;
@@ -240,9 +237,6 @@ function CompanyDetailsConteudo() {
           </Button>
         </div>
       </div>
-
-      {/* Setup: a lista e o "Marcar como concluído" (antes na página Configurações de IA). */}
-      {isSetupIncomplete && <SetupDaEmpresaBanner companyId={company.id} />}
 
       <div className="flex flex-col gap-4 md:flex-row md:gap-6 md:min-h-[calc(100vh-14rem)]">
         {/* Celular: seções em linha, com rolagem para o lado */}

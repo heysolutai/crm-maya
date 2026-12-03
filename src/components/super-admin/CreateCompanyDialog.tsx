@@ -46,10 +46,11 @@ export function CreateCompanyDialog() {
       setFormData(FORM_VAZIO);
       setTipo(null);
       setOpen(false);
-      // Redirect to setup page
+      // Empresa criada: abre os Detalhes dela (a conexão e o agente se criam
+      // em Conexões, entrando como a empresa).
       const companyId = result?.company?.id;
       if (companyId) {
-        router.push(`/super-admin/companies/${companyId}/setup`);
+        router.push(`/super-admin/companies/${companyId}`);
       }
     } catch {
       // Error handled by mutation onError

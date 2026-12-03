@@ -111,7 +111,7 @@ export default function FollowUps() {
         <div>
           <h1 className="text-3xl font-bold">Follow-ups</h1>
           <p className="text-muted-foreground">
-            Gerencie todos os jobs de follow-up automáticos
+            Mensagens agendadas das conversas com a etiqueta &quot;Follow-up&quot;
           </p>
         </div>
         {stats.pending > 0 && (
@@ -198,7 +198,7 @@ export default function FollowUps() {
             description={
               statusFilter !== 'all' || clientSearch
                 ? 'Tente ajustar os filtros ou o termo de busca.'
-                : 'Os jobs de follow-up aparecerão aqui quando forem criados automaticamente.'
+                : 'Aparecem aqui quando um atendente coloca a etiqueta "Follow-up" numa conversa (com o follow-up ligado na conexão).'
             }
           />
         ) : (
@@ -456,7 +456,8 @@ export default function FollowUps() {
             <AlertDialogTitle>Cancelar todos os follow-ups pendentes</AlertDialogTitle>
             <AlertDialogDescription>
               {stats.pending} mensagem(ns) agendada(s) deixam de ser enviadas. Isso não desliga o
-              follow-up: pra não gerar novos, desative-o na configuração da IA.
+              follow-up nem tira as etiquetas: novas sequências só começam quando alguém coloca a
+              etiqueta &quot;Follow-up&quot; numa conversa.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

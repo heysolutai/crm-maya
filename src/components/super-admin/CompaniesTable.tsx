@@ -149,8 +149,6 @@ export function CompaniesTable({
   };
 
   const getStatusOrder = (company: Company): number => {
-    const setupPending = (company.settings as any)?.setup_completed !== true;
-    if (setupPending && company.subscription_status === 'trial') return 0;
     const map: Record<string, number> = { trial: 1, active: 2, cancelled: 3, suspended: 4 };
     return map[company.subscription_status] ?? 5;
   };
@@ -199,13 +197,8 @@ export function CompaniesTable({
     }
   };
 
+  // Situação = só o plano (o antigo "Setup Pendente" saiu junto com o setup guiado).
   const getStatusConfig = (company: Company) => {
-    const setupPending = (company.settings as any)?.setup_completed !== true;
-
-    if (setupPending && company.subscription_status === 'trial') {
-      return { label: 'Setup Pendente', className: 'bg-amber-500/15 text-amber-400 border-amber-500/30' };
-    }
-
     const map: Record<string, { label: string; className: string }> = {
       trial: { label: 'Trial', className: 'bg-blue-500/15 text-blue-400 border-blue-500/30' },
       active: { label: 'Ativo', className: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' },

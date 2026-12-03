@@ -8,7 +8,7 @@ import { useAIConfigurations, FollowUpStage } from '@/hooks/useAIConfigurations'
 import { useToast } from '@/hooks/use-toast';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { FollowUpStagesConfig } from '../FollowUpStagesConfig';
-import { Save, Sparkles, RefreshCw } from 'lucide-react';
+import { Save, Sparkles, RefreshCw, Tag } from 'lucide-react';
 
 interface FollowUpsSubTabProps {
   companyId: string;
@@ -99,6 +99,31 @@ export function FollowUpsSubTab({ companyId, agentId }: FollowUpsSubTabProps) {
 
         <TabsContent value="follow-ups">
           <div className="space-y-6">
+            {/* A regra (v1.86), em linguagem de quem usa: ver src/lib/follow-up/regras.ts. */}
+            <Card className="border-primary/30 bg-primary/5">
+              <CardContent className="space-y-2 pt-6">
+                <p className="flex items-center gap-2 font-medium">
+                  <Tag className="h-4 w-4 text-primary" />
+                  Quando o follow-up é usado
+                </p>
+                <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                  <li>
+                    Só recebe follow-up a conversa em que um <strong>atendente colocar a etiqueta &quot;Follow-up&quot;</strong>{' '}
+                    (Atendimentos › etiquetas da conversa). Sem a etiqueta, nada é enviado.
+                  </li>
+                  <li>
+                    As mensagens saem nos tempos abaixo, <strong>contados a partir da etiqueta</strong>, e só{' '}
+                    <strong>das 9h às 20h</strong> (horário de Brasília).
+                  </li>
+                  <li>
+                    Se o <strong>cliente responder</strong>, a sequência para e a etiqueta sai sozinha. Tirar a etiqueta
+                    ou encerrar a conversa também cancela. Depois da última mensagem, a etiqueta sai.
+                  </li>
+                  <li>Vale para WhatsApp por QR Code e API oficial (esta, só até 24h depois da última mensagem do cliente).</li>
+                </ul>
+              </CardContent>
+            </Card>
+
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -106,7 +131,7 @@ export function FollowUpsSubTab({ companyId, agentId }: FollowUpsSubTabProps) {
                   Follow-ups Automáticos
                 </CardTitle>
                 <CardDescription>
-                  Ative apenas as etapas que desejar: até 10 janelas de follow-up disponíveis
+                  Até 10 mensagens, cada uma com o seu tempo. Ligue só as que quiser usar.
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -134,7 +159,7 @@ export function FollowUpsSubTab({ companyId, agentId }: FollowUpsSubTabProps) {
                         <code className="bg-background px-3 py-1.5 rounded text-primary font-mono">
                           [company_name]
                         </code>
-                        <p className="text-xs text-muted-foreground">Nome do restaurante</p>
+                        <p className="text-xs text-muted-foreground">Nome da empresa</p>
                       </div>
                       <div className="space-y-1">
                         <code className="bg-background px-3 py-1.5 rounded text-primary font-mono">
