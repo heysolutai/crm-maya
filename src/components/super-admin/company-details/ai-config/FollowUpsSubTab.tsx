@@ -12,12 +12,20 @@ import { Save, Sparkles, RefreshCw } from 'lucide-react';
 
 interface FollowUpsSubTabProps {
   companyId: string;
+  /**
+   * Agente da conexão escolhida (Detalhes › IA avançada). Sem ele, segue o
+   * modo antigo: o primeiro agente que a API devolve (tela do restaurante).
+   */
+  agentId?: string;
 }
 
+// Sugestões que aparecem quando o agente ainda não tem etapas salvas. Todas
+// desligadas: antes as 3 primeiras vinham ligadas, e salvar a tela sem mexer
+// ligava follow-up em TODAS as conversas da conexão. Ligar é sempre escolha.
 const defaultFollowUpStages: FollowUpStage[] = [
-  { order: 1, delay_hours: 24, message: "Olá [client_name]! Vi que você demonstrou interesse. Posso ajudar com algo?", enabled: true },
-  { order: 2, delay_hours: 72, message: "Oi [client_name]! Ainda estou à disposição para tirar suas dúvidas. 😊", enabled: true },
-  { order: 3, delay_hours: 168, message: "Olá! Passando para ver se posso ajudar você de alguma forma.", enabled: true },
+  { order: 1, delay_hours: 24, message: "Olá [client_name]! Vi que você demonstrou interesse. Posso ajudar com algo?", enabled: false },
+  { order: 2, delay_hours: 72, message: "Oi [client_name]! Ainda estou à disposição para tirar suas dúvidas. 😊", enabled: false },
+  { order: 3, delay_hours: 168, message: "Olá! Passando para ver se posso ajudar você de alguma forma.", enabled: false },
   { order: 4, delay_hours: 336, message: "Oi [client_name]! Estou por aqui caso precise. 👋", enabled: false },
   { order: 5, delay_hours: 720, message: "Olá! Esta é minha última tentativa de contato. Se precisar, estarei aqui!", enabled: false },
   { order: 6, delay_hours: 1080, message: "Oi [client_name]! Ainda temos condições especiais para você. Quer saber mais?", enabled: false },
@@ -27,9 +35,11 @@ const defaultFollowUpStages: FollowUpStage[] = [
   { order: 10, delay_hours: 8760, message: "Oi [client_name]! Passando para lembrar que estamos à disposição. Até breve! 👋", enabled: false },
 ];
 
-export function FollowUpsSubTab({ companyId }: FollowUpsSubTabProps) {
+export function FollowUpsSubTab({ companyId, agentId }: FollowUpsSubTabProps) {
   const { toast } = useToast();
-  const { configurations, updateConfiguration, isUpdating } = useAIConfigurations(companyId);
+  const { configurations, updateConfiguration, isUpdating } = useAIConfigurations(
+    agentId ? { companyId, agentId } : companyId
+  );
   const { setDirty } = useUnsavedChanges();
   
   const existingConfig = configurations?.[0];
@@ -77,12 +87,15 @@ export function FollowUpsSubTab({ companyId }: FollowUpsSubTabProps) {
   return (
     <div className="space-y-6">
       <Tabs defaultValue="follow-ups" className="space-y-6">
-        <TabsList className="grid w-full grid-cols-1">
-          <TabsTrigger value="follow-ups" className="flex items-center gap-2">
-            <RefreshCw className="h-4 w-4" />
-            Follow-ups
-          </TabsTrigger>
-        </TabsList>
+        {/* Na IA avançada já existe a aba "Follow-up" por cima: esta barra só aparece na tela do restaurante. */}
+        {!agentId && (
+          <TabsList className="grid w-full grid-cols-1">
+            <TabsTrigger value="follow-ups" className="flex items-center gap-2">
+              <RefreshCw className="h-4 w-4" />
+              Follow-ups
+            </TabsTrigger>
+          </TabsList>
+        )}
 
         <TabsContent value="follow-ups">
           <div className="space-y-6">

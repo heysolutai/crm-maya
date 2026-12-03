@@ -5,8 +5,6 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Settings, Bot, Star } from 'lucide-react';
 import { Company } from '@/hooks/useCompanies';
-import { WhatsAppConfigCard } from './WhatsAppConfigCard';
-import { TipoNegocioCard } from './TipoNegocioCard';
 
 import { useToast } from '@/hooks/use-toast';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,6 +19,7 @@ export function SettingsTab({ company }: SettingsTabProps) {
   const queryClient = useQueryClient();
   const [isUpdating, setIsUpdating] = useState(false);
 
+  const empresaAtiva = company.is_active ?? (company as { isActive?: boolean }).isActive ?? false;
   const companySettings = company.settings as Record<string, any> | null;
   const allowPromptEditing = companySettings?.allow_prompt_editing || false;
 
@@ -94,30 +93,20 @@ export function SettingsTab({ company }: SettingsTabProps) {
       setIsUpdating(false);
     }
   };
+  // Detalhes › Módulos e integrações › Módulos: o que está ligado para a
+  // empresa. Os interruptores abaixo são os mesmos de antes (mesmas rotas,
+  // mesmas chaves): só mudou o lugar na tela. As conexões (WhatsApp) ficam em
+  // Conexões, pelo olhinho.
   return (
     <div className="space-y-6">
-      <div>
-        <h3 className="text-lg font-semibold">Configurações Gerais</h3>
-        <p className="text-sm text-muted-foreground">
-          Configurações do restaurante e gerenciamento de conta
-        </p>
-      </div>
-
-      {/* Tipo de negocio (Restaurante / Comercial): so o super-admin troca. */}
-      <TipoNegocioCard companyId={company.id} />
-
-      {/* WhatsApp Configuration */}
-      <WhatsAppConfigCard companyId={company.id} />
-
-
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Settings className="h-5 w-5" />
-            Outras Configurações
+            Módulos e conta
           </CardTitle>
           <CardDescription>
-            Configurações adicionais do sistema
+            Avaliações, edição de prompt pela empresa, situação e plano
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -128,7 +117,7 @@ export function SettingsTab({ company }: SettingsTabProps) {
                 <div>
                   <p className="text-sm font-medium">Permitir Edição de Prompts</p>
                   <p className="text-xs text-muted-foreground">
-                    Permite que administradores do restaurante editem os prompts da IA
+                    Permite que os administradores da empresa editem os prompts da IA
                   </p>
                 </div>
               </div>
@@ -158,13 +147,14 @@ export function SettingsTab({ company }: SettingsTabProps) {
 
             <div className="flex items-center justify-between py-2 border-b">
               <div>
-                <p className="text-sm font-medium">Ativar/Desativar Restaurante</p>
+                <p className="text-sm font-medium">Ativar/Desativar empresa</p>
                 <p className="text-xs text-muted-foreground">
-                  Desativar restaurante bloqueia acesso dos usuários
+                  Desativar a empresa bloqueia o acesso dos usuários
                 </p>
               </div>
-              <Badge variant={company.is_active ? 'default' : 'secondary'}>
-                {company.is_active ? 'Ativo' : 'Inativo'}
+              {/* Detalhes recebe a empresa crua da API (isActive); a lista usa is_active. */}
+              <Badge variant={empresaAtiva ? 'default' : 'secondary'}>
+                {empresaAtiva ? 'Ativo' : 'Inativo'}
               </Badge>
             </div>
 

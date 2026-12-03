@@ -13,6 +13,7 @@ import { useAIConfigurations } from '@/hooks/useAIConfigurations';
 import { BehaviorTab } from './BehaviorTab';
 import { IaLigadaCard } from './IaLigadaCard';
 import { CabecalhoPrompt } from './CabecalhoPrompt';
+import { ResumoTecnicoCard } from './ResumoTecnicoCard';
 import { ToolsTab } from './ToolsTab';
 import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 
@@ -30,10 +31,15 @@ interface Props {
   companyId: string;
   /** Agente de IA desta conexão. */
   agentId: string;
+  /**
+   * Super admin: a parte técnica (Provedores e "Configurações técnicas") fica
+   * em Detalhes › Módulos e integrações › IA por conexão; aqui ele vê o resumo
+   * com o atalho para lá.
+   */
   isSuperAdmin: boolean;
-  /** "Provedores": só com a permissão de integrações (ou super-admin). */
+  /** "Provedores": admin da empresa com a permissão de integrações. */
   canProviders: boolean;
-  /** "Configurações técnicas" do Comportamento: permissão de ajustes (ou super-admin). */
+  /** "Configurações técnicas" do Comportamento: admin da empresa com a permissão de ajustes. */
   canTechnical: boolean;
 }
 
@@ -56,7 +62,7 @@ export function AgentTab({ inboxId, companyId, agentId, isSuperAdmin, canProvide
     { id: 'prompt', label: 'Prompt', icon: MessageSquareText },
     { id: 'tools', label: 'Ferramentas', icon: Wrench },
     { id: 'behavior', label: 'Comportamento', icon: SlidersHorizontal },
-    ...(canProviders ? [{ id: 'providers' as const, label: 'Provedores', icon: Key }] : []),
+    ...(canProviders && !isSuperAdmin ? [{ id: 'providers' as const, label: 'Provedores', icon: Key }] : []),
   ];
 
   const [ativa, setAtiva] = useState<SubTabId>('prompt');
@@ -100,6 +106,9 @@ export function AgentTab({ inboxId, companyId, agentId, isSuperAdmin, canProvide
       {/* Situação deste WhatsApp: o que impede a IA de atender (ou "Tudo funcionando").
           IA desligada: o card acima já diz; aqui só aparece outro problema, se houver. */}
       <SituacaoCard inboxId={inboxId} ocultarSeOk={iaDesligada} />
+
+      {/* Super admin: resumo da parte técnica + atalho para Detalhes (IA por conexão). */}
+      {isSuperAdmin && <ResumoTecnicoCard inboxId={inboxId} companyId={companyId} agentId={agentId} />}
 
       {comercial && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 p-3 sm:p-4">
@@ -151,7 +160,7 @@ export function AgentTab({ inboxId, companyId, agentId, isSuperAdmin, canProvide
                   <BehaviorTab
                     companyId={companyId}
                     agentId={agentId}
-                    showTechnical={canTechnical}
+                    showTechnical={canTechnical && !isSuperAdmin}
                     onDirtyChange={avisarComportamento}
                   />
                 )}

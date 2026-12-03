@@ -19,7 +19,10 @@ import { useSyncedDraft } from './useSyncedDraft';
 interface Props {
   companyId: string;
   agentId: string;
-  /** Mostra "Configurações técnicas (suporte)": super-admin ou permissão "settings". */
+  /**
+   * Mostra "Configurações técnicas (suporte)": admin da empresa com a permissão
+   * "settings". O super admin ajusta isso em Detalhes › Módulos e integrações › IA por conexão.
+   */
   showTechnical: boolean;
   onDirtyChange?: (dirty: boolean) => void;
 }

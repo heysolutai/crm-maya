@@ -1,39 +1,112 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { ArrowLeft, Building2, Bot, Users, Shield, Lock, Settings, AlertTriangle } from 'lucide-react';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { ArrowLeft, Building2, Users, Puzzle, Eye } from 'lucide-react';
 import { useCompanyDetails } from '@/hooks/useCompanyDetails';
+import { useImpersonation } from '@/hooks/useImpersonation';
+import { UnsavedChangesProvider, useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { BasicInfoTab } from '@/components/super-admin/company-details/BasicInfoTab';
+import { TipoNegocioCard } from '@/components/super-admin/company-details/TipoNegocioCard';
 import { SettingsTab } from '@/components/super-admin/company-details/SettingsTab';
 import { TeamTab } from '@/components/super-admin/company-details/TeamTab';
 import { RolePermissionsConfig } from '@/components/settings/RolePermissionsConfig';
 import { AIPermissionsConfig } from '@/components/super-admin/company-details/AIPermissionsConfig';
+import { IaAvancadaTab } from '@/components/super-admin/company-details/IaAvancadaTab';
+import { ApiKeysTab } from '@/components/super-admin/company-details/ApiKeysTab';
+import { SetupDaEmpresaBanner } from '@/components/super-admin/company-details/SetupDaEmpresaBanner';
 import { cn } from '@/lib/utils';
 import { useTipoNegocioAdmin } from '@/hooks/useTipoNegocioAdmin';
 import { TipoNegocioBadge } from '@/components/super-admin/TipoNegocioBadge';
 
+/**
+ * Detalhes da empresa (super admin): como a empresa e o motor funcionam.
+ * O que é "como a IA conversa" (prompt, perguntas e respostas, comportamento)
+ * fica no agente de cada conexão, pelo olhinho.
+ */
 const sections = [
-  { key: 'basic', label: 'Dados Básicos', icon: Building2 },
-  { key: 'ai', label: 'Configurações de IA', icon: Bot },
-  { key: 'team', label: 'Equipe', icon: Users },
-  { key: 'permissions', label: 'Permissões de Usuários', icon: Shield },
-  { key: 'ai-permissions', label: 'Permissões de IA', icon: Lock },
-  { key: 'settings', label: 'Configurações', icon: Settings },
+  { key: 'basic', label: 'Dados da empresa', icon: Building2 },
+  { key: 'team', label: 'Equipe e permissões', icon: Users },
+  { key: 'settings', label: 'Módulos e integrações', icon: Puzzle },
 ] as const;
 
 type SectionKey = typeof sections[number]['key'];
+type AbaEquipe = 'equipe' | 'usuarios' | 'ia';
+type AbaModulos = 'modulos' | 'ia' | 'chaves';
 
-export default function CompanyDetails() {
+interface Destino {
+  secao: SectionKey;
+  equipe: AbaEquipe;
+  modulos: AbaModulos;
+}
+
+/** ?tab= de antes da reorganização (e o atalho do agente, ?tab=ia) continua abrindo o lugar certo. */
+function lerAba(tab: string | null): Destino {
+  const padrao: Destino = { secao: 'basic', equipe: 'equipe', modulos: 'modulos' };
+  switch (tab) {
+    case 'ai':
+    case 'ia':
+      return { ...padrao, secao: 'settings', modulos: 'ia' };
+    case 'chaves':
+      return { ...padrao, secao: 'settings', modulos: 'chaves' };
+    case 'settings':
+      return { ...padrao, secao: 'settings' };
+    case 'permissions':
+      return { ...padrao, secao: 'team', equipe: 'usuarios' };
+    case 'ai-permissions':
+      return { ...padrao, secao: 'team', equipe: 'ia' };
+    case 'team':
+      return { ...padrao, secao: 'team' };
+    default:
+      return padrao;
+  }
+}
+
+function CompanyDetailsConteudo() {
   const { id } = useParams() as { id: string };
   const router = useRouter();
   const searchParams = useSearchParams();
-  const defaultTab = (searchParams.get('tab') || 'basic') as SectionKey;
-  const [activeSection, setActiveSection] = useState<SectionKey>(defaultTab);
-  const { company, users, isLoading, isLoadingUsers, error } = useCompanyDetails(id);
+  const inicial = lerAba(searchParams.get('tab'));
+  const [activeSection, setActiveSection] = useState<SectionKey>(inicial.secao);
+  const [abaEquipe, setAbaEquipe] = useState<AbaEquipe>(inicial.equipe);
+  const [abaModulos, setAbaModulos] = useState<AbaModulos>(inicial.modulos);
+  const { company, isLoading, error } = useCompanyDetails(id);
   const { tipo } = useTipoNegocioAdmin(id);
+  const { startImpersonation } = useImpersonation();
+  const { isDirty, confirmIfDirty, showDialog, handleConfirm, handleCancel } = useUnsavedChanges();
 
-  const isSetupIncomplete = company && (company.settings as any)?.setup_completed !== true;
+  // Fechar ou recarregar a aba do navegador com alteração não salva também avisa.
+  useEffect(() => {
+    if (!isDirty) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [isDirty]);
+
+  const isSetupIncomplete = company && (company.settings as Record<string, unknown> | null)?.setup_completed !== true;
+
+  const irPara = (secao: SectionKey) => {
+    if (secao === activeSection) return;
+    confirmIfDirty(() => {
+      setActiveSection(secao);
+      // Recarregar a página (ou voltar do olhinho) reabre a mesma seção.
+      window.history.replaceState(null, '', `?tab=${secao}`);
+    });
+  };
 
   if (isLoading) {
     return (
@@ -64,34 +137,68 @@ export default function CompanyDetails() {
     );
   }
 
+  const entrarComoEmpresa = () => {
+    confirmIfDirty(() => {
+      startImpersonation(company.id, company.name);
+      router.push('/app/dashboard');
+    });
+  };
+
   const renderContent = () => {
     switch (activeSection) {
       case 'basic':
-        return <BasicInfoTab company={company} />;
-      case 'ai':
         return (
-          <div className="flex flex-col items-center justify-center py-12">
-            <Bot className="h-16 w-16 text-muted-foreground mb-4" />
-            <h3 className="text-xl font-semibold mb-2">Configurações de IA</h3>
-            <p className="text-muted-foreground mb-6 text-center max-w-md">
-              Configure prompts, follow-ups, API keys, setup e comportamento da IA
-            </p>
-            <Button
-              size="lg"
-              onClick={() => router.push(`/super-admin/companies/${company.id}/ai-settings`)}
-            >
-              Acessar Configurações de IA
-            </Button>
+          <div className="space-y-6">
+            <BasicInfoTab company={company} />
+            {/* Tipo de negocio (Restaurante / Comercial): so o super-admin troca. */}
+            <TipoNegocioCard companyId={company.id} />
           </div>
         );
       case 'team':
-        return <TeamTab companyId={id!} />;
-      case 'permissions':
-        return <RolePermissionsConfig companyId={id} />;
-      case 'ai-permissions':
-        return <AIPermissionsConfig companyId={id!} />;
+        return (
+          <Tabs value={abaEquipe} onValueChange={(v) => setAbaEquipe(v as AbaEquipe)} className="space-y-4">
+            <TabsList className="grid w-full grid-cols-3">
+              <TabsTrigger value="equipe">Equipe</TabsTrigger>
+              <TabsTrigger value="usuarios">Permissões de usuários</TabsTrigger>
+              <TabsTrigger value="ia">Permissões de IA</TabsTrigger>
+            </TabsList>
+            <TabsContent value="equipe">{abaEquipe === 'equipe' && <TeamTab companyId={id} />}</TabsContent>
+            <TabsContent value="usuarios">{abaEquipe === 'usuarios' && <RolePermissionsConfig companyId={id} />}</TabsContent>
+            <TabsContent value="ia">{abaEquipe === 'ia' && <AIPermissionsConfig companyId={id} />}</TabsContent>
+          </Tabs>
+        );
       case 'settings':
-        return <SettingsTab company={company} />;
+        return (
+          <div className="space-y-4">
+            <div>
+              <h3 className="text-lg font-semibold">Módulos e integrações</h3>
+              <p className="text-sm text-muted-foreground">
+                O que está ligado para a empresa, a parte técnica da IA de cada conexão e as chaves de integração.
+                As conexões (WhatsApp) ficam em Conexões, pelo olhinho.
+              </p>
+            </div>
+            <Tabs
+              value={abaModulos}
+              onValueChange={(v) => {
+                if (v === abaModulos) return;
+                confirmIfDirty(() => setAbaModulos(v as AbaModulos));
+              }}
+              className="space-y-4"
+            >
+              <TabsList className="grid w-full grid-cols-3">
+                <TabsTrigger value="modulos">Módulos</TabsTrigger>
+                <TabsTrigger value="ia">IA por conexão</TabsTrigger>
+                <TabsTrigger value="chaves">Chaves de API</TabsTrigger>
+              </TabsList>
+              <TabsContent value="modulos">{abaModulos === 'modulos' && <SettingsTab company={company} />}</TabsContent>
+              <TabsContent value="ia">
+                {abaModulos === 'ia' && <IaAvancadaTab companyId={company.id} companyName={company.name} />}
+              </TabsContent>
+              {/* API Key do sistema: o acesso de outros sistemas (n8n, MCP) aos dados desta empresa. */}
+              <TabsContent value="chaves">{abaModulos === 'chaves' && <ApiKeysTab companyId={company.id} />}</TabsContent>
+            </Tabs>
+          </div>
+        );
       default:
         return null;
     }
@@ -100,60 +207,46 @@ export default function CompanyDetails() {
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-4 min-w-0">
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => router.push('/super-admin/companies')}
+            onClick={() => confirmIfDirty(() => router.push('/super-admin/companies'))}
           >
             <ArrowLeft className="h-4 w-4 mr-2" />
             Voltar
           </Button>
-          <div>
-            <h1 className="text-2xl font-bold flex items-center gap-2">
-              <Building2 className="h-6 w-6" />
-              {company.name}
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold flex flex-wrap items-center gap-2">
+              <Building2 className="h-6 w-6 shrink-0" />
+              <span className="truncate">{company.name}</span>
               {tipo && <TipoNegocioBadge tipo={tipo} />}
             </h1>
             <p className="text-sm text-muted-foreground">
-              Gerencie todos os aspectos desta empresa
+              Dados, equipe, módulos e a parte técnica da IA desta empresa
             </p>
           </div>
         </div>
-        {company.subscription_status && (
-          <Badge variant={company.subscription_status === 'active' ? 'default' : 'secondary'}>
-            {company.subscription_status === 'active' ? 'Ativo' : company.subscription_status === 'trial' ? 'Trial' : company.subscription_status}
-          </Badge>
-        )}
-      </div>
-
-      {/* Setup warning banner */}
-      {isSetupIncomplete && (
-        <div className="flex items-center gap-3 rounded-lg border border-yellow-500/50 bg-yellow-500/10 p-4">
-          <AlertTriangle className="h-5 w-5 text-yellow-600 dark:text-yellow-400 shrink-0" />
-          <div className="flex-1">
-            <p className="text-sm font-medium text-yellow-800 dark:text-yellow-200">
-              O setup desta empresa não foi concluído.
-            </p>
-            <p className="text-xs text-yellow-700 dark:text-yellow-300">
-              Complete o setup nas Configurações de IA.
-            </p>
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            className="border-yellow-500/50 text-yellow-700 dark:text-yellow-300 hover:bg-yellow-500/20"
-            onClick={() => router.push(`/super-admin/companies/${company.id}/ai-settings`)}
-          >
-            Completar Setup
+        <div className="flex items-center gap-2 shrink-0">
+          {company.subscription_status && (
+            <Badge variant={company.subscription_status === 'active' ? 'default' : 'secondary'}>
+              {company.subscription_status === 'active' ? 'Ativo' : company.subscription_status === 'trial' ? 'Trial' : company.subscription_status}
+            </Badge>
+          )}
+          <Button variant="outline" size="sm" onClick={entrarComoEmpresa}>
+            <Eye className="h-4 w-4 mr-2" />
+            Entrar como a empresa
           </Button>
         </div>
-      )}
+      </div>
 
-      {/* Mobile: horizontal tabs */}
-      <div className="md:hidden">
-        <div className="overflow-x-auto -mx-4 px-4 pb-3">
+      {/* Setup: a lista e o "Marcar como concluído" (antes na página Configurações de IA). */}
+      {isSetupIncomplete && <SetupDaEmpresaBanner companyId={company.id} />}
+
+      <div className="flex flex-col gap-4 md:flex-row md:gap-6 md:min-h-[calc(100vh-14rem)]">
+        {/* Celular: seções em linha, com rolagem para o lado */}
+        <div className="md:hidden overflow-x-auto -mx-4 px-4 pb-1">
           <div className="flex gap-2 w-max">
             {sections.map((section) => {
               const Icon = section.icon;
@@ -161,7 +254,7 @@ export default function CompanyDetails() {
               return (
                 <button
                   key={section.key}
-                  onClick={() => setActiveSection(section.key)}
+                  onClick={() => irPara(section.key)}
                   className={cn(
                     'inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap border',
                     isActive
@@ -176,20 +269,16 @@ export default function CompanyDetails() {
             })}
           </div>
         </div>
-        <div className="mt-4">{renderContent()}</div>
-      </div>
 
-      {/* Desktop: Sidebar + Content layout */}
-      <div className="hidden md:flex gap-6 min-h-[calc(100vh-14rem)]">
-        {/* Sidebar */}
-        <nav className="w-56 shrink-0 space-y-1">
+        {/* Computador: menu lateral */}
+        <nav className="hidden md:block w-56 shrink-0 space-y-1">
           {sections.map((section) => {
             const Icon = section.icon;
             const isActive = activeSection === section.key;
             return (
               <button
                 key={section.key}
-                onClick={() => setActiveSection(section.key)}
+                onClick={() => irPara(section.key)}
                 className={cn(
                   'flex items-center gap-3 w-full rounded-lg px-3 py-2.5 text-sm font-medium transition-colors text-left',
                   isActive
@@ -204,11 +293,37 @@ export default function CompanyDetails() {
           })}
         </nav>
 
-        {/* Content */}
-        <div className="flex-1 min-w-0">
-          {renderContent()}
-        </div>
+        {/* Conteúdo: montado uma vez só (antes ia duas vezes, uma escondida). */}
+        <div className="flex-1 min-w-0">{renderContent()}</div>
       </div>
+
+      <AlertDialog open={showDialog} onOpenChange={(open) => { if (!open) handleCancel(); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Alterações não salvas</AlertDialogTitle>
+            <AlertDialogDescription>
+              Você mudou algo e ainda não salvou. Se continuar, essas alterações serão descartadas.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={handleCancel}>Voltar e salvar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirm}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Descartar alterações
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
+  );
+}
+
+export default function CompanyDetails() {
+  return (
+    <UnsavedChangesProvider>
+      <CompanyDetailsConteudo />
+    </UnsavedChangesProvider>
   );
 }
