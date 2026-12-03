@@ -9,6 +9,7 @@ import { MOTIVOS } from '@/lib/ai/motivos'
 import { reagendarN8NWebhook } from '../queues'
 import { avaliacaoSegura } from '@/lib/avaliacao/regras'
 import { encerrarAvaliacao, estadoDaAvaliacaoDaConversa } from '@/lib/avaliacao/ciclo'
+import { motivoSemDestino } from '@/lib/ai/motivo-sem-destino'
 
 /**
  * So agrupa mensagem recente. A marca `n8n_enviado_em` nao existe em nada que
@@ -185,7 +186,13 @@ export async function processN8NWebhook(job: Job<N8NWebhookJob>) {
 
   if (!destino) {
     console.warn(`[N8N Worker] Sem destino pra mensagem ${messageId}: nada enviado`)
-    if (doCliente) await registrarTurno({ ...baseTurno, destino: null, status: 'ignorado', motivo: MOTIVOS.SEM_FLUXO })
+    if (doCliente) {
+      // O motivo de verdade (v1.90): IA desligada neste WhatsApp e normal (a
+      // equipe atende); "sem fluxo" so quando a IA esta ligada e nao tem quem responda.
+      const telefone = typeof corpo.numero_cliente === 'string' ? corpo.numero_cliente : null
+      const motivo = await motivoSemDestino(companyId, conversationId, telefone)
+      await registrarTurno({ ...baseTurno, destino: null, status: 'ignorado', motivo })
+    }
     return { skipped: true }
   }
 

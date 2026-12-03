@@ -25,6 +25,8 @@ jest.mock('@/lib/avaliacao/ciclo', () => ({
   encerrarAvaliacao: (...a: unknown[]) => mockEncerrar(...a),
   estadoDaAvaliacaoDaConversa: jest.fn(),
 }))
+const mockMotivoSemDestino = jest.fn()
+jest.mock('@/lib/ai/motivo-sem-destino', () => ({ motivoSemDestino: (...a: unknown[]) => mockMotivoSemDestino(...a) }))
 
 import { processN8NWebhook } from '@/lib/queue/workers/n8n-webhook.worker'
 
@@ -95,6 +97,18 @@ it('webhook comum (fora da avaliação) com 409: segue como erro, com nova tenta
 
   expect(mockEncerrar).not.toHaveBeenCalled()
   expect(mockRegistrarTurno).not.toHaveBeenCalled() // erro só é registrado na última tentativa
+})
+
+it('v1.90: mensagem sem destino (avaliação já fechada, sem IA) grava o motivo de verdade', async () => {
+  global.fetch = jest.fn() as unknown as typeof fetch
+  mockMotivoSemDestino.mockResolvedValue('IA desligada neste WhatsApp')
+
+  const r = await processN8NWebhook(job({ webhookUrl: '', resolverResumeUrl: false, payload: { conteudo: 'Claro', fromMe: false, numero_cliente: '554991249992' } }))
+
+  expect(r).toEqual({ skipped: true })
+  expect(global.fetch).not.toHaveBeenCalled()
+  expect(mockMotivoSemDestino).toHaveBeenCalledWith('company-1', 'conv-1', '554991249992')
+  expect(mockRegistrarTurno).toHaveBeenCalledWith(expect.objectContaining({ status: 'ignorado', motivo: 'IA desligada neste WhatsApp', destino: null }))
 })
 
 it('áudio com outra falha do n8n (500): segue como erro, com nova tentativa', async () => {
