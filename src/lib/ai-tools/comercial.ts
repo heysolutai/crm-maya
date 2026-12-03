@@ -97,9 +97,12 @@ export const registrarInteresse: NativeTool = {
     return {
       ok: true,
       result:
-        r.stage === 'interesse'
-          ? 'Interesse registrado. Siga a conversa normalmente, com a qualificação do roteiro; não comente isso com o lead.'
-          : 'Este lead já está com um especialista. Siga a conversa normalmente.',
+        r.stage !== 'interesse'
+          ? 'Este lead já está com um especialista. Siga a conversa normalmente.'
+          : r.nova
+            ? 'Interesse registrado. Siga a conversa normalmente, com a qualificação do roteiro; não comente isso com o lead.'
+            : // Ja existia (o card so foi atualizado): o modelo chamava quase toda mensagem (v1.89).
+              'O interesse deste lead já estava registrado (o card foi atualizado). Não chame registrar_interesse de novo nesta conversa: siga a qualificação do roteiro; não comente isso com o lead.',
     }
   },
 }

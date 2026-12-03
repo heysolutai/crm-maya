@@ -1806,6 +1806,7 @@ registrar(
         ...t.partes.map((b) => `IA: ${b}`),
         t.silencio ? '(a IA ficou em silêncio de propósito: só emoji depois da despedida)' : null,
         t.semResposta ? `(sem resposta: ${t.semResposta})` : null,
+        t.revisao ? `(revisão antes de enviar: ${t.revisao})` : null,
       ]
         .filter(Boolean)
         .join('\n')

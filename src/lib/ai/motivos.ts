@@ -254,11 +254,15 @@ export function explicarTurno(t: {
   }
 
   if (t.status === 'respondido') {
+    // Maestro: a resposta pode ter sido revisada antes de sair (src/lib/maestro/revisao.ts).
+    const revisada = t.motivo?.startsWith('Resposta ') ? t.motivo : null
     return {
       resultado: 'Respondida',
-      nivel: 'ok',
-      porque: 'A IA recebeu a mensagem e respondeu.',
-      oQueFazer: null,
+      nivel: revisada?.includes(', mas ainda:') ? 'aviso' : 'ok',
+      porque: revisada ? `A IA recebeu a mensagem e respondeu. ${revisada}` : 'A IA recebeu a mensagem e respondeu.',
+      oQueFazer: revisada?.includes(', mas ainda:')
+        ? 'Leia a resposta na conversa. Se o problema se repetir, ajuste o prompt do agente ou use um modelo com raciocínio.'
+        : null,
     }
   }
 

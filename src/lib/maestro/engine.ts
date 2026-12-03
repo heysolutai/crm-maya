@@ -33,6 +33,7 @@ import { conversar, ErroModelo, type ChamadaTool, type ResultadoConversa, type R
 import { montarSystemPrompt } from './prompt'
 import { tipoDaEmpresa } from '@/lib/tipoNegocio.server'
 import { lerSilencio } from './silencio'
+import { revisarResposta } from './revisao'
 
 /**
  * Engine do Maestro: roda UM turno de atendimento numa conversa.
@@ -377,7 +378,7 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
       executadas++
       return executarFerramenta(c, { companyId, conversationId, turnoId })
     }
-    const chamar = (cfg: ConfigMaestro, chave: string, prazoMs?: number) =>
+    const chamar = (cfg: ConfigMaestro, chave: string, prazoMs?: number, notaExtra?: string) =>
       conversar({
         apiKey: chave,
         modelo: cfg.modelo,
@@ -385,7 +386,7 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
         formato: cfg.formato,
         temperatura: cfg.temperatura,
         raciocinio: cfg.raciocinio,
-        system,
+        system: notaExtra ? `${system}\n\n${notaExtra}` : system,
         historico,
         tools: funcoes,
         executar,
@@ -393,6 +394,7 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
       })
 
     let usado: ConfigMaestro = config
+    let chaveUsada = apiKey
     let trocouDe: string | null = null
     let conversa: ResultadoConversa
     try {
@@ -411,12 +413,32 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
         console.warn(`[maestro] conversa ${conversationId}: ${config.modelo} falhou, tentando ${padrao.modelo}`)
         conversa = await chamar(padrao, chavePadrao, Math.min(60_000, restante))
         usado = padrao
+        chaveUsada = chavePadrao
         trocouDe = config.modelo
       } catch (err2) {
         console.error(`[maestro] conversa ${conversationId}: modelo padrao tambem falhou:`, (err2 as Error)?.message)
         return await falhar(motivoDoErro(err2), { avisar: true })
       }
     }
+
+    // ── Revisao antes de enviar (./revisao): promessa sem acao e termos internos
+    // (Comercial) e outro alfabeto (todos). Refaz UMA vez, com o mesmo modelo.
+    const comercial = tipo === 'comercial'
+    const revisao = await revisarResposta({
+      conversa,
+      contexto: {
+        comercial,
+        jaEncaminhada: comercial ? await conversaJaEncaminhada(companyId, conversationId) : false,
+        textoDoCliente: textoCliente,
+      },
+      refazer: async (nota) => {
+        const restante = PRAZO_TURNO_COM_TROCA_MS - (Date.now() - inicioDoTurno)
+        if (restante < 20_000) return null
+        return chamar(usado, chaveUsada, Math.min(60_000, restante - 5_000), nota)
+      },
+    })
+    conversa = revisao.conversa
+    if (revisao.motivo) console.warn(`[maestro] conversa ${conversationId}: ${revisao.motivo}`)
 
     await registrarUso({
       companyId,
@@ -497,7 +519,8 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
     const agora = new Date()
     await atualizarTurno(companyId, turnoId, {
       status: 'respondido',
-      motivo: null,
+      // Revisao antes de enviar (null = saiu como o modelo escreveu).
+      motivo: revisao.motivo,
       resposta: envio.enviadas.join('\n\n'),
       respondidoEm: agora,
       latencyMs: agora.getTime() - inicioDoTurno,
@@ -654,6 +677,27 @@ async function ultimoIdDoProvedor(conversationId: string, companyId: string): Pr
 }
 
 /** Uso de tokens do turno em ai_token_usage (mesma tabela e tabela de custo do n8n). Nunca lanca. */
+/**
+ * A conversa ja foi passada para a equipe (card encaminhado ou atendimento
+ * aberto)? Ai "a consultora vai te chamar" e verdade, nao promessa vazia.
+ */
+async function conversaJaEncaminhada(companyId: string, conversationId: string): Promise<boolean> {
+  try {
+    const aberta = await prisma.handoffRequest.findFirst({
+      where: {
+        companyId,
+        conversationId,
+        closedAt: null,
+        OR: [{ forwardedAt: { not: null } }, { funnel: 'atendimento' }],
+      },
+      select: { id: true },
+    })
+    return !!aberta
+  } catch {
+    return false
+  }
+}
+
 async function registrarUso(p: {
   companyId: string
   conversationId: string

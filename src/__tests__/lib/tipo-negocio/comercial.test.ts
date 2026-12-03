@@ -185,8 +185,11 @@ describe('funil de oportunidades (Comercial)', () => {
 
   it('interesse abre UM card em qualificacao, sem aviso nem pausa', async () => {
     await prepararEmpresaComercial()
-    await registrarInteresse.run(ctx, { resumo: 'Quer organizar o atendimento' })
-    await registrarInteresse.run(ctx, { resumo: 'Quer organizar o atendimento da equipe' })
+    const primeira = await registrarInteresse.run(ctx, { resumo: 'Quer organizar o atendimento' })
+    const segunda = await registrarInteresse.run(ctx, { resumo: 'Quer organizar o atendimento da equipe' })
+    // v1.89: a segunda chamada avisa a IA que ja estava registrado (ela chamava quase toda mensagem).
+    expect(primeira.result).toContain('Interesse registrado.')
+    expect(segunda.result).toContain('Não chame registrar_interesse de novo')
     expect(mockDb.cards).toHaveLength(1)
     expect(doCard()).toMatchObject({ funnel: 'eventos', stage: 'interesse', summary: 'Quer organizar o atendimento da equipe' })
     expect(mockDb.avisos).toBe(0)

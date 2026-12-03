@@ -29,6 +29,7 @@ import { regrasDaIA, respostaParaIA } from '@/lib/solicitacoes/servico'
 import { REGRA_ATENDIMENTO_PADRAO, REGRA_ESPECIALISTA_PADRAO, REGRA_EVENTO_PADRAO } from '@/lib/solicitacoes/regras-padrao'
 import { tipoNegocio, type TipoNegocio } from '@/lib/tipoNegocio'
 import { tipoDaEmpresa } from '@/lib/tipoNegocio.server'
+import { revisarResposta } from './revisao'
 import { lerQualificacao } from '@/lib/comercial/qualificacao'
 import { preencherResposta } from '@/lib/solicitacoes/funis'
 
@@ -229,6 +230,8 @@ export interface ResultadoPlayground {
   custoUsd: number
   /** O modelo recusou este nivel de raciocinio: a resposta saiu sem raciocinio. */
   raciocinioRecusado?: string
+  /** A resposta foi revisada antes de sair (./revisao): o que foi refeito. */
+  revisao?: string
 }
 
 /**
@@ -649,14 +652,14 @@ export async function simularTurno(p: {
   // Uma entrada por chamada, na ordem em que o modelo pede (o llm executa uma
   // de cada vez e registra na mesma ordem): e assim que a explicacao casa.
   const execucoes: (Execucao | null)[] = []
-  const conversa = await conversar({
+  const conversarNoTeste = (notaExtra?: string) => conversar({
     apiKey,
     modelo: config.modelo,
     fornecedor: config.fornecedor,
     formato: config.formato,
     temperatura: config.temperatura,
     raciocinio: config.raciocinio,
-    system,
+    system: notaExtra ? `${system}\n\n${notaExtra}` : system,
     historico,
     tools: toFunctions(tools),
     executar: async (c) => {
@@ -676,6 +679,17 @@ export async function simularTurno(p: {
       }
     },
   })
+  // Mesma revisao do atendimento real (./revisao): o teste mostra o que seria refeito.
+  const revisao = await revisarResposta({
+    conversa: await conversarNoTeste(),
+    contexto: {
+      comercial: tipo === 'comercial',
+      jaEncaminhada: false,
+      textoDoCliente: historico[historico.length - 1]?.content ?? '',
+    },
+    refazer: (nota) => conversarNoTeste(nota),
+  })
+  const conversa = revisao.conversa
 
   const rotulos = new Map(tools.map((t) => [t.name, t.label]))
   // Mesma leitura do atendimento real (./silencio): só emoji depois da despedida = quieta.
@@ -714,6 +728,7 @@ export async function simularTurno(p: {
     uso: conversa.uso,
     custoUsd: calculateCost(config.modelo, conversa.uso.entrada, conversa.uso.saida).totalCost,
     ...(conversa.raciocinioRecusado ? { raciocinioRecusado: conversa.raciocinioRecusado } : {}),
+    ...(revisao.motivo ? { revisao: revisao.motivo } : {}),
   }
 }
 
@@ -736,6 +751,8 @@ export interface TurnoSimulado {
   /** Tokens desta resposta e custo estimado em US$ (0 quando nao chamou o modelo). */
   uso: { entrada: number; saida: number }
   custoUsd: number
+  /** A resposta foi revisada antes de sair (./revisao). */
+  revisao?: string
 }
 
 export interface ResultadoSimulacao {
@@ -819,6 +836,7 @@ export async function simularConversa(p: {
         ms: r.ms,
         uso: r.uso,
         custoUsd: r.custoUsd,
+        ...(r.revisao ? { revisao: r.revisao } : {}),
       })
       if (!r.silencio && r.reply) historico.push({ role: 'assistant', content: r.reply })
       if (r.encerrou) foiParaEquipeNa = i + 1
