@@ -1,5 +1,5 @@
 import type { FunctionDefinition } from '@/lib/ai-tools/types'
-import type { Fornecedor, FormatoChamada } from '@/lib/aiConfig'
+import { formatoDaChamada, raciocinioDeRecuo, type Fornecedor, type FormatoChamada } from '@/lib/aiConfig'
 import { modeloAceitaTemperatura } from './config'
 import type { MensagemChat } from './historico'
 import {
@@ -119,6 +119,11 @@ export interface ResultadoConversa {
   voltas: number
   /** Alguma ferramenta pediu pra encerrar (ex: transferir_para_humano ok). */
   encerrou: boolean
+  /**
+   * Nivel de raciocinio pedido que o fornecedor recusou: a resposta saiu sem
+   * raciocinio (ver `conversar`). Ausente = saiu como pedido.
+   */
+  raciocinioRecusado?: string
 }
 
 // ─── Leitura da resposta ────────────────────────────────────────────────────
@@ -206,6 +211,7 @@ async function postarJson(url: string, corpo: string, apiKey: string, timeoutMs:
     const repetir = res.status === 429 || res.status >= 500
     const e = new ErroModelo(`modelo: HTTP ${res.status}${sufixo}`, 'http', repetir, res.status)
     e.esperaS = segundosDeEspera(res) ?? undefined
+    if (param) e.param = param
     throw e
   }
 
@@ -404,10 +410,48 @@ function dialogoDe(p: ParamsConversa): Dialogo {
   return dialogoChat(p)
 }
 
+/** O fornecedor recusou o nivel de raciocinio (HTTP 400 apontando o parametro de raciocinio). */
+export function recusouORaciocinio(e: unknown): boolean {
+  if (!(e instanceof ErroModelo) || e.status !== 400) return false
+  return /reasoning/i.test(e.param ?? '') || /reasoning/i.test(e.message)
+}
+
 export async function conversar(p: ParamsConversa): Promise<ResultadoConversa> {
+  // Conta as ferramentas executadas: so repete a chamada se nada rodou ainda
+  // (repetir depois de uma ferramenta rodaria a acao duas vezes).
+  let executadas = 0
+  const contada: ParamsConversa = {
+    ...p,
+    executar: (c) => {
+      executadas++
+      return p.executar(c)
+    },
+  }
+  const inicio = Date.now()
   try {
-    return await conversarSemMarca(p)
+    return await conversarSemMarca(contada)
   } catch (e) {
+    // Rede de seguranca: o fornecedor recusou o raciocinio pedido (ex: GPT-5.4/
+    // 5.6 com reasoning_effort + ferramentas no Chat Completions). Em vez de a
+    // conversa ir pra equipe, repete UMA vez sem raciocinio, no formato de
+    // sempre do modelo, e avisa quem chamou (raciocinioRecusado).
+    if (recusouORaciocinio(e) && p.raciocinio && p.raciocinio !== 'none' && executadas === 0) {
+      const recuo = raciocinioDeRecuo(p.modelo)
+      const prazoMs = (p.prazoMs ?? PRAZO_TOTAL_MS) - (Date.now() - inicio)
+      console.warn(`[maestro/llm] ${p.modelo} recusou o raciocinio "${p.raciocinio}": repetindo sem raciocinio`)
+      try {
+        const r = await conversarSemMarca({
+          ...p,
+          raciocinio: recuo,
+          formato: formatoDaChamada(p.modelo, recuo),
+          prazoMs,
+        })
+        return { ...r, raciocinioRecusado: p.raciocinio }
+      } catch (e2) {
+        if (e2 instanceof ErroModelo) e2.fornecedor = p.fornecedor ?? 'openai'
+        throw e2
+      }
+    }
     if (e instanceof ErroModelo) e.fornecedor = p.fornecedor ?? 'openai'
     throw e
   }

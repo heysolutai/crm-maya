@@ -2,7 +2,7 @@ import {
   DEFAULT_BEHAVIOR_SETTINGS,
   FORNECEDORES,
   fornecedorDoModelo,
-  formatoDoModelo,
+  formatoDaChamada,
   getModelByValue,
   motivoModeloIndisponivel,
   type Fornecedor,
@@ -129,14 +129,16 @@ export function lerConfigMaestro(
     : resolverModelo(b.preferred_model, { apiKeys: agente.apiKeys, fornecedorSalvo: b.model_provider })
   const fornecedor = fornecedorDoModelo(modelo)
   const erro = typeof b.error_message === 'string' ? b.error_message.trim() : ''
+  const raciocinio = resolverRaciocinio(modelo, opcoes.modelo ? (opcoes.raciocinio ?? b.reasoning_effort) : b.reasoning_effort)
   return {
     modelo,
     fornecedor,
-    formato: formatoDoModelo(modelo),
+    // GPT-5.4/5.6 com raciocinio vao pela Responses API (ver formatoDaChamada).
+    formato: formatoDaChamada(modelo, raciocinio),
     temperatura: modeloAceitaTemperatura(modelo)
       ? numeroEntre(b.temperature, 0, 1, DEFAULT_BEHAVIOR_SETTINGS.temperature)
       : null,
-    raciocinio: resolverRaciocinio(modelo, opcoes.modelo ? (opcoes.raciocinio ?? b.reasoning_effort) : b.reasoning_effort),
+    raciocinio,
     usarEmojis: typeof b.use_emojis === 'boolean' ? b.use_emojis : DEFAULT_BEHAVIOR_SETTINGS.use_emojis,
     digitandoMs: numeroEntre(b.typing_indicator_delay_ms, 0, 30_000, DEFAULT_BEHAVIOR_SETTINGS.typing_indicator_delay_ms),
     mensagemErro: (erro || MENSAGEM_ERRO_PADRAO).slice(0, 500),

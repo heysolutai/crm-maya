@@ -16,6 +16,7 @@ import type { ToolContext, ToolParam } from './types'
 import { tipoNegocio, type TipoNegocio } from '@/lib/tipoNegocio'
 import { FERRAMENTAS_COMERCIAIS } from './comercial'
 import { FERRAMENTAS_DO_FUNIL } from '@/lib/comercial/roteiro'
+import { NOTA_MINIMA_BASE, textoDaBaseParaOMaestro } from './base-conhecimento'
 
 /**
  * Ferramentas NATIVAS: acoes do proprio CRM, iguais em todo segmento. O
@@ -350,11 +351,15 @@ const buscarConhecimento: NativeTool = {
       return { ok: false, result: 'Base de conhecimento indisponível agora. Não invente: diga que vai verificar com a equipe.', error: 'embedding falhou' }
     }
     const resultados = await searchFaq(ctx.knowledge, ctx.empresa.id, embedding, 4)
-    const relevantes = resultados.filter((r) => r.score >= 0.25)
-    if (!relevantes.length) {
-      return { ok: true, result: 'Nada encontrado na base de conhecimento sobre isso. Não invente: diga que vai verificar.' }
+    const relevantes = resultados.filter((r) => r.score >= NOTA_MINIMA_BASE)
+    // n8n (POST /api/ai-tools): textos de sempre, o motor n8n fica intacto.
+    if (ctx.n8n) {
+      if (!relevantes.length) {
+        return { ok: true, result: 'Nada encontrado na base de conhecimento sobre isso. Não invente: diga que vai verificar.' }
+      }
+      return { ok: true, result: relevantes.map((r, i) => `${i + 1}. ${r.text}`).join('\n\n').slice(0, 4000) }
     }
-    return { ok: true, result: relevantes.map((r, i) => `${i + 1}. ${r.text}`).join('\n\n').slice(0, 4000) }
+    return { ok: true, result: textoDaBaseParaOMaestro(relevantes) }
   },
 }
 

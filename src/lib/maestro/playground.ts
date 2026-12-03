@@ -227,6 +227,8 @@ export interface ResultadoPlayground {
   /** Tokens da resposta (todas as voltas do modelo) e custo estimado em US$. */
   uso: { entrada: number; saida: number }
   custoUsd: number
+  /** O modelo recusou este nivel de raciocinio: a resposta saiu sem raciocinio. */
+  raciocinioRecusado?: string
 }
 
 /**
@@ -711,6 +713,7 @@ export async function simularTurno(p: {
     ms: Date.now() - inicio,
     uso: conversa.uso,
     custoUsd: calculateCost(config.modelo, conversa.uso.entrada, conversa.uso.saida).totalCost,
+    ...(conversa.raciocinioRecusado ? { raciocinioRecusado: conversa.raciocinioRecusado } : {}),
   }
 }
 
@@ -776,6 +779,8 @@ export async function simularConversa(p: {
   const turnos: TurnoSimulado[] = []
   let foiParaEquipeNa: number | null = null
   let modelo = pronta.modelo
+  // Raciocinio pedido que o modelo recusou (a resposta saiu sem): vira aviso da simulacao.
+  let raciocinioRecusado: string | null = null
 
   for (const [i, mensagem] of p.mensagens.slice(0, MAX_MENSAGENS_SIMULACAO).entries()) {
     historico.push({ role: 'user', content: mensagem })
@@ -805,6 +810,7 @@ export async function simularConversa(p: {
         raciocinio: p.raciocinio,
       })
       modelo = r.model
+      if (r.raciocinioRecusado) raciocinioRecusado = r.raciocinioRecusado
       turnos.push({
         cliente: mensagem,
         partes: r.partes,
@@ -841,7 +847,13 @@ export async function simularConversa(p: {
 
   const uso = turnos.reduce((t, x) => ({ entrada: t.entrada + x.uso.entrada, saida: t.saida + x.uso.saida }), { entrada: 0, saida: 0 })
   const custoUsd = Number(turnos.reduce((t, x) => t + x.custoUsd, 0).toFixed(6))
-  return { modelo, avisos: pronta.avisos, primeiroNome: primeiroNomeDoCliente(p.cliente?.nome), turnos, foiParaEquipeNa, uso, custoUsd }
+  const avisos = raciocinioRecusado
+    ? [
+        ...pronta.avisos,
+        `O modelo ${modelo} recusou o raciocínio "${raciocinioRecusado}": as respostas saíram sem raciocínio (no atendimento real é igual, sem chamar a equipe).`,
+      ]
+    : pronta.avisos
+  return { modelo, avisos, primeiroNome: primeiroNomeDoCliente(p.cliente?.nome), turnos, foiParaEquipeNa, uso, custoUsd }
 }
 
 /**

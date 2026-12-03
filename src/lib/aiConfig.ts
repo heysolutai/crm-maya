@@ -51,6 +51,13 @@ export interface AIModel {
    */
   api?: FormatoChamada;
   /**
+   * Formato quando o raciocinio NAO e "none". Nos GPT-5.4 e 5.6 a OpenAI so
+   * aceita ferramentas + raciocinio na Responses API: no Chat Completions o
+   * `reasoning_effort` com ferramentas volta HTTP 400 (piloto da Maison,
+   * 02-03/12/2026). Com "none" segue o `api` de sempre.
+   */
+  apiComRaciocinio?: FormatoChamada;
+  /**
    * Niveis de raciocinio aceitos com ferramentas (o primeiro e o padrao do
    * Maestro). Ausente = o Maestro nao envia o parametro.
    */
@@ -109,10 +116,12 @@ export const AI_MODELS: AIModel[] = [
   // === OpenAI atuais: ferramentas no Chat Completions (o Maestro usa) ===
   // GPT-6 Luna: no Chat Completions, ferramentas so com raciocinio "none".
   { value: 'gpt-6-luna', label: 'GPT-6 Luna', provider: 'openai', category: 'reasoning', api: 'chat', raciocinio: ['none'] },
-  { value: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', provider: 'openai', category: 'reasoning', api: 'chat', raciocinio: RACIOCINIO_COMPLETO },
-  { value: 'gpt-5.6-terra', label: 'GPT-5.6 Terra', provider: 'openai', category: 'reasoning', api: 'chat', raciocinio: RACIOCINIO_COMPLETO },
-  { value: 'gpt-5.4-mini-2026-03-17', label: 'GPT-5.4 Mini', provider: 'openai', category: 'reasoning', api: 'chat', raciocinio: RACIOCINIO_COMPLETO },
-  { value: 'gpt-5.4-nano-2026-03-17', label: 'GPT-5.4 Nano', provider: 'openai', category: 'reasoning', api: 'chat', raciocinio: RACIOCINIO_COMPLETO, desligaEm: '2027-04-01' },
+  // GPT-5.4 e 5.6: raciocinio "none" no Chat Completions (como sempre); com
+  // raciocinio (low/medium/high) a chamada vai pela Responses API.
+  { value: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', provider: 'openai', category: 'reasoning', api: 'chat', apiComRaciocinio: 'responses', raciocinio: RACIOCINIO_COMPLETO },
+  { value: 'gpt-5.6-terra', label: 'GPT-5.6 Terra', provider: 'openai', category: 'reasoning', api: 'chat', apiComRaciocinio: 'responses', raciocinio: RACIOCINIO_COMPLETO },
+  { value: 'gpt-5.4-mini-2026-03-17', label: 'GPT-5.4 Mini', provider: 'openai', category: 'reasoning', api: 'chat', apiComRaciocinio: 'responses', raciocinio: RACIOCINIO_COMPLETO },
+  { value: 'gpt-5.4-nano-2026-03-17', label: 'GPT-5.4 Nano', provider: 'openai', category: 'reasoning', api: 'chat', apiComRaciocinio: 'responses', raciocinio: RACIOCINIO_COMPLETO, desligaEm: '2027-04-01' },
   { value: 'gpt-5.1-2025-11-13', label: 'GPT-5.1', provider: 'openai', category: 'reasoning', api: 'chat', raciocinio: RACIOCINIO_COMPLETO, desligaEm: '2027-04-01' },
 
   // === OpenAI atuais: ferramentas so pela Responses API (o Maestro chama nesse formato).
@@ -274,6 +283,24 @@ export function fornecedorDoModelo(nome: string): Fornecedor {
 /** Formato da chamada com ferramentas: o do modelo, ou o padrao do fornecedor. */
 export function formatoDoModelo(nome: string): FormatoChamada {
   return getModelByValue(nome)?.api ?? FORNECEDORES[fornecedorDoModelo(nome)].formato;
+}
+
+/**
+ * Formato desta chamada: o do modelo, ou o `apiComRaciocinio` quando vai com
+ * raciocinio (low/medium/high). "none" ou sem raciocinio = o formato de sempre.
+ */
+export function formatoDaChamada(nome: string, raciocinio: string | null | undefined): FormatoChamada {
+  const comRaciocinio = !!raciocinio && raciocinio !== 'none';
+  const especial = comRaciocinio ? getModelByValue(nome)?.apiComRaciocinio : undefined;
+  return especial ?? formatoDoModelo(nome);
+}
+
+/**
+ * Nivel para repetir a chamada quando o fornecedor recusa o raciocinio pedido:
+ * "none" se o modelo aceita; senao null (nao envia o parametro).
+ */
+export function raciocinioDeRecuo(nome: string): NivelRaciocinio | null {
+  return getModelByValue(nome)?.raciocinio?.includes('none') ? 'none' : null;
 }
 
 /** O agente tem chave para o fornecedor? OpenAI sempre tem (cai na chave padrao do sistema). */

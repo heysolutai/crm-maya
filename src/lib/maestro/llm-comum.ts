@@ -31,6 +31,8 @@ export class ErroModelo extends Error {
   esperaS?: number
   /** Fornecedor que falhou (preenchido pelo loop do llm.ts), para a mensagem da tela. */
   fornecedor?: string
+  /** Parametro que o fornecedor recusou (ex: reasoning_effort), quando ele diz. */
+  param?: string
   readonly codigo: CodigoErroModelo
   readonly repetir: boolean
   readonly status?: number

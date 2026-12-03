@@ -426,6 +426,7 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
       modelo: usado.modelo,
       fornecedor: usado.fornecedor,
       trocouDe,
+      raciocinioRecusado: conversa.raciocinioRecusado ?? null,
       uso: conversa.uso,
       turnoId,
       voltas: conversa.voltas,
@@ -662,6 +663,8 @@ async function registrarUso(p: {
   fornecedor: Fornecedor
   /** Modelo escolhido que falhou, quando quem respondeu foi o padrao. */
   trocouDe: string | null
+  /** Nivel de raciocinio que o modelo recusou (respondeu sem raciocinio). */
+  raciocinioRecusado?: string | null
   uso: { entrada: number; saida: number }
   turnoId: string
   voltas: number
@@ -690,6 +693,7 @@ async function registrarUso(p: {
           model_calls: p.voltas,
           tool_calls: p.ferramentas,
           ...(p.trocouDe ? { fallback_from: p.trocouDe } : {}),
+          ...(p.raciocinioRecusado ? { reasoning_refused: p.raciocinioRecusado } : {}),
         },
       },
     })
