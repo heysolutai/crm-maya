@@ -123,7 +123,7 @@ async function processMedia(job: Job<MediaProcessingJob>) {
     messageId, conversationId, companyId,
     mediaType, mimeType: jobMimeType,
     instanceApiUrl, instanceApiKey, messageKey,
-    n8nWebhookUrl, n8nPayload, aguardarAvaliacao,
+    n8nWebhookUrl, n8nPayload, aguardarAvaliacao, esperaDoFluxo,
   } = job.data
 
   console.log(`[Media Worker] Processing ${mediaType} for message ${messageId}, key: ${messageKey}`)
@@ -244,6 +244,8 @@ async function processMedia(job: Job<MediaProcessingJob>) {
           webhookUrl: n8nWebhookUrl || '',
           // Avaliacao sem espera do fluxo agora: vai pela proxima espera.
           resolverResumeUrl: !n8nWebhookUrl && !!aguardarAvaliacao,
+          // A url e a espera da avaliacao (consumida na entrada): ver N8NWebhookJob.esperaDoFluxo.
+          esperaDoFluxo: !!n8nWebhookUrl && esperaDoFluxo === true,
           payload: {
             ...n8nPayload,
             media_url: storagePath, // storagePath agora é a URL pública do B2

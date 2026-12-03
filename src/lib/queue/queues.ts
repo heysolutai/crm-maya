@@ -21,6 +21,13 @@ export interface N8NWebhookJob {
    */
   resolverResumeUrl?: boolean
   /**
+   * O `webhookUrl` JA e a espera (resumeUrl) do fluxo externo, consumida na
+   * entrada: audio e midia gastam a url no webhook, porque os jobs deles nao
+   * sao cancelaveis. Com isso o worker trata a espera inexistente no n8n
+   * (404/409/410) igual ao texto: avaliacao encerrada, sem repetir.
+   */
+  esperaDoFluxo?: boolean
+  /**
    * Avaliacao em andamento e o fluxo ainda sem espera registrada: quantas
    * vezes este envio ja esperou a proxima pergunta (src/lib/avaliacao).
    */
@@ -44,6 +51,8 @@ export interface TranscriptionJob {
   instanceApiKey: string
   messageKey: string // UAZ message key for fallback methods
   n8nWebhookUrl?: string // To resend after transcription
+  /** O n8nWebhookUrl e a espera do fluxo externo (consumida na entrada). Ver N8NWebhookJob.esperaDoFluxo. */
+  esperaDoFluxo?: boolean
   /** Avaliacao em andamento sem espera do fluxo agora: depois de pronto, aguarda a proxima pergunta. */
   aguardarAvaliacao?: boolean
   n8nPayload?: Record<string, unknown> // Original N8N payload to resend with transcription
@@ -62,6 +71,8 @@ export interface MediaProcessingJob {
   instanceApiKey: string
   messageKey: string
   n8nWebhookUrl?: string
+  /** Ver TranscriptionJob.esperaDoFluxo. */
+  esperaDoFluxo?: boolean
   /** Ver TranscriptionJob.aguardarAvaliacao. */
   aguardarAvaliacao?: boolean
   n8nPayload?: Record<string, unknown>

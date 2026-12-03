@@ -163,7 +163,7 @@ async function processTranscription(job: Job<TranscriptionJob>) {
   const {
     messageId, conversationId, companyId,
     instanceApiUrl, instanceApiKey, messageKey, audioUrl,
-    n8nWebhookUrl, n8nPayload, destinoIA, aguardarAvaliacao,
+    n8nWebhookUrl, n8nPayload, destinoIA, aguardarAvaliacao, esperaDoFluxo,
   } = job.data
 
   console.log(`[Transcription Worker] Processing job ${job.id} for message ${messageId}`)
@@ -197,6 +197,8 @@ async function processTranscription(job: Job<TranscriptionJob>) {
         data: {
           webhookUrl: n8nWebhookUrl || '',
           resolverResumeUrl: !n8nWebhookUrl && !!aguardarAvaliacao,
+          // A url e a espera da avaliacao (consumida na entrada): ver N8NWebhookJob.esperaDoFluxo.
+          esperaDoFluxo: !!n8nWebhookUrl && esperaDoFluxo === true,
           payload: {
             ...n8nPayload,
             conteudo: transcription || '',

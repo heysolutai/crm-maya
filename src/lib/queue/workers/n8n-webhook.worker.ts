@@ -102,8 +102,8 @@ async function marcarComoEnviadas(ids: string[]): Promise<void> {
   })
 }
 
-async function processN8NWebhook(job: Job<N8NWebhookJob>) {
-  const { webhookUrl, payload, companyId, conversationId, messageId, agrupar, resolverResumeUrl, esperasAvaliacao = 0 } = job.data
+export async function processN8NWebhook(job: Job<N8NWebhookJob>) {
+  const { webhookUrl, payload, companyId, conversationId, messageId, agrupar, resolverResumeUrl, esperaDoFluxo, esperasAvaliacao = 0 } = job.data
 
   console.log(`[N8N Worker] Processing job ${job.id} for message ${messageId}`)
 
@@ -163,6 +163,11 @@ async function processN8NWebhook(job: Job<N8NWebhookJob>) {
   }
 
   const destino = urlFluxo || webhookUrl
+  // Envio para a espera do fluxo externo: a consumida aqui (texto) ou a que
+  // audio e midia ja consumiram na entrada (esperaDoFluxo). Antes, no audio a
+  // espera morta (n8n ja tinha desistido) virava "erro HTTP 409", com 3
+  // tentativas, e a conversa seguia "Em avaliacao" ate o prazo.
+  const paraEspera = !!urlFluxo || (esperaDoFluxo === true && !!webhookUrl)
 
   // Registro da IA: so mensagem DO CLIENTE vira turno (a do atendente vai pro
   // fluxo so como historico). Erro so na ultima tentativa: retry que da certo
@@ -175,7 +180,7 @@ async function processN8NWebhook(job: Job<N8NWebhookJob>) {
     messageIds: ids.length > 0 ? ids : [messageId],
     texto: texto ?? (typeof payload.conteudo === 'string' ? payload.conteudo : null),
     aiStatus: typeof corpo.ai_status === 'string' ? corpo.ai_status : null,
-    destino: urlFluxo ? ('fluxo_externo' as const) : ('webhook' as const),
+    destino: paraEspera ? ('fluxo_externo' as const) : ('webhook' as const),
   }
 
   if (!destino) {
@@ -184,7 +189,7 @@ async function processN8NWebhook(job: Job<N8NWebhookJob>) {
     return { skipped: true }
   }
 
-  if (urlFluxo) {
+  if (paraEspera) {
     console.log(`[N8N Worker] 🔀 Mensagem ${messageId} desviada pra resumeUrl do fluxo externo`)
   }
 
@@ -202,7 +207,7 @@ async function processN8NWebhook(job: Job<N8NWebhookJob>) {
 
   // A espera ja nao existe no n8n (execucao expirou ou foi apagada): a avaliacao
   // acabou. Sem repetir 3 vezes: a mensagem vai para o Maestro.
-  if (!response.ok && urlFluxo && [404, 409, 410].includes(response.status)) {
+  if (!response.ok && paraEspera && [404, 409, 410].includes(response.status)) {
     console.warn(`[N8N Worker] Espera da avaliacao inexistente (HTTP ${response.status}) na conversa ${conversationId}`)
     if (doCliente) {
       await registrarTurno({ ...baseTurno, status: 'ignorado', motivo: 'a avaliação já tinha terminado no n8n', httpStatus: response.status })

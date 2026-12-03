@@ -1913,6 +1913,9 @@ export async function POST(req: NextRequest) {
             instanceApiKey: whatsappInstance.instanceApiKey || '',
             messageKey: mediaMessageId,
             n8nWebhookUrl: urlFluxo || targetWebhookUrl || undefined,
+            // A url acima e a espera do fluxo (avaliacao): se o n8n ja tiver
+            // desistido, o worker encerra a avaliacao como no texto (v1.87).
+            esperaDoFluxo: !!urlFluxo,
             n8nPayload: webhookPayload,
             destinoIA,
             // Avaliacao sem espera agora: o audio aguarda a proxima pergunta do fluxo.
@@ -1943,6 +1946,7 @@ export async function POST(req: NextRequest) {
             instanceApiKey: whatsappInstance.instanceApiKey || '',
             messageKey: mediaMessageId,
             n8nWebhookUrl: urlFluxo || targetWebhookUrl || undefined,
+            esperaDoFluxo: !!urlFluxo,
             n8nPayload: webhookPayload,
             destinoIA,
             aguardarAvaliacao: emAvaliacao && !urlFluxo,
