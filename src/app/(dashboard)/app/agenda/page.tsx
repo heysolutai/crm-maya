@@ -3,6 +3,7 @@ import { CalendarDays } from 'lucide-react'
 import Agenda from '@/views/pages/app/Agenda'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useTipoNegocio } from '@/hooks/useTipoNegocio'
+import { ExigeConfigIA } from '@/components/agente-ia/ExigeConfigIA'
 
 /** Comercial (SDR) nao tem Agenda da Casa (o menu ja esconde; aqui e o acesso pelo endereco). */
 export default function Page() {
@@ -16,5 +17,9 @@ export default function Page() {
       />
     )
   }
-  return <Agenda />
+  return (
+    <ExigeConfigIA>
+      <Agenda />
+    </ExigeConfigIA>
+  )
 }

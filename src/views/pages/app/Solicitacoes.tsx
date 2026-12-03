@@ -31,6 +31,7 @@ import { Calendar } from '@/components/ui/calendar';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useAuth } from '@/hooks/useAuth';
+import { usePodeConfigurarIA } from '@/hooks/usePodeConfigurarIA';
 import { useAcoesSolicitacao, useQuadroSolicitacoes, type PeriodoCRM, type ResumoSolicitacoes } from '@/hooks/useSolicitacoes';
 import { FUNIS_VALIDOS, ehFunil, funisDoTipo, type Funil } from '@/lib/solicitacoes/funis';
 import { useTipoNegocio } from '@/hooks/useTipoNegocio';
@@ -226,6 +227,9 @@ export default function Solicitacoes() {
   const params = useSearchParams();
   const { role, isSuperAdmin } = useAuth();
   const isAdmin = isSuperAdmin || role === 'company_admin';
+  // Regras, avisos, qualificação e "ensinar a IA": também o gerente liberado (v1.91).
+  // Apagar solicitação continua só com o administrador.
+  const { pode: podeConfigurarIA } = usePodeConfigurarIA();
   // Comercial (SDR): os mesmos funis com nomes de vendas (Oportunidades).
   const { comercial, tipo } = useTipoNegocio();
   const funis = funisDoTipo(tipo);
@@ -315,7 +319,7 @@ export default function Solicitacoes() {
           <p className="mt-1 text-[15px] text-muted-foreground">{funis[funil].descricao}</p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
-          {isAdmin && (
+          {podeConfigurarIA && (
             <Button variant="outline" onClick={() => setRegrasAbertas(true)}>
               <Settings2 className="mr-2 h-4 w-4" />
               {comercial && funil === 'eventos' ? 'Qualificação e especialistas' : 'Regras e avisos'}
@@ -450,9 +454,10 @@ export default function Solicitacoes() {
         etapas={data?.etapas ?? []}
         equipe={data?.equipe ?? []}
         isAdmin={isAdmin}
+        podeEnsinarIA={podeConfigurarIA}
         onClose={() => setAbertoId(null)}
       />
-      {isAdmin && (
+      {podeConfigurarIA && (
         <RegrasSheet open={regrasAbertas} onOpenChange={setRegrasAbertas} funil={funil} restaurante={comercial ? 'Sua empresa' : 'Seu Restaurante'} />
       )}
       <NovaSolicitacaoDialog open={novaAberta} onOpenChange={setNovaAberta} funil={funil} />

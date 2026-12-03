@@ -45,6 +45,7 @@ import { cn } from '@/lib/utils';
 import { useEffectiveCompanyId } from '@/hooks/useEffectiveCompanyId';
 import { useCompanySettings } from '@/hooks/useCompanySettings';
 import { useAuth } from '@/hooks/useAuth';
+import { usePodeConfigurarIA } from '@/hooks/usePodeConfigurarIA';
 import { AgentTab } from '@/components/agente-ia/AgentTab';
 import { FAQManager } from '@/components/settings/FAQManager';
 import { PlaygroundChat } from '@/components/ai/PlaygroundChat';
@@ -78,7 +79,10 @@ const baseTabs = [
 ];
 // Sempre liberado: testa a IA (Maestro) sem precisar de número de WhatsApp.
 const playgroundTab = { id: 'playground', label: 'Testar a IA', icon: FlaskConical };
-const tabs = [...baseTabs, playgroundTab];
+const todasAsAbas = [...baseTabs, playgroundTab];
+// Gerente liberado para configurar a IA (v1.91): só as abas da IA. Conexão do
+// WhatsApp e atendentes continuam com o administrador.
+const ABAS_SO_ADMIN = new Set(['connection', 'members']);
 
 interface Props {
   inboxId: string;
@@ -90,6 +94,8 @@ export default function InboxDetail({ inboxId }: Props) {
   const { effectiveCompanyId: companyId } = useEffectiveCompanyId();
   const { company } = useCompanySettings();
   const { isSuperAdmin } = useAuth();
+  const { ehAdmin } = usePodeConfigurarIA();
+  const tabs = useMemo(() => (ehAdmin ? todasAsAbas : todasAsAbas.filter((t) => !ABAS_SO_ADMIN.has(t.id))), [ehAdmin]);
   const [activeTab, setActiveTab] = useState('connection');
   const { comercial } = useTipoNegocio();
 
@@ -97,8 +103,11 @@ export default function InboxDetail({ inboxId }: Props) {
   // URL no efeito (nao useSearchParams) pra nao exigir Suspense na pagina.
   useEffect(() => {
     const aba = new URLSearchParams(window.location.search).get('aba');
-    if (aba && tabs.some((t) => t.id === aba)) setActiveTab(aba);
+    if (aba && todasAsAbas.some((t) => t.id === aba)) setActiveTab(aba);
   }, []);
+
+  // Aba que esta pessoa não vê (gerente na "Conexão"): cai no Agente de IA.
+  const abaAtiva = tabs.some((t) => t.id === activeTab) ? activeTab : 'agent';
 
   const inbox = inboxes.find((a) => a.id === inboxId);
 
@@ -150,7 +159,7 @@ export default function InboxDetail({ inboxId }: Props) {
   const aiAgentId = inbox.ai_agent_id || inbox.id;
 
   const renderContent = () => {
-    switch (activeTab) {
+    switch (abaAtiva) {
       case 'connection':
         return <ConnectionTab inbox={inbox} />;
       case 'members':
@@ -162,8 +171,9 @@ export default function InboxDetail({ inboxId }: Props) {
             companyId={companyId}
             agentId={aiAgentId}
             isSuperAdmin={isSuperAdmin}
-            canProviders={podeVer('integrations')}
-            canTechnical={podeVer('settings')}
+            canProviders={ehAdmin && podeVer('integrations')}
+            canTechnical={ehAdmin && podeVer('settings')}
+            canTools={ehAdmin}
           />
         ) : null;
       case 'faq':
@@ -223,7 +233,7 @@ export default function InboxDetail({ inboxId }: Props) {
                 onClick={() => setActiveTab(tab.id)}
                 className={cn(
                   'inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap border',
-                  activeTab === tab.id
+                  abaAtiva === tab.id
                     ? 'bg-primary text-primary-foreground border-primary'
                     : 'bg-background text-muted-foreground border-border hover:bg-muted'
                 )}
@@ -243,7 +253,7 @@ export default function InboxDetail({ inboxId }: Props) {
               onClick={() => setActiveTab(tab.id)}
               className={cn(
                 'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors text-left',
-                activeTab === tab.id
+                abaAtiva === tab.id
                   ? 'bg-primary/10 text-primary border-l-2 border-primary'
                   : 'text-muted-foreground hover:bg-muted hover:text-foreground'
               )}

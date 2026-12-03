@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { authenticate } from '@/lib/api/auth'
 import { handleApiError } from '@/lib/api/errors'
-import { isCompanyAdmin } from '@/lib/api/company-admin'
+import { podeConfigurarIA } from '@/lib/api/company-admin'
 import { listarRegras } from '@/lib/solicitacoes/servico'
 import { camposDaRegra, chaveDaRegra, paraRegra, telefonesSchema } from '@/lib/solicitacoes/api'
 import { limparCacheEquipe } from '@/lib/solicitacoes/avisos'
@@ -49,8 +49,8 @@ export async function POST(req: NextRequest) {
     const auth = await authenticate(req)
     const companyId = auth.companyId
     if (!companyId) return NextResponse.json({ error: 'Restaurante nao encontrado' }, { status: 403 })
-    if (!(await isCompanyAdmin(auth))) {
-      return NextResponse.json({ error: 'Apenas o administrador do restaurante pode criar regras' }, { status: 403 })
+    if (!(await podeConfigurarIA(auth))) {
+      return NextResponse.json({ error: 'Apenas o administrador (ou o gerente liberado) pode criar regras' }, { status: 403 })
     }
 
     const parsed = regraSchema.safeParse(await req.json())

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { authenticate } from '@/lib/api/auth'
 import { handleApiError } from '@/lib/api/errors'
-import { isCompanyAdmin } from '@/lib/api/company-admin'
+import { podeConfigurarIA } from '@/lib/api/company-admin'
 import { tipoNegocio } from '@/lib/tipoNegocio'
 import { QUALIFICACAO_PADRAO, lerQualificacao, qualificacaoSchema } from '@/lib/comercial/qualificacao'
 import { ErroConfig, alterarQualificacao, versaoDaQualificacao } from '@/lib/mcp-crm/configuracao'
@@ -95,8 +95,8 @@ export async function PUT(req: NextRequest) {
   try {
     const auth = await authenticate(req)
     if (!auth.companyId) return NextResponse.json({ error: 'Empresa nao encontrada' }, { status: 403 })
-    if (!auth.viaMcpAdmin && !(await isCompanyAdmin(auth))) {
-      return NextResponse.json({ error: 'Apenas o administrador pode alterar a qualificação' }, { status: 403 })
+    if (!auth.viaMcpAdmin && !(await podeConfigurarIA(auth))) {
+      return NextResponse.json({ error: 'Apenas o administrador (ou o gerente liberado) pode alterar a qualificação' }, { status: 403 })
     }
 
     const corpo = await req.json().catch(() => null)

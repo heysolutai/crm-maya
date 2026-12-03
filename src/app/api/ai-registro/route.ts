@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { authenticate } from '@/lib/api/auth'
 import { handleApiError } from '@/lib/api/errors'
-import { isCompanyAdmin } from '@/lib/api/company-admin'
+import { podeConfigurarIA } from '@/lib/api/company-admin'
 import { ESPERA_RESPOSTA_DA_IA, explicarTurno, MOTIVOS, SEM_RESPOSTA_APOS_MS } from '@/lib/ai/motivos'
 
 /**
@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
   try {
     const auth = await authenticate(req)
     if (!auth.companyId) return NextResponse.json({ error: 'Restaurante nao encontrado' }, { status: 403 })
-    if (!(await isCompanyAdmin(auth))) return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
+    if (!(await podeConfigurarIA(auth))) return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
 
     const sp = req.nextUrl.searchParams
     const parsed = querySchema.safeParse({

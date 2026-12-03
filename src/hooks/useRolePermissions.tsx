@@ -80,15 +80,17 @@ export function useRolePermissions(companyId?: string) {
     mutationFn: async (params: UpdateRolePermissionParams) => {
       if (!companyId) throw new Error('Company ID is required');
 
-      const res = await apiFetch('/api/role-permissions', {
+      // companyId vai no endereco: e por ai que o servidor aceita a empresa do
+      // super-admin (tela Detalhes da empresa, sem "Entrar como a empresa").
+      const res = await apiFetch(`/api/role-permissions?companyId=${companyId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ companyId, ...params }),
       });
 
       if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || 'Failed to update permissions');
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Não foi possível salvar as permissões');
       }
     },
     onSuccess: () => {

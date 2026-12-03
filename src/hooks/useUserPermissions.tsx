@@ -17,7 +17,8 @@ const DEFAULT_PERMISSIONS: UserPermissions = {
   crm_access: 'full',
   appointments_access: 'full',
   sales_access: 'full',
-  can_edit_settings: true,
+  // "Pode configurar a IA" (gerente): desligado ate a resposta chegar.
+  can_edit_settings: false,
   message_signature: '',
 };
 

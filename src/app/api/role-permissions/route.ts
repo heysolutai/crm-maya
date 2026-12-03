@@ -4,8 +4,16 @@ import { prisma } from '@/lib/db'
 import { authenticate } from '@/lib/api/auth'
 import { handleApiError } from '@/lib/api/errors'
 
+const acessoRecurso = z.enum(['full', 'read_only', 'none'])
+
 const updateRolePermissionSchema = z.object({
   role: z.enum(['company_admin', 'manager', 'agent', 'viewer']),
+  conversationAccess: z.enum(['all', 'assigned_only', 'none']).optional(),
+  crmAccess: acessoRecurso.optional(),
+  appointmentsAccess: acessoRecurso.optional(),
+  salesAccess: acessoRecurso.optional(),
+  // Gerente: "Pode configurar a IA" (src/lib/api/company-admin.ts, podeConfigurarIA).
+  canEditSettings: z.boolean().optional(),
 });
 
 const DEFAULT_PERMISSIONS: Record<string, { conversationAccess: string; crmAccess: string; appointmentsAccess: string; salesAccess: string; canEditSettings: boolean }> = {
@@ -18,7 +26,7 @@ const DEFAULT_PERMISSIONS: Record<string, { conversationAccess: string; crmAcces
 export async function GET(req: NextRequest) {
   try {
     const { companyId } = await authenticate(req)
-    if (!companyId) return NextResponse.json({ error: 'Missing companyId' }, { status: 400 })
+    if (!companyId) return NextResponse.json({ error: 'Empresa nao encontrada' }, { status: 400 })
 
     let permissions = await prisma.rolePermission.findMany({
       where: { companyId },
@@ -52,7 +60,7 @@ export async function GET(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   try {
     const { agentId, companyId } = await authenticate(req)
-    if (!companyId) return NextResponse.json({ error: 'Missing companyId' }, { status: 400 })
+    if (!companyId) return NextResponse.json({ error: 'Empresa nao encontrada' }, { status: 400 })
     if (!agentId) return NextResponse.json({ error: 'Autenticação necessária' }, { status: 403 })
 
     // Só super_admin ou company_admin podem editar permissões de roles
@@ -68,32 +76,29 @@ export async function PUT(req: NextRequest) {
       }
     }
 
-    const body = await req.json()
-
-    const baseValidation = updateRolePermissionSchema.safeParse({
-      role: body.role,
-    })
-
-    if (!baseValidation.success) {
-      return NextResponse.json({ error: 'Invalid request data', details: baseValidation.error.flatten().fieldErrors }, { status: 400 })
+    const body = await req.json().catch(() => null)
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Dados invalidos' }, { status: 400 })
     }
 
-    const { role } = body
+    // Aceita snake_case (tela) e camelCase.
+    const validation = updateRolePermissionSchema.safeParse({
+      role: body.role,
+      conversationAccess: body.conversation_access ?? body.conversationAccess,
+      crmAccess: body.crm_access ?? body.crmAccess,
+      appointmentsAccess: body.appointments_access ?? body.appointmentsAccess,
+      salesAccess: body.sales_access ?? body.salesAccess,
+      canEditSettings: body.can_edit_settings ?? body.canEditSettings,
+    })
+    if (!validation.success) {
+      return NextResponse.json({ error: 'Dados invalidos', details: validation.error.flatten().fieldErrors }, { status: 400 })
+    }
 
-    // Mapeia os campos snake_case (frontend) para camelCase (Prisma).
-    // Aceita ambos os formatos por segurança.
+    const { role, ...campos } = validation.data
     const data: Record<string, unknown> = {}
-    const conversationAccess = body.conversation_access ?? body.conversationAccess
-    const crmAccess = body.crm_access ?? body.crmAccess
-    const appointmentsAccess = body.appointments_access ?? body.appointmentsAccess
-    const salesAccess = body.sales_access ?? body.salesAccess
-    const canEditSettings = body.can_edit_settings ?? body.canEditSettings
-
-    if (conversationAccess !== undefined) data.conversationAccess = conversationAccess
-    if (crmAccess !== undefined) data.crmAccess = crmAccess
-    if (appointmentsAccess !== undefined) data.appointmentsAccess = appointmentsAccess
-    if (salesAccess !== undefined) data.salesAccess = salesAccess
-    if (canEditSettings !== undefined) data.canEditSettings = canEditSettings
+    for (const [campo, valor] of Object.entries(campos)) {
+      if (valor !== undefined) data[campo] = valor
+    }
 
     if (Object.keys(data).length === 0) {
       return NextResponse.json({ error: 'Nenhum campo válido para atualizar' }, { status: 400 })

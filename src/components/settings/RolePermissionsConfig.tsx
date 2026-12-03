@@ -237,27 +237,40 @@ export function RolePermissionsConfig({ companyId: propCompanyId }: RolePermissi
                 </div>
               </div>
 
-              <Separator />
-
-              {/* Configurações */}
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <Settings className="h-4 w-4 text-muted-foreground" />
-                  Configurações
-                </div>
-                <div className="grid gap-2 pl-6">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-sm text-muted-foreground">Pode editar configurações</Label>
-                    <Switch
-                      checked={permission.can_edit_settings}
-                      onCheckedChange={(checked) => 
-                        handlePermissionChange(role, 'can_edit_settings', checked)
-                      }
-                      disabled={isUpdating}
-                    />
+              {/* Gerente: configurar a IA (v1.91). A chave grava em can_edit_settings,
+                  que só vale para o Gerente (src/lib/api/company-admin.ts). */}
+              {role === 'manager' && (
+                <>
+                  <Separator />
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2 text-sm font-medium">
+                      <Settings className="h-4 w-4 text-muted-foreground" />
+                      Configurações da IA
+                    </div>
+                    <div className="grid gap-2 pl-6">
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="space-y-0.5">
+                          <Label htmlFor="gerente-config-ia" className="text-sm text-muted-foreground">
+                            Pode configurar a IA
+                          </Label>
+                          <p className="text-xs text-muted-foreground">
+                            Testar a IA, perguntas e respostas, prompt, regras e avisos do CRM, Agenda da Casa e
+                            Registro da IA. Conexão do WhatsApp, equipe e chaves continuam só com o administrador.
+                          </p>
+                        </div>
+                        <Switch
+                          id="gerente-config-ia"
+                          checked={permission.can_edit_settings}
+                          onCheckedChange={(checked) =>
+                            handlePermissionChange(role, 'can_edit_settings', checked)
+                          }
+                          disabled={isUpdating}
+                        />
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
+                </>
+              )}
             </CardContent>
           </Card>
         );

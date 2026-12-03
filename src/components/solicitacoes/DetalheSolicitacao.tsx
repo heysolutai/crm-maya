@@ -28,6 +28,8 @@ interface Props {
   etapas: Etapa[];
   equipe: { id: string; name: string }[];
   isAdmin: boolean;
+  /** Ensinar a IA (salvar resposta na base): administrador ou gerente liberado (v1.91). */
+  podeEnsinarIA?: boolean;
   onClose: () => void;
 }
 
@@ -54,7 +56,7 @@ function ItemTempo({ cor, texto, destaque }: { cor: string; texto: string; desta
 }
 
 /** Painel de uma solicitação: etapa, responsável, valor, resumo, dados coletados e atalhos. */
-export function DetalheSolicitacao({ card, funil, etapas, equipe, isAdmin, onClose }: Props) {
+export function DetalheSolicitacao({ card, funil, etapas, equipe, isAdmin, podeEnsinarIA = isAdmin, onClose }: Props) {
   const { atualizar, apagar } = useAcoesSolicitacao();
   const [resumo, setResumo] = useState('');
   const [valor, setValor] = useState('');
@@ -90,7 +92,7 @@ export function DetalheSolicitacao({ card, funil, etapas, equipe, isAdmin, onClo
       ? String(card.data[CAMPO_DUVIDAS]).split(' | ').map((d) => d.trim()).filter(Boolean)
       : [];
   const dados = Object.entries(card.data).filter(([k]) => !(comercial && k === CAMPO_DUVIDAS));
-  const podeEnsinar = isAdmin && funil === 'atendimento' && card.ruleKey === REGRA_ATENDIMENTO_PADRAO;
+  const podeEnsinar = podeEnsinarIA && funil === 'atendimento' && card.ruleKey === REGRA_ATENDIMENTO_PADRAO;
   const nome = card.customerName || telefone(card.customerPhone) || 'Cliente';
   const cor = corDaCategoria(card.category);
   const espera = esperaPelaEquipeMin(card);
@@ -226,7 +228,7 @@ export function DetalheSolicitacao({ card, funil, etapas, equipe, isAdmin, onClo
                       <MessageCircleQuestion className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                       <span>{d}</span>
                     </span>
-                    {isAdmin && (
+                    {podeEnsinarIA && (
                       <Button size="sm" variant="outline" className="shrink-0" onClick={() => setDuvidaEnsinando(d)}>
                         <BookPlus className="mr-1.5 h-4 w-4" />
                         Responder

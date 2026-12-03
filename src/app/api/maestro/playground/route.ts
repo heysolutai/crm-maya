@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { authenticate } from '@/lib/api/auth'
-import { isCompanyAdmin } from '@/lib/api/company-admin'
+import { podeConfigurarIA } from '@/lib/api/company-admin'
 import { handleApiError } from '@/lib/api/errors'
 import { FORNECEDORES, type Fornecedor } from '@/lib/aiConfig'
 import { ErroModelo } from '@/lib/maestro/llm'
@@ -82,9 +82,9 @@ async function exigirAdmin(req: NextRequest) {
   if (!auth.companyId) {
     return { erro: NextResponse.json({ error: 'Restaurante não encontrado' }, { status: 403 }) } as const
   }
-  if (!(await isCompanyAdmin(auth))) {
+  if (!(await podeConfigurarIA(auth))) {
     return {
-      erro: NextResponse.json({ error: 'Só o administrador do restaurante pode testar a IA.' }, { status: 403 }),
+      erro: NextResponse.json({ error: 'Só o administrador (ou o gerente liberado) pode testar a IA.' }, { status: 403 }),
     } as const
   }
   return { auth, companyId: auth.companyId } as const

@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { useUserPermissions } from '@/hooks/useUserPermissions';
+import { usePodeConfigurarIA } from '@/hooks/usePodeConfigurarIA';
 import { useImpersonation } from '@/hooks/useImpersonation';
 import { useTotalUnreadConversations } from '@/hooks/useTotalUnreadConversations';
 import { useSidebarCounts } from '@/hooks/useSidebarCounts';
@@ -97,7 +98,9 @@ interface NavItem {
   requireReviewModule?: boolean;
   /** So de restaurante: some no tipo de negocio Comercial (SDR). */
   soRestaurante?: boolean;
-  countKey?: 'unread' | 'appointmentsToday' | 'pendingFollowUps';
+  /** Configuração da IA: gerente só com "Pode configurar a IA" (usePodeConfigurarIA). */
+  configIA?: boolean;
+  countKey?:'unread' | 'appointmentsToday' | 'pendingFollowUps';
 }
 
 interface NavGroup {
@@ -117,7 +120,7 @@ const navGroups: NavGroup[] = [
       { name: 'CRM', href: '/app/crm', icon: Kanban, roles: ['agent', 'manager', 'company_admin'] },
       { name: 'Clientes', href: '/app/clients', icon: Users, roles: ['viewer', 'agent', 'manager', 'company_admin'], requirePermission: 'can_access_crm' },
       // O que a IA informa em cada data (entrada, rodízio, atração): o dono mantém aqui.
-      { name: 'Agenda da Casa', href: '/app/agenda', icon: CalendarDays, roles: ['company_admin'], soRestaurante: true },
+      { name: 'Agenda da Casa', href: '/app/agenda', icon: CalendarDays, roles: ['company_admin', 'manager'], soRestaurante: true, configIA: true },
       { name: 'Avaliações', href: '/app/reviews', icon: Star, roles: ['agent', 'manager', 'company_admin'], requireReviewModule: true },
       { name: 'Relatórios', href: '/app/reports', icon: BarChart3, roles: ['manager', 'company_admin'] },
     ],
@@ -126,8 +129,9 @@ const navGroups: NavGroup[] = [
     label: 'Gestão',
     items: [
       { name: 'Equipe', href: '/app/team', icon: UserCog, roles: ['company_admin'] },
-      { name: 'Conexões', href: '/app/inboxes', icon: Inbox, roles: ['company_admin'] },
-      { name: 'Registro da IA', href: '/app/ai-registro', icon: ScrollText, roles: ['company_admin'] },
+      // Gerente: só com "Pode configurar a IA" ligado (v1.91).
+      { name: 'Conexões', href: '/app/inboxes', icon: Inbox, roles: ['company_admin', 'manager'], configIA: true },
+      { name: 'Registro da IA', href: '/app/ai-registro', icon: ScrollText, roles: ['company_admin', 'manager'], configIA: true },
     ],
   },
 ];
@@ -165,6 +169,7 @@ export default function CompanyLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { user, role, companyId, signOut, isSuperAdmin } = useAuth();
   const { permissions } = useUserPermissions();
+  const { pode: podeConfigurarIA } = usePodeConfigurarIA();
   const { isImpersonating, impersonatedCompanyId, impersonatedCompanyName, stopImpersonation } = useImpersonation();
   const { data: unreadCount = 0 } = useTotalUnreadConversations();
   const { appointmentsToday, pendingFollowUps } = useSidebarCounts();
@@ -231,6 +236,7 @@ export default function CompanyLayout({ children }: { children: ReactNode }) {
     if (item.soRestaurante && comercial) return false;
     if (isSuperAdmin) return item.roles.includes('company_admin');
     if (!item.roles.includes(role || '')) return false;
+    if (item.configIA && !podeConfigurarIA) return false;
     if (role && ['super_admin', 'company_admin', 'manager'].includes(role)) return true;
     if (item.requirePermission) {
       return !!permissions[item.requirePermission as keyof typeof permissions];

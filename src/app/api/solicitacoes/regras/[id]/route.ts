@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { authenticate } from '@/lib/api/auth'
 import { handleApiError } from '@/lib/api/errors'
-import { isCompanyAdmin } from '@/lib/api/company-admin'
+import { podeConfigurarIA } from '@/lib/api/company-admin'
 import { camposDaRegra, paraRegra, telefonesSchema } from '@/lib/solicitacoes/api'
 import { limparCacheEquipe } from '@/lib/solicitacoes/avisos'
 
@@ -37,8 +37,8 @@ const editarSchema = z.object({
 async function carregar(req: NextRequest, params: Ctx['params']) {
   const auth = await authenticate(req)
   if (!auth.companyId) return { erro: NextResponse.json({ error: 'Restaurante nao encontrado' }, { status: 403 }) }
-  if (!(await isCompanyAdmin(auth))) {
-    return { erro: NextResponse.json({ error: 'Apenas o administrador do restaurante pode mudar as regras' }, { status: 403 }) }
+  if (!(await podeConfigurarIA(auth))) {
+    return { erro: NextResponse.json({ error: 'Apenas o administrador (ou o gerente liberado) pode mudar as regras' }, { status: 403 }) }
   }
   const { id } = await params
   if (!z.string().uuid().safeParse(id).success) return { erro: NextResponse.json({ error: 'Nao encontrado' }, { status: 404 }) }

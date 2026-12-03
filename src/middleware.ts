@@ -142,7 +142,7 @@ export async function middleware(request: NextRequest) {
     const isSuperAdmin = role === 'super_admin'
 
     // Pages restricted to company_admin only
-    const adminOnlyPages = ['/app/settings', '/app/team', '/app/departments', '/app/ai-settings', '/app/agents', '/app/integrations', '/app/ai-registro', '/app/agenda']
+    const adminOnlyPages = ['/app/settings', '/app/team', '/app/departments', '/app/ai-settings', '/app/agents', '/app/integrations']
     if (adminOnlyPages.some(p => pathname.startsWith(p)) && !isSuperAdmin && role !== 'company_admin') {
       const url = request.nextUrl.clone()
       url.pathname = '/app/dashboard'
@@ -150,7 +150,9 @@ export async function middleware(request: NextRequest) {
     }
 
     // Pages restricted to manager+ (manager, company_admin)
-    const managerPages = ['/app/follow-ups', '/app/api-docs']
+    // Registro da IA e Agenda da Casa: gerente so com "Pode configurar a IA"
+    // (a tela e o servidor conferem; o middleware so tem o papel).
+    const managerPages = ['/app/follow-ups', '/app/api-docs', '/app/ai-registro', '/app/agenda']
     if (managerPages.some(p => pathname.startsWith(p)) && !isSuperAdmin && !['manager', 'company_admin'].includes(role || '')) {
       const url = request.nextUrl.clone()
       url.pathname = '/app/dashboard'

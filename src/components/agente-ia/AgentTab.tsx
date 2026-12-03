@@ -41,6 +41,8 @@ interface Props {
   canProviders: boolean;
   /** "Configurações técnicas" do Comportamento: admin da empresa com a permissão de ajustes. */
   canTechnical: boolean;
+  /** Ferramentas (integrações e MCP com chaves): só o administrador (v1.91). Padrão: liberado. */
+  canTools?: boolean;
 }
 
 /**
@@ -48,7 +50,7 @@ interface Props {
  * Provedores. Os painéis já abertos continuam montados (só escondidos) para
  * que o que a pessoa digitou não se perca ao trocar de sub-aba.
  */
-export function AgentTab({ inboxId, companyId, agentId, isSuperAdmin, canProviders, canTechnical }: Props) {
+export function AgentTab({ inboxId, companyId, agentId, isSuperAdmin, canProviders, canTechnical, canTools = true }: Props) {
   const { setDirty } = useUnsavedChanges();
   // Mesmo dado do card "IA ligada" (cache do React Query): sem consulta extra.
   const { configurations } = useAIConfigurations({ companyId, agentId });
@@ -60,7 +62,7 @@ export function AgentTab({ inboxId, companyId, agentId, isSuperAdmin, canProvide
 
   const subTabs: SubTab[] = [
     { id: 'prompt', label: 'Prompt', icon: MessageSquareText },
-    { id: 'tools', label: 'Ferramentas', icon: Wrench },
+    ...(canTools ? [{ id: 'tools' as const, label: 'Ferramentas', icon: Wrench }] : []),
     { id: 'behavior', label: 'Comportamento', icon: SlidersHorizontal },
     ...(canProviders && !isSuperAdmin ? [{ id: 'providers' as const, label: 'Provedores', icon: Key }] : []),
   ];

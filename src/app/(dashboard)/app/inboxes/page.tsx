@@ -1,3 +1,11 @@
 'use client'
 import Inboxes from '@/views/pages/app/Inboxes'
-export default function Page() { return <Inboxes /> }
+import { ExigeConfigIA } from '@/components/agente-ia/ExigeConfigIA'
+
+export default function Page() {
+  return (
+    <ExigeConfigIA>
+      <Inboxes />
+    </ExigeConfigIA>
+  )
+}

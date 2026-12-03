@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
 import { authenticate } from '@/lib/api/auth'
-import { isCompanyAdmin } from '@/lib/api/company-admin'
+import { podeConfigurarIA } from '@/lib/api/company-admin'
 import { handleApiError } from '@/lib/api/errors'
 import { uploadToB2, MIME_TO_EXT } from '@/lib/storage'
 
@@ -20,8 +20,8 @@ export async function POST(req: NextRequest) {
   try {
     const auth = await authenticate(req)
     if (!auth.companyId) return NextResponse.json({ error: 'Empresa nao encontrada' }, { status: 403 })
-    if (!(await isCompanyAdmin(auth))) {
-      return NextResponse.json({ error: 'Apenas o administrador pode fazer isso' }, { status: 403 })
+    if (!(await podeConfigurarIA(auth))) {
+      return NextResponse.json({ error: 'Apenas o administrador (ou o gerente liberado) pode enviar fotos' }, { status: 403 })
     }
     const form = await req.formData().catch(() => null)
     const file = form?.get('file')

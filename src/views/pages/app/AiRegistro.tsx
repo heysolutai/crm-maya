@@ -123,7 +123,7 @@ export default function AiRegistro() {
         <EmptyState
           icon={ShieldAlert}
           title="Acesso restrito"
-          description="Só o administrador do restaurante pode ver o registro da IA."
+          description="Só o administrador, ou o gerente liberado para configurar a IA, pode ver o registro da IA."
           className="rounded-lg border border-dashed"
         />
       ) : (

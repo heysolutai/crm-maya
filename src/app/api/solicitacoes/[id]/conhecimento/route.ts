@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { authenticate } from '@/lib/api/auth'
 import { handleApiError } from '@/lib/api/errors'
-import { isCompanyAdmin } from '@/lib/api/company-admin'
+import { podeConfigurarIA } from '@/lib/api/company-admin'
 import { indexFaq } from '@/lib/ai/faq-indexer'
 import { Prisma } from '@prisma/client'
 import { CAMPO_DUVIDAS, normalizarCampo } from '@/lib/comercial/qualificacao'
@@ -29,8 +29,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     const auth = await authenticate(req)
     const companyId = auth.companyId
     if (!companyId) return NextResponse.json({ error: 'Restaurante nao encontrado' }, { status: 403 })
-    if (!(await isCompanyAdmin(auth))) {
-      return NextResponse.json({ error: 'Apenas o administrador do restaurante pode mudar a base de conhecimento' }, { status: 403 })
+    if (!(await podeConfigurarIA(auth))) {
+      return NextResponse.json({ error: 'Apenas o administrador (ou o gerente liberado) pode mudar a base de conhecimento' }, { status: 403 })
     }
 
     const { id } = await params

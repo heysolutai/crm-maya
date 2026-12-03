@@ -70,7 +70,8 @@ export async function GET(req: NextRequest) {
         crm_access: 'full',
         appointments_access: 'full',
         sales_access: 'full',
-        can_edit_settings: true,
+        // Sem linha salva o padrao e desligado (igual ao servidor, podeConfigurarIA).
+        can_edit_settings: false,
         message_signature: settings?.permissions?.message_signature || userData?.fullName || '',
       })
     }

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { authenticate } from '@/lib/api/auth'
 import { handleApiError } from '@/lib/api/errors'
+import { podeConfigurarIA } from '@/lib/api/company-admin'
 import { buildCapabilitiesPrompt, listCompanyTools } from '@/lib/ai-tools/registry'
 import { lerConfigMaestro } from '@/lib/maestro/config'
 import { montarPartesDoPrompt } from '@/lib/maestro/prompt'
@@ -15,29 +16,21 @@ import { tipoNegocio } from '@/lib/tipoNegocio'
  *
  * GET ?agentId=  -> { motor, partes: { agente, regras, ferramentas, contexto } }
  *
- * Quem ve: o administrador do restaurante e o super-admin, logados. Chave de
+ * Quem ve: o administrador do restaurante (ou o gerente liberado para
+ * configurar a IA) e o super-admin, logados. Chave de
  * API nao (o n8n monta o proprio prompt). Nunca entram ids, telefones ou
  * chaves: o prompt do Maestro ja nao carrega nada disso.
  */
 
 const querySchema = z.object({ agentId: z.string().uuid() })
 
-async function podeVer(userId: string, companyId: string, isSuperAdmin: boolean): Promise<boolean> {
-  if (isSuperAdmin) return true
-  const papel = await prisma.userRole.findFirst({
-    where: { userId, companyId, role: 'company_admin' },
-    select: { id: true },
-  })
-  return !!papel
-}
-
 export async function GET(req: NextRequest) {
   try {
     const auth = await authenticate(req)
     if (!auth.companyId) return NextResponse.json({ error: 'Restaurante nao encontrado' }, { status: 403 })
     if (!auth.agentId) return NextResponse.json({ error: 'Disponivel so para quem esta logado' }, { status: 403 })
-    if (!(await podeVer(auth.agentId, auth.companyId, auth.isSuperAdmin === true))) {
-      return NextResponse.json({ error: 'Apenas o administrador pode ver o prompt da IA' }, { status: 403 })
+    if (!(await podeConfigurarIA(auth))) {
+      return NextResponse.json({ error: 'Apenas o administrador (ou o gerente liberado) pode ver o prompt da IA' }, { status: 403 })
     }
 
     const validacao = querySchema.safeParse({ agentId: req.nextUrl.searchParams.get('agentId') })

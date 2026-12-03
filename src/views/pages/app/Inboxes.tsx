@@ -49,6 +49,7 @@ import {
 import { CHANNEL_REGISTRY, type ChannelType } from '@/lib/channels/types';
 import { rotuloDoCanal } from '@/lib/channels/rotulo';
 import { useTipoNegocio } from '@/hooks/useTipoNegocio';
+import { usePodeConfigurarIA } from '@/hooks/usePodeConfigurarIA';
 import { cn } from '@/lib/utils';
 
 const channelIcon: Record<ChannelType, typeof Smartphone> = {
@@ -76,6 +77,9 @@ export default function Inboxes() {
   const { credentialFor, hasCredentialFor } = useChannelCredentials();
   // Comercial (SDR): textos sem restaurante, sem ID de reservas e com "Conectar depois".
   const { comercial } = useTipoNegocio();
+  // Gerente liberado (v1.91) entra para configurar a IA de cada conexão; criar,
+  // editar e remover conexão continuam só com o administrador.
+  const { ehAdmin } = usePodeConfigurarIA();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [cloudDialogOpen, setCloudDialogOpen] = useState(false);
@@ -310,10 +314,12 @@ export default function Inboxes() {
             Gerencie canais de atendimento e seus agentes IA vinculados
           </p>
         </div>
-        <Button onClick={() => setDialogOpen(true)}>
-          <Plus className="h-4 w-4 mr-2" />
-          Nova caixa de entrada
-        </Button>
+        {ehAdmin && (
+          <Button onClick={() => setDialogOpen(true)}>
+            <Plus className="h-4 w-4 mr-2" />
+            Nova caixa de entrada
+          </Button>
+        )}
       </div>
 
       {isLoading ? (
@@ -327,8 +333,8 @@ export default function Inboxes() {
               ? 'Conecte um número e deixe a IA atender e qualificar seus leads: 24h, sem perder mensagem. Sem o número ainda? Crie a conexão com "Conectar depois" e já configure a IA.'
               : 'Conecte um número e deixe a IA atender os clientes e registrar reservas: 24h, sem perder mensagem.'
           }
-          actionLabel="Conectar WhatsApp"
-          onAction={() => setDialogOpen(true)}
+          actionLabel={ehAdmin ? 'Conectar WhatsApp' : undefined}
+          onAction={ehAdmin ? () => setDialogOpen(true) : undefined}
         />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -357,6 +363,7 @@ export default function Inboxes() {
                         </p>
                       </div>
                     </div>
+                    {ehAdmin && (
                     <div className="flex shrink-0 gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
                       <Button
                         variant="ghost"
@@ -383,6 +390,7 @@ export default function Inboxes() {
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
+                    )}
                   </div>
 
                   <div className="space-y-1.5 text-sm">

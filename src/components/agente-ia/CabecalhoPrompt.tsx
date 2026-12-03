@@ -6,7 +6,7 @@ import { Briefcase, Copy, Eye, Loader2, Store, UtensilsCrossed } from 'lucide-re
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { useAuth } from '@/hooks/useAuth';
+import { usePodeConfigurarIA } from '@/hooks/usePodeConfigurarIA';
 import { useInboxes } from '@/hooks/useInboxes';
 import { apiFetch } from '@/lib/api/client';
 import { PERFIS, perfilDoAgente } from '@/lib/agentProfile';
@@ -58,7 +58,6 @@ const SECOES: { chave: keyof PartesDoPrompt; titulo: string; origem: string }[] 
  * troca) e "Ver o que a IA recebe" (o prompt inteiro, em 4 partes).
  */
 export function CabecalhoPrompt({ companyId, agentId }: Props) {
-  const { role, isSuperAdmin } = useAuth();
   const { inboxes } = useInboxes();
   const [aberto, setAberto] = useState(false);
 
@@ -73,7 +72,8 @@ export function CabecalhoPrompt({ companyId, agentId }: Props) {
       }
     : PERFIS[perfil];
   const Icone = comercial ? Briefcase : perfil === 'reserve_maya' ? UtensilsCrossed : Store;
-  const podeVer = isSuperAdmin || role === 'company_admin';
+  // Administrador ou gerente liberado para configurar a IA (v1.91).
+  const { pode: podeVer } = usePodeConfigurarIA();
 
   const previa = useQuery({
     queryKey: ['ai-prompt-preview', companyId, agentId],

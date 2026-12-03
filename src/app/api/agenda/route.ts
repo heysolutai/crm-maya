@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { authenticate } from '@/lib/api/auth'
-import { isCompanyAdmin } from '@/lib/api/company-admin'
+import { podeConfigurarIA } from '@/lib/api/company-admin'
 import { handleApiError } from '@/lib/api/errors'
 import { prisma } from '@/lib/db'
 import { enabledNativeNames } from '@/lib/ai-tools/native'
@@ -52,8 +52,8 @@ export async function POST(req: NextRequest) {
   try {
     const auth = await authenticate(req)
     if (!auth.companyId) return NextResponse.json({ error: 'Empresa nao encontrada' }, { status: 403 })
-    if (!(await isCompanyAdmin(auth))) {
-      return NextResponse.json({ error: 'Só o administrador do restaurante altera a agenda.' }, { status: 403 })
+    if (!(await podeConfigurarIA(auth))) {
+      return NextResponse.json({ error: 'Só o administrador (ou o gerente liberado) altera a agenda.' }, { status: 403 })
     }
     const parsed = postSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) {
