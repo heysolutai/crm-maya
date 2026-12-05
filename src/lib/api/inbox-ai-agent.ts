@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { normalizeCompanySlug, buildAgentMemoryKey } from '@/lib/api/utils'
+import { MOTOR_DO_AGENTE_NOVO, comportamentoDoAgenteNovo } from '@/lib/ai/agente-novo'
 
 /**
  * Garante que a inbox recem-criada tem um AiAgent DEDICADO (1:1).
@@ -11,6 +12,9 @@ import { normalizeCompanySlug, buildAgentMemoryKey } from '@/lib/api/utils'
  *
  * `iaLigada: false` cria o agente com a chave "IA atendendo" desligada
  * (AiAgent.isActive): as mensagens chegam, mas a IA nao responde.
+ *
+ * v1.94: o agente novo ja nasce no Maestro com o GPT-5.6 Luna e raciocinio
+ * baixo (src/lib/ai/agente-novo.ts). Inbox que ja tem agente: nada muda.
  */
 export async function ensureInboxAiAgent(
   inboxId: string,
@@ -34,7 +38,8 @@ export async function ensureInboxAiAgent(
       companyId,
       name: displayName,
       prompts: {} as Prisma.InputJsonValue,
-      behaviorSettings: {} as Prisma.InputJsonValue,
+      behaviorSettings: comportamentoDoAgenteNovo() as Prisma.InputJsonValue,
+      engine: MOTOR_DO_AGENTE_NOVO,
       conditions: {} as Prisma.InputJsonValue,
       apiKeys: {} as Prisma.InputJsonValue,
       variables: {} as Prisma.InputJsonValue,

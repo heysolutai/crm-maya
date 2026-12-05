@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { ensureInboxAiAgent } from '@/lib/api/inbox-ai-agent'
+import { MOTOR_DO_AGENTE_NOVO, comportamentoDoAgenteNovo } from '@/lib/ai/agente-novo'
 import { assertSafeUrl } from '@/lib/ai-tools/http'
 import { encryptSecret } from '@/lib/ai-tools/secrets'
 import { espelhoInstanceName, gerarChaveEspelho } from '@/lib/channels/espelho'
@@ -183,7 +184,9 @@ export async function POST(req: NextRequest) {
           companyId,
           name: createAiAgentNamed,
           prompts: {} as Prisma.InputJsonValue,
-          behaviorSettings: {} as Prisma.InputJsonValue,
+          // v1.94: agente novo nasce no Maestro com GPT-5.6 Luna (raciocinio baixo).
+          behaviorSettings: comportamentoDoAgenteNovo() as Prisma.InputJsonValue,
+          engine: MOTOR_DO_AGENTE_NOVO,
           conditions: {} as Prisma.InputJsonValue,
           apiKeys: {} as Prisma.InputJsonValue,
           variables: {} as Prisma.InputJsonValue,

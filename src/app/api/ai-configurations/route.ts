@@ -13,6 +13,7 @@ import { historicoComTroca } from '@/lib/promptHistorico'
 import { extractChoices } from '@/lib/agentSimpleConfig'
 import { juntarNumerosTeste, MAX_NUMEROS_TESTE, numerosDoTeste } from '@/lib/ai/so-um-numero'
 import { limparPersonalidade, personalidadeSchema } from '@/lib/personalidade'
+import { MOTOR_DO_AGENTE_NOVO, comportamentoDoAgenteNovo } from '@/lib/ai/agente-novo'
 
 /**
  * Painel de Personalidade (v1.93): o que vai em behavior_settings.personalidade
@@ -259,7 +260,10 @@ export async function POST(req: NextRequest) {
         followUpStages: (agentId ? validatedData.follow_up_stages || [] : []) as Prisma.InputJsonValue,
         followUpEnabled: agentId ? validatedData.follow_up_enabled : false,
         apiKeys: (validatedData.api_keys || {}) as Prisma.InputJsonValue,
-        behaviorSettings: (validatedData.behavior_settings || {}) as Prisma.InputJsonValue,
+        // v1.94: agente novo nasce no Maestro com GPT-5.6 Luna (raciocinio
+        // baixo); o que vier no corpo vale por cima.
+        behaviorSettings: comportamentoDoAgenteNovo(validatedData.behavior_settings) as Prisma.InputJsonValue,
+        engine: MOTOR_DO_AGENTE_NOVO,
         createdBy: agentId || validatedData.created_by,
         memoryKey: buildAgentMemoryKey(aiAgentId, validatedData.name),
         knowledge: slug ? `know_${slug}` : null,
