@@ -30,6 +30,8 @@ import { REGRA_ATENDIMENTO_PADRAO, REGRA_ESPECIALISTA_PADRAO, REGRA_EVENTO_PADRA
 import { tipoNegocio, type TipoNegocio } from '@/lib/tipoNegocio'
 import { tipoDaEmpresa } from '@/lib/tipoNegocio.server'
 import { revisarResposta } from './revisao'
+import { expandirPartes, expandirRespostas, respostasOficiais } from './resposta-oficial'
+import { modoRespostaFaq } from '@/lib/ai-tools/base-conhecimento'
 import { lerQualificacao } from '@/lib/comercial/qualificacao'
 import { preencherResposta } from '@/lib/solicitacoes/funis'
 
@@ -342,6 +344,8 @@ async function executarNoPlayground(
     tools: ResolvedTool[]
     inboxId: string | null
     knowledge: string | null
+    /** Como a IA usa as respostas do FAQ (o mesmo do atendimento real). */
+    faqResposta?: 'exata' | 'adaptar'
     cliente: ClienteDoTeste | null
     /**
      * false = simulacao sem acoes (MCP simular_conversa): consultas rodam de
@@ -413,7 +417,10 @@ async function executarNoPlayground(
   // so devolve um aviso, entao roda a ferramenta direto com o contexto de teste.
   if (tool.source === 'native' && tool.native) {
     const testCtx = await buildTestContext(ctx.companyId, {}, ctx.inboxId, ctx.cliente)
-    const r = await tool.native.run({ ...testCtx, knowledge: ctx.knowledge ?? testCtx.knowledge }, validacao.args)
+    const r = await tool.native.run(
+      { ...testCtx, knowledge: ctx.knowledge ?? testCtx.knowledge, faqResposta: ctx.faqResposta },
+      validacao.args
+    )
     return { r: { ok: r.ok, texto: r.result }, erro: r.ok ? null : r.error ?? null, httpStatus: null, ...base }
   }
 
@@ -670,6 +677,7 @@ export async function simularTurno(p: {
           tools,
           inboxId,
           knowledge: agente.knowledge,
+          faqResposta: modoRespostaFaq(agente.behaviorSettings, tipo),
           cliente: p.cliente ?? null,
           acoesReais: p.acoesReais !== false,
         })
@@ -696,10 +704,14 @@ export async function simularTurno(p: {
   const lida = lerSilencio(conversa.texto, historico[historico.length - 1].content)
   const silencio = lida.silencio && !conversa.encerrou
   // Sem as linhas "---" (como no WhatsApp): o historico do teste tambem fica limpo.
-  const reply = silencio ? '' : semLinhasDeMarcador(lida.texto).trim() || (conversa.encerrou ? config.mensagemErro : '')
+  const comCodigos = silencio ? '' : semLinhasDeMarcador(lida.texto).trim() || (conversa.encerrou ? config.mensagemErro : '')
+  // Resposta oficial do FAQ: igual ao atendimento real (o historico do teste
+  // guarda o texto que o cliente leria, nao o codigo).
+  const oficiais = respostasOficiais(conversa.chamadas)
+  const reply = expandirRespostas(comCodigos, oficiais).texto
   if (!reply && !silencio) throw new ErroPlayground('A IA não gerou resposta. Tente escrever a mensagem de outro jeito.', 502)
 
-  const partes = silencio ? [] : quebrarResposta(reply)
+  const partes = silencio ? [] : expandirPartes(quebrarResposta(comCodigos), oficiais)
   return {
     reply,
     partes: silencio ? [] : partes.length ? partes : [reply],

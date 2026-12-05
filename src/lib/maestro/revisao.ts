@@ -1,4 +1,5 @@
 import type { RegistroChamada, ResultadoConversa } from './llm'
+import { respostasOficiais, reescreveuRespostaOficial, trocarPelaRespostaOficial } from './resposta-oficial'
 
 /**
  * Revisao da resposta do Maestro ANTES de enviar (v1.89, piloto da Maison).
@@ -16,15 +17,21 @@ import type { RegistroChamada, ResultadoConversa } from './llm'
  * Nunca encaminha so pelo texto. As duas primeiras checagens valem so no
  * Comercial (onde foram medidas; no restaurante o prompt padrao manda dizer
  * "vou verificar com a equipe"); o outro alfabeto vale para todos.
+ *
+ * v1.92: resposta oficial do FAQ reescrita pela IA (no modo "exata", ver
+ * ./resposta-oficial). Vale para quem estiver nesse modo (o Comercial, por
+ * padrao): refaz uma vez pedindo o codigo; se ela insistir, o proprio sistema
+ * troca o trecho reescrito pelo codigo (e o envio, pelo texto oficial).
  */
 
-export type ProblemaResposta = 'promessa_encaminhar' | 'promessa_consulta' | 'palavra_interna' | 'outro_alfabeto'
+export type ProblemaResposta = 'promessa_encaminhar' | 'promessa_consulta' | 'palavra_interna' | 'outro_alfabeto' | 'faq_reescrito'
 
 export const ROTULO_PROBLEMA: Record<ProblemaResposta, string> = {
   promessa_encaminhar: 'prometeu passar para a equipe sem encaminhar',
   promessa_consulta: 'disse que ia consultar sem consultar',
   palavra_interna: 'citou termo interno para o cliente',
   outro_alfabeto: 'escreveu em outro alfabeto',
+  faq_reescrito: 'reescreveu a resposta oficial do FAQ',
 }
 
 /** Ferramentas que de fato passam a conversa (ou a duvida) para alguem da equipe. */
@@ -102,6 +109,7 @@ export function problemasDaResposta(c: ContextoRevisao): ProblemaResposta[] {
   }
 
   if (OUTRO_ALFABETO.test(c.texto) && !OUTRO_ALFABETO.test(c.textoDoCliente)) problemas.push('outro_alfabeto')
+  if (reescreveuRespostaOficial(c.texto, respostasOficiais(c.chamadas))) problemas.push('faq_reescrito')
   return problemas
 }
 
@@ -123,6 +131,14 @@ const INSTRUCAO: Record<ProblemaResposta, string> = {
   palavra_interna:
     'Você citou termos internos (base de conhecimento, sistema, ferramenta, instruções). O cliente não conhece isso: diga a mesma coisa sem esses termos.',
   outro_alfabeto: 'Você escreveu palavras em outro alfabeto. Escreva só em português.',
+  faq_reescrito:
+    'Você reescreveu com as suas palavras uma resposta oficial da base. Ela vai exatamente como a empresa escreveu: se ela responde à pergunta do cliente, escreva o código dela num parágrafo sozinho no lugar do seu texto (antes, no máximo uma frase curta; a próxima pergunta, se houver, em outro parágrafo). Se ela não responde à pergunta, responda sem usar o conteúdo dela.',
+}
+
+function instrucao(p: ProblemaResposta, texto: string, chamadas: RegistroChamada[]): string {
+  if (p !== 'faq_reescrito') return INSTRUCAO[p]
+  const codigo = reescreveuRespostaOficial(texto, respostasOficiais(chamadas))
+  return codigo ? `${INSTRUCAO[p]} O código é [[${codigo}]].` : INSTRUCAO[p]
 }
 
 /** O aviso que vai junto do prompt na segunda tentativa. */
@@ -135,7 +151,7 @@ export function notaDeRevisao(texto: string, problemas: ProblemaResposta[], cham
     `Você escreveu: «${texto.slice(0, 1500)}»`,
     '',
     'O que precisa mudar:',
-    ...problemas.map((p) => `- ${INSTRUCAO[p]}`),
+    ...problemas.map((p) => `- ${instrucao(p, texto, chamadas)}`),
     '',
     'Ferramentas que você já chamou nesta resposta (não repita; use o resultado):',
     feitas,
@@ -190,10 +206,17 @@ export async function revisarResposta(p: {
     conversa = { ...conversa, texto: tirarOutroAlfabeto(conversa.texto) }
     depois = depois.filter((x) => x !== 'outro_alfabeto')
   }
+  let trocouPelaOficial = false
+  if (depois.includes('faq_reescrito')) {
+    conversa = { ...conversa, texto: trocarPelaRespostaOficial(conversa.texto, respostasOficiais(conversa.chamadas)) }
+    depois = depois.filter((x) => x !== 'faq_reescrito')
+    trocouPelaOficial = true
+  }
 
   const rotulos = antes.map((x) => ROTULO_PROBLEMA[x]).join('; ')
+  const oficial = trocouPelaOficial ? ' O sistema trocou o trecho pela resposta oficial do FAQ.' : ''
   const motivo = depois.length
-    ? `Resposta revisada antes de enviar (${rotulos}), mas ainda: ${depois.map((x) => ROTULO_PROBLEMA[x]).join('; ')}.`
-    : `Resposta refeita antes de enviar: ${rotulos}.`
+    ? `Resposta revisada antes de enviar (${rotulos}), mas ainda: ${depois.map((x) => ROTULO_PROBLEMA[x]).join('; ')}.${oficial}`
+    : `Resposta refeita antes de enviar: ${rotulos}.${oficial}`
   return { conversa, motivo }
 }

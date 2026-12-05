@@ -88,6 +88,11 @@ export interface ToolContext {
    * de texto no Maestro (consultar_agenda) devolvem o texto congelado da v1.77.
    */
   n8n?: boolean
+  /**
+   * Como a IA usa as respostas do FAQ (v1.92, ver modoRespostaFaq em
+   * ./base-conhecimento). Ausente = "adaptar", o texto de sempre.
+   */
+  faqResposta?: 'exata' | 'adaptar'
 }
 
 export interface ExecuteResult {

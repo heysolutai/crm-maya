@@ -177,7 +177,7 @@ export default function InboxDetail({ inboxId }: Props) {
           />
         ) : null;
       case 'faq':
-        return companyId ? <FAQManager companyId={companyId} /> : null;
+        return companyId ? <FAQManager companyId={companyId} agentId={aiAgentId} /> : null;
       case 'playground':
         return companyId ? <PlaygroundChat companyId={companyId} agentId={aiAgentId} inboxId={inbox.id} /> : null;
       default:

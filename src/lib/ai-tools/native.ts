@@ -16,7 +16,7 @@ import type { ToolContext, ToolParam } from './types'
 import { tipoNegocio, type TipoNegocio } from '@/lib/tipoNegocio'
 import { FERRAMENTAS_COMERCIAIS } from './comercial'
 import { FERRAMENTAS_DO_FUNIL } from '@/lib/comercial/roteiro'
-import { NOTA_MINIMA_BASE, textoDaBaseParaOMaestro } from './base-conhecimento'
+import { NOTA_MINIMA_BASE, textoDaBaseExata, textoDaBaseParaOMaestro } from './base-conhecimento'
 
 /**
  * Ferramentas NATIVAS: acoes do proprio CRM, iguais em todo segmento. O
@@ -359,6 +359,8 @@ const buscarConhecimento: NativeTool = {
       }
       return { ok: true, result: relevantes.map((r, i) => `${i + 1}. ${r.text}`).join('\n\n').slice(0, 4000) }
     }
+    // Resposta oficial (v1.92): a IA escreve o codigo e o Maestro envia o texto cadastrado.
+    if (ctx.faqResposta === 'exata') return { ok: true, result: textoDaBaseExata(relevantes) }
     return { ok: true, result: textoDaBaseParaOMaestro(relevantes) }
   },
 }

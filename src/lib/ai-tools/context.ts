@@ -1,5 +1,7 @@
 import { prisma } from '@/lib/db'
 import type { ToolContext } from './types'
+import { modoRespostaFaq } from './base-conhecimento'
+import { tipoNegocio } from '@/lib/tipoNegocio'
 
 /**
  * Contexto da conversa pras ferramentas. Tudo aqui vem do CRM, nunca da IA:
@@ -43,7 +45,7 @@ export async function buildConversationContext(
     select: {
       id: true,
       friendlyId: true,
-      company: { select: { id: true, name: true, tradeName: true } },
+      company: { select: { id: true, name: true, tradeName: true, settings: true } },
       client: { select: { id: true, firstName: true, lastName: true, fullName: true, phone: true } },
       inbox: {
         select: {
@@ -51,7 +53,7 @@ export async function buildConversationContext(
           displayName: true,
           instanceName: true,
           channelConfig: true,
-          aiAgent: { select: { knowledge: true } },
+          aiAgent: { select: { knowledge: true, behaviorSettings: true } },
         },
       },
     },
@@ -86,6 +88,7 @@ export async function buildConversationContext(
     config,
     agora: agoraSaoPaulo(),
     knowledge,
+    faqResposta: modoRespostaFaq(conversation.inbox?.aiAgent?.behaviorSettings, tipoNegocio(conversation.company.settings)),
   }
 }
 

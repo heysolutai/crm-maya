@@ -94,6 +94,12 @@ export interface BehaviorSettings {
    * antes desses fornecedores existirem no Maestro) segue no modelo padrao.
    */
   model_provider?: Fornecedor;
+  /**
+   * Como a IA usa as respostas do FAQ (v1.92): 'exata' envia o texto
+   * cadastrado; 'adaptar' escreve do jeito dela. Ausente: Comercial 'exata',
+   * restaurante 'adaptar' (ver modoRespostaFaq).
+   */
+  faq_resposta?: 'exata' | 'adaptar';
 }
 
 export interface Prompts {

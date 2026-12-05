@@ -34,6 +34,7 @@ import { montarSystemPrompt } from './prompt'
 import { tipoDaEmpresa } from '@/lib/tipoNegocio.server'
 import { lerSilencio } from './silencio'
 import { revisarResposta } from './revisao'
+import { expandirPartes, respostasOficiais } from './resposta-oficial'
 
 /**
  * Engine do Maestro: roda UM turno de atendimento numa conversa.
@@ -465,7 +466,9 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
 
     // Transferiu pra humano e a IA nao escreveu a despedida: usa a frase padrao.
     const textoFinal = lida.texto || (conversa.encerrou ? config.mensagemErro : '')
-    const partes = quebrarResposta(textoFinal)
+    // Resposta oficial do FAQ (./resposta-oficial): o codigo vira o texto
+    // cadastrado depois de quebrar, para ir inteiro numa mensagem.
+    const partes = expandirPartes(quebrarResposta(textoFinal), respostasOficiais(conversa.chamadas))
     if (partes.length === 0) return await falhar(MOTIVOS.MAESTRO_SEM_RESPOSTA, { avisar: true })
 
     // ── Conferencia antes de enviar: o modelo levou segundos e o mundo mudou.

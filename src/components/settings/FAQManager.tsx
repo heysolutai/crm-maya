@@ -5,6 +5,7 @@ import { useAIConfigurations } from '@/hooks/useAIConfigurations';
 import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 import type { TipoNegocio } from '@/lib/tipoNegocio';
 import { ImportarFAQDialog } from './ImportarFAQDialog';
+import { ComoUsarRespostasCard } from './ComoUsarRespostasCard';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,6 +39,8 @@ interface FAQManagerProps {
   /** Tipo de negócio, quando quem usa já sabe (assistente do super-admin). Sem ele, vale o do login. */
   tipo?: TipoNegocio;
   companyId: string | undefined;
+  /** Agente do WhatsApp aberto: mostra "Como a IA usa estas respostas" (só na tela da conexão). */
+  agentId?: string;
 }
 
 interface SortableFAQItemProps {
@@ -117,7 +120,7 @@ function SortableFAQItem({ faq, onEdit, onDelete, isSelected, onSelectChange }: 
   );
 }
 
-export function FAQManager({ companyId, tipo }: FAQManagerProps) {
+export function FAQManager({ companyId, tipo, agentId }: FAQManagerProps) {
   const {
     faqs,
     isLoading,
@@ -273,6 +276,7 @@ export function FAQManager({ companyId, tipo }: FAQManagerProps) {
 
   return (
     <>
+      {agentId && companyId && <ComoUsarRespostasCard companyId={companyId} agentId={agentId} comercial={comercial} />}
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-start justify-between gap-3">
