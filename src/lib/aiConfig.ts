@@ -1,3 +1,5 @@
+import type { Personalidade } from './personalidade';
+
 // ============================================================
 // CONFIGURAÇÃO CENTRALIZADA DE IA
 // Single source of truth para modelos, preços e defaults
@@ -100,6 +102,8 @@ export interface BehaviorSettings {
    * restaurante 'adaptar' (ver modoRespostaFaq).
    */
   faq_resposta?: 'exata' | 'adaptar';
+  /** Painel de Personalidade (v1.93, src/lib/personalidade.ts). Ausente = nada escolhido. */
+  personalidade?: Personalidade;
 }
 
 export interface Prompts {

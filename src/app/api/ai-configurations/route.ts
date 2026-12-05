@@ -12,6 +12,21 @@ import { consolidatePrompt } from '@/lib/promptConsolidation'
 import { historicoComTroca } from '@/lib/promptHistorico'
 import { extractChoices } from '@/lib/agentSimpleConfig'
 import { juntarNumerosTeste, MAX_NUMEROS_TESTE, numerosDoTeste } from '@/lib/ai/so-um-numero'
+import { limparPersonalidade, personalidadeSchema } from '@/lib/personalidade'
+
+/**
+ * Painel de Personalidade (v1.93): o que vai em behavior_settings.personalidade
+ * e validado aqui, campo a campo (o resto de behavior_settings segue livre,
+ * como sempre). Devolve as settings com a personalidade limpa, ou o erro.
+ */
+function conferirPersonalidade(
+  b: Record<string, unknown> | undefined
+): { ok: true; settings: Record<string, unknown> | undefined } | { ok: false; detalhes: Record<string, string[] | undefined> } {
+  if (!b || b.personalidade === undefined || b.personalidade === null) return { ok: true, settings: b }
+  const r = personalidadeSchema.safeParse(b.personalidade)
+  if (!r.success) return { ok: false, detalhes: r.error.flatten().fieldErrors as Record<string, string[] | undefined> }
+  return { ok: true, settings: { ...b, personalidade: limparPersonalidade(r.data) } }
+}
 
 /**
  * Normaliza o campo `prompts` do agente pra resposta: consolida os esquemas
@@ -205,6 +220,11 @@ export async function POST(req: NextRequest) {
     }
 
     const validatedData = validation.data
+    const personalidade = conferirPersonalidade(validatedData.behavior_settings)
+    if (!personalidade.ok) {
+      return NextResponse.json({ error: 'Personalidade invalida', details: personalidade.detalhes }, { status: 400 })
+    }
+    validatedData.behavior_settings = personalidade.settings
 
     const company = await prisma.company.findFirst({
       where: { id: companyId },
@@ -274,6 +294,12 @@ export async function PUT(req: NextRequest) {
 
     const validatedData = validation.data
     const { id, ...updates } = validatedData
+
+    const personalidade = conferirPersonalidade(updates.behavior_settings)
+    if (!personalidade.ok) {
+      return NextResponse.json({ error: 'Personalidade invalida', details: personalidade.detalhes }, { status: 400 })
+    }
+    updates.behavior_settings = personalidade.settings
 
     const existing = await prisma.aiAgent.findFirst({
       where: { id, companyId },

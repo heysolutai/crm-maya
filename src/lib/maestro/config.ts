@@ -12,6 +12,7 @@ import {
 import { buildPromptCompleto, normalizeSimpleForm } from '@/lib/agentSimpleConfig'
 import { consolidatePrompt } from '@/lib/promptConsolidation'
 import { geradoPeloModoSimples } from '@/lib/promptModo'
+import { lerPersonalidade, type Personalidade } from '@/lib/personalidade'
 
 /**
  * Config do Maestro = o que o AiAgent ja tem. Nao existe config separada:
@@ -38,6 +39,8 @@ export interface ConfigMaestro {
   /** Mensagem ao cliente quando a IA falha e a conversa vai pra um atendente. */
   mensagemErro: string
   promptBase: string
+  /** Painel de Personalidade (v1.93). null = nada escolhido: tudo como antes. */
+  personalidade: Personalidade | null
 }
 
 export function comoRecord(v: unknown): Record<string, unknown> {
@@ -143,6 +146,7 @@ export function lerConfigMaestro(
     digitandoMs: numeroEntre(b.typing_indicator_delay_ms, 0, 30_000, DEFAULT_BEHAVIOR_SETTINGS.typing_indicator_delay_ms),
     mensagemErro: (erro || MENSAGEM_ERRO_PADRAO).slice(0, 500),
     promptBase: textoDoAgente(agente.prompts),
+    personalidade: lerPersonalidade(b.personalidade),
   }
 }
 

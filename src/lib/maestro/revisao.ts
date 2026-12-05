@@ -1,5 +1,6 @@
 import type { RegistroChamada, ResultadoConversa } from './llm'
 import { respostasOficiais, reescreveuRespostaOficial, trocarPelaRespostaOficial } from './resposta-oficial'
+import { palavrasProibidasNoTexto, tirarPalavrasProibidas } from '@/lib/personalidade'
 
 /**
  * Revisao da resposta do Maestro ANTES de enviar (v1.89, piloto da Maison).
@@ -22,9 +23,18 @@ import { respostasOficiais, reescreveuRespostaOficial, trocarPelaRespostaOficial
  * ./resposta-oficial). Vale para quem estiver nesse modo (o Comercial, por
  * padrao): refaz uma vez pedindo o codigo; se ela insistir, o proprio sistema
  * troca o trecho reescrito pelo codigo (e o envio, pelo texto oficial).
+ *
+ * v1.93: palavra proibida no painel de Personalidade. Refaz uma vez dizendo
+ * quais; se a IA insistir, o sistema tira a palavra.
  */
 
-export type ProblemaResposta = 'promessa_encaminhar' | 'promessa_consulta' | 'palavra_interna' | 'outro_alfabeto' | 'faq_reescrito'
+export type ProblemaResposta =
+  | 'promessa_encaminhar'
+  | 'promessa_consulta'
+  | 'palavra_interna'
+  | 'outro_alfabeto'
+  | 'faq_reescrito'
+  | 'palavra_proibida'
 
 export const ROTULO_PROBLEMA: Record<ProblemaResposta, string> = {
   promessa_encaminhar: 'prometeu passar para a equipe sem encaminhar',
@@ -32,6 +42,7 @@ export const ROTULO_PROBLEMA: Record<ProblemaResposta, string> = {
   palavra_interna: 'citou termo interno para o cliente',
   outro_alfabeto: 'escreveu em outro alfabeto',
   faq_reescrito: 'reescreveu a resposta oficial do FAQ',
+  palavra_proibida: 'usou palavra proibida na Personalidade',
 }
 
 /** Ferramentas que de fato passam a conversa (ou a duvida) para alguem da equipe. */
@@ -91,6 +102,8 @@ export interface ContextoRevisao {
   jaEncaminhada: boolean
   /** Ultima mensagem do cliente (se ele escreveu em outro alfabeto, a IA pode responder nele). */
   textoDoCliente: string
+  /** Palavras que a empresa proibiu no painel de Personalidade (v1.93). */
+  proibidas?: string[]
 }
 
 export function problemasDaResposta(c: ContextoRevisao): ProblemaResposta[] {
@@ -110,6 +123,7 @@ export function problemasDaResposta(c: ContextoRevisao): ProblemaResposta[] {
 
   if (OUTRO_ALFABETO.test(c.texto) && !OUTRO_ALFABETO.test(c.textoDoCliente)) problemas.push('outro_alfabeto')
   if (reescreveuRespostaOficial(c.texto, respostasOficiais(c.chamadas))) problemas.push('faq_reescrito')
+  if (palavrasProibidasNoTexto(c.texto, c.proibidas).length) problemas.push('palavra_proibida')
   return problemas
 }
 
@@ -133,16 +147,21 @@ const INSTRUCAO: Record<ProblemaResposta, string> = {
   outro_alfabeto: 'Você escreveu palavras em outro alfabeto. Escreva só em português.',
   faq_reescrito:
     'Você reescreveu com as suas palavras uma resposta oficial da base. Ela vai exatamente como a empresa escreveu: se ela responde à pergunta do cliente, escreva o código dela num parágrafo sozinho no lugar do seu texto (antes, no máximo uma frase curta; a próxima pergunta, se houver, em outro parágrafo). Se ela não responde à pergunta, responda sem usar o conteúdo dela.',
+  palavra_proibida: 'Você usou palavras que a empresa proibiu. Escreva a mesma resposta sem elas, trocando por outras palavras.',
 }
 
-function instrucao(p: ProblemaResposta, texto: string, chamadas: RegistroChamada[]): string {
+function instrucao(p: ProblemaResposta, texto: string, chamadas: RegistroChamada[], proibidas?: string[]): string {
+  if (p === 'palavra_proibida') {
+    const usadas = palavrasProibidasNoTexto(texto, proibidas)
+    return usadas.length ? `${INSTRUCAO[p]} Proibidas que apareceram: ${usadas.map((x) => `"${x}"`).join(', ')}.` : INSTRUCAO[p]
+  }
   if (p !== 'faq_reescrito') return INSTRUCAO[p]
   const codigo = reescreveuRespostaOficial(texto, respostasOficiais(chamadas))
   return codigo ? `${INSTRUCAO[p]} O código é [[${codigo}]].` : INSTRUCAO[p]
 }
 
 /** O aviso que vai junto do prompt na segunda tentativa. */
-export function notaDeRevisao(texto: string, problemas: ProblemaResposta[], chamadas: RegistroChamada[]): string {
+export function notaDeRevisao(texto: string, problemas: ProblemaResposta[], chamadas: RegistroChamada[], proibidas?: string[]): string {
   const feitas = chamadas.length
     ? chamadas.map((c) => `- ${c.nome}: ${c.resultado.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n')
     : '- nenhuma'
@@ -151,7 +170,7 @@ export function notaDeRevisao(texto: string, problemas: ProblemaResposta[], cham
     `Você escreveu: «${texto.slice(0, 1500)}»`,
     '',
     'O que precisa mudar:',
-    ...problemas.map((p) => `- ${instrucao(p, texto, chamadas)}`),
+    ...problemas.map((p) => `- ${instrucao(p, texto, chamadas, proibidas)}`),
     '',
     'Ferramentas que você já chamou nesta resposta (não repita; use o resultado):',
     feitas,
@@ -182,7 +201,7 @@ export async function revisarResposta(p: {
 
   let segunda: ResultadoConversa | null = null
   try {
-    segunda = await p.refazer(notaDeRevisao(primeira.texto, antes, primeira.chamadas))
+    segunda = await p.refazer(notaDeRevisao(primeira.texto, antes, primeira.chamadas, p.contexto.proibidas))
   } catch (err) {
     console.error('[maestro/revisao] falha ao refazer a resposta:', (err as Error)?.message)
   }
@@ -205,6 +224,10 @@ export async function revisarResposta(p: {
   if (depois.includes('outro_alfabeto')) {
     conversa = { ...conversa, texto: tirarOutroAlfabeto(conversa.texto) }
     depois = depois.filter((x) => x !== 'outro_alfabeto')
+  }
+  if (depois.includes('palavra_proibida')) {
+    conversa = { ...conversa, texto: tirarPalavrasProibidas(conversa.texto, p.contexto.proibidas) }
+    depois = depois.filter((x) => x !== 'palavra_proibida')
   }
   let trocouPelaOficial = false
   if (depois.includes('faq_reescrito')) {

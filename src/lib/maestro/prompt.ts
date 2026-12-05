@@ -2,6 +2,7 @@ import type { ConfigMaestro } from './config'
 import { SEM_RESPOSTA } from './silencio'
 import { nomeLimpoDoCliente, primeiroNomeDoCliente } from '@/lib/nomeCliente'
 import type { TipoNegocio } from '@/lib/tipoNegocio'
+import { linhaDeEmoji, linhaDeMensagens, secaoPersonalidade } from '@/lib/personalidade'
 
 /**
  * Prompt de sistema do Maestro. Funcao pura: recebe dados ja carregados e
@@ -11,6 +12,8 @@ import type { TipoNegocio } from '@/lib/tipoNegocio'
  * Ordem:
  *   1. prompt do agente (AiAgent.prompts.prompt_completo) com as variaveis
  *      [client_name] [company_name] [time] [date] trocadas;
+ *   1b. personalidade escolhida no painel (v1.93, src/lib/personalidade.ts):
+ *      vazia quando nada foi escolhido;
  *   2. regras de conversa pelo WhatsApp (mensagens curtas, sem inventar, sem
  *      dizer que fez algo que a ferramenta nao confirmou);
  *   3. roteiro das ferramentas ligadas pro restaurante (buildCapabilitiesPrompt
@@ -33,7 +36,7 @@ const PROMPT_PADRAO_COMERCIAL =
   'Você é a assistente virtual de [company_name]. Atenda os leads pelo WhatsApp com educação e objetividade: tire dúvidas sobre a empresa, entenda o que a pessoa procura e, quando fizer sentido, passe para um especialista. Se não souber algo, diga que vai verificar com a equipe.'
 
 export interface DadosPrompt {
-  config: Pick<ConfigMaestro, 'promptBase' | 'usarEmojis'>
+  config: Pick<ConfigMaestro, 'promptBase' | 'usarEmojis'> & Partial<Pick<ConfigMaestro, 'personalidade'>>
   empresaNome: string
   clienteNome: string | null
   /** Conversation.friendlyId (codigo amigavel), se houver. */
@@ -118,6 +121,8 @@ export function aplicarVariaveis(
 export interface PartesDoPrompt {
   /** 1. Texto do agente (modo simples ou prompt avançado), com as variáveis trocadas. */
   agente: string
+  /** Painel de Personalidade: só existe quando algo foi escolhido. */
+  personalidade?: string
   /** 2. Regras fixas de conversa no WhatsApp. */
   regras: string
   /** 3. Roteiro das ferramentas ligadas (vazio quando não há ferramenta). */
@@ -128,7 +133,7 @@ export interface PartesDoPrompt {
 
 export function montarSystemPrompt(d: DadosPrompt): string {
   const p = montarPartesDoPrompt(d)
-  return [p.agente, p.regras, p.ferramentas, p.contexto].filter(Boolean).join('\n\n')
+  return [p.agente, p.personalidade, p.regras, p.ferramentas, p.contexto].filter(Boolean).join('\n\n')
 }
 
 export function montarPartesDoPrompt(d: DadosPrompt): PartesDoPrompt {
@@ -137,14 +142,17 @@ export function montarPartesDoPrompt(d: DadosPrompt): PartesDoPrompt {
   const base = d.config.promptBase.trim() || (comercial ? PROMPT_PADRAO_COMERCIAL : PROMPT_PADRAO)
   const prompt = aplicarVariaveis(base, { clienteNome: d.clienteNome, empresaNome: d.empresaNome, agora, tipo: d.tipo })
   const data = partesData(agora)
+  const personalidade = d.config.personalidade ?? null
 
   const regras = [
     '## Como responder',
     '- Você conversa com o cliente pelo WhatsApp: mensagens curtas e naturais, uma pergunta por vez. A exceção é quando o roteiro mandar pedir uma lista de dados: aí vai a lista inteira numa mensagem só.',
-    '- Divida a resposta em mensagens curtas, como uma pessoa faria no WhatsApp: cada ideia em um parágrafo, separado por uma linha em branco (no máximo 3 mensagens). Ex.: cumprimento / informação / pergunta. Uma lista fica inteira na mesma mensagem.',
+    // Sem escolha no painel: a linha de sempre (ate 3 mensagens).
+    linhaDeMensagens(personalidade),
     '- Escreva em texto simples de WhatsApp: sem títulos, sem tabelas, sem markdown. Use *negrito* só quando ajudar.',
     '- Linhas "---" no texto acima só marcam onde a saudação começa e termina: nunca as escreva na resposta.',
-    d.config.usarEmojis ? '- Pode usar emojis com moderação.' : '- Não use emojis.',
+    // Sem escolha no painel: "Usar emojis" de antes (moderacao / nao use).
+    linhaDeEmoji(personalidade, d.config.usarEmojis),
     // Sem linha de tom aqui: o tom vem só do texto do agente (parte 1, "Tom de
     // voz" do modo simples ou o prompt avançado). Antes havia um tom fixo aqui
     // que nenhuma tela mudava e contradizia o escolhido (ex.: "Formal").
@@ -174,7 +182,9 @@ export function montarPartesDoPrompt(d: DadosPrompt): PartesDoPrompt {
     `- Cliente: ${nome ?? 'nome não informado'}`,
     // O sistema entrega o primeiro nome pronto: o modelo nao deduz do nome do
     // WhatsApp (que pode vir com emoji, em maiusculas ou ser um marcador).
-    primeiro
+    personalidade?.nomeDoCliente === 'nunca'
+      ? '- Nome do cliente: a empresa pediu para não chamar pelo nome. Na saudação, tire o {nome} e ajuste a frase.'
+      : primeiro
       ? `- Primeiro nome do cliente (é o que entra no {nome} da saudação): ${primeiro}`
       : '- Primeiro nome do cliente: não informado. Na saudação, tire o {nome} e ajuste a frase; não invente nome nem use "cliente".',
     ...(d.primeiraResposta === undefined
@@ -194,5 +204,13 @@ export function montarPartesDoPrompt(d: DadosPrompt): PartesDoPrompt {
       : []),
   ].join('\n')
 
-  return { agente: prompt, regras, ferramentas: d.capacidades.trim(), contexto }
+  const secao = secaoPersonalidade(personalidade, { comercial })
+  return {
+    agente: prompt,
+    // Sem escolha no painel, a chave nem aparece: as partes ficam iguais as de antes.
+    ...(secao ? { personalidade: secao } : {}),
+    regras,
+    ferramentas: d.capacidades.trim(),
+    contexto,
+  }
 }

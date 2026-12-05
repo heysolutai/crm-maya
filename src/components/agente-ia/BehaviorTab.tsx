@@ -8,7 +8,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Slider } from '@/components/ui/slider';
-import { Switch } from '@/components/ui/switch';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AiPauseCard } from '@/components/integrations/AiPauseCard';
 import { useAuth } from '@/hooks/useAuth';
@@ -209,20 +208,11 @@ export function BehaviorTab({ companyId, agentId, showTechnical, onDirtyChange }
             </p>
           </div>
 
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-0.5">
-              <Label htmlFor="comportamento-emojis" className="cursor-pointer">
-                Usar emojis
-              </Label>
-              <p className="text-sm text-muted-foreground">A IA coloca emojis nas respostas para ficar mais simpática.</p>
-            </div>
-            <Switch
-              id="comportamento-emojis"
-              checked={draft.emojis}
-              onCheckedChange={(v) => set({ emojis: v })}
-              className="mt-0.5"
-            />
-          </div>
+          {/* Emojis: v1.93 passou para a aba Personalidade (4 níveis, garantidos pelo
+              sistema). O valor salvo continua indo junto ao salvar esta aba. */}
+          <p className="text-sm text-muted-foreground">
+            Emojis, tamanho das respostas e jeito de falar ficam na aba <strong>Personalidade</strong>.
+          </p>
 
           <div className="space-y-2">
             <Label htmlFor="comportamento-max-mensagens">Máximo de mensagens antes de chamar um atendente</Label>

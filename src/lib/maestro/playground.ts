@@ -32,6 +32,7 @@ import { tipoDaEmpresa } from '@/lib/tipoNegocio.server'
 import { revisarResposta } from './revisao'
 import { expandirPartes, expandirRespostas, respostasOficiais } from './resposta-oficial'
 import { modoRespostaFaq } from '@/lib/ai-tools/base-conhecimento'
+import { aplicarEmojis } from '@/lib/personalidade'
 import { lerQualificacao } from '@/lib/comercial/qualificacao'
 import { preencherResposta } from '@/lib/solicitacoes/funis'
 
@@ -694,6 +695,7 @@ export async function simularTurno(p: {
       comercial: tipo === 'comercial',
       jaEncaminhada: false,
       textoDoCliente: historico[historico.length - 1]?.content ?? '',
+      proibidas: config.personalidade?.proibidas,
     },
     refazer: (nota) => conversarNoTeste(nota),
   })
@@ -704,14 +706,16 @@ export async function simularTurno(p: {
   const lida = lerSilencio(conversa.texto, historico[historico.length - 1].content)
   const silencio = lida.silencio && !conversa.encerrou
   // Sem as linhas "---" (como no WhatsApp): o historico do teste tambem fica limpo.
-  const comCodigos = silencio ? '' : semLinhasDeMarcador(lida.texto).trim() || (conversa.encerrou ? config.mensagemErro : '')
+  const comCodigos = silencio
+    ? ''
+    : aplicarEmojis(semLinhasDeMarcador(lida.texto).trim(), config.personalidade) || (conversa.encerrou ? config.mensagemErro : '')
   // Resposta oficial do FAQ: igual ao atendimento real (o historico do teste
   // guarda o texto que o cliente leria, nao o codigo).
   const oficiais = respostasOficiais(conversa.chamadas)
   const reply = expandirRespostas(comCodigos, oficiais).texto
   if (!reply && !silencio) throw new ErroPlayground('A IA não gerou resposta. Tente escrever a mensagem de outro jeito.', 502)
 
-  const partes = silencio ? [] : expandirPartes(quebrarResposta(comCodigos), oficiais)
+  const partes = silencio ? [] : expandirPartes(quebrarResposta(comCodigos, config.personalidade?.mensagens), oficiais)
   return {
     reply,
     partes: silencio ? [] : partes.length ? partes : [reply],

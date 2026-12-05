@@ -19,6 +19,8 @@ interface Props {
 
 interface PartesDoPrompt {
   agente: string;
+  /** Painel de Personalidade (v1.93): vazio quando nada foi escolhido. */
+  personalidade?: string;
   regras: string;
   ferramentas: string;
   contexto: string;
@@ -31,22 +33,35 @@ interface Previa {
   partes: PartesDoPrompt;
 }
 
-/** As 4 partes, na ordem em que a IA recebe, com a origem de cada uma. */
-const SECOES: { chave: keyof PartesDoPrompt; titulo: string; origem: string }[] = [
+/**
+ * As partes, na ordem em que a IA recebe, com a origem de cada uma. A
+ * Personalidade só aparece quando há escolha no painel (a numeração acompanha).
+ */
+const SECOES: { chave: keyof PartesDoPrompt; titulo: string; origem: string; soComTexto?: boolean }[] = [
   {
     chave: 'agente',
-    titulo: '1. Texto do agente',
+    titulo: 'Texto do agente',
     origem: 'Vem desta aba (Prompt): o texto montado pelo modo simples ou o escrito no prompt avançado.',
   },
-  { chave: 'regras', titulo: '2. Regras de conversa no WhatsApp', origem: 'Fixas do sistema, iguais para todo agente.' },
+  {
+    chave: 'personalidade',
+    titulo: 'Personalidade',
+    origem: 'Vem da aba Personalidade: vale por cima do tom escrito no texto do agente.',
+    soComTexto: true,
+  },
+  {
+    chave: 'regras',
+    titulo: 'Regras de conversa no WhatsApp',
+    origem: 'Fixas do sistema. Emojis e mensagens por resposta seguem a aba Personalidade, quando escolhidos lá.',
+  },
   {
     chave: 'ferramentas',
-    titulo: '3. Ferramentas: quando e como usar',
+    titulo: 'Ferramentas: quando e como usar',
     origem: 'Montado sozinho a partir das ferramentas ligadas (aba Ferramentas) e das regras do CRM (Regras e avisos).',
   },
   {
     chave: 'contexto',
-    titulo: '4. Contexto do atendimento',
+    titulo: 'Contexto do atendimento',
     origem:
       'Data, calendário, nome do cliente e se é a primeira resposta da conversa (é o que decide a saudação), preenchidos a cada conversa (aqui, um exemplo de primeira resposta).',
   },
@@ -93,7 +108,7 @@ export function CabecalhoPrompt({ companyId, agentId }: Props) {
     if (!dados) return;
     const p = dados.partes;
     try {
-      await navigator.clipboard.writeText([p.agente, p.regras, p.ferramentas, p.contexto].filter(Boolean).join('\n\n'));
+      await navigator.clipboard.writeText([p.agente, p.personalidade, p.regras, p.ferramentas, p.contexto].filter(Boolean).join('\n\n'));
       toast.success('Prompt copiado.');
     } catch {
       toast.error('Não foi possível copiar.');
@@ -151,11 +166,13 @@ export function CabecalhoPrompt({ companyId, agentId }: Props) {
                     que a IA do CRM (Maestro) receberia.
                   </p>
                 )}
-                {SECOES.map((s) => {
+                {SECOES.filter((s) => !s.soComTexto || dados.partes[s.chave]).map((s, i) => {
                   const texto = dados.partes[s.chave];
                   return (
                     <section key={s.chave} className="space-y-1.5">
-                      <h3 className="text-sm font-semibold">{s.titulo}</h3>
+                      <h3 className="text-sm font-semibold">
+                        {i + 1}. {s.titulo}
+                      </h3>
                       <p className="text-xs text-muted-foreground">
                         {s.chave === 'agente' && dados.textoPadrao
                           ? 'Nada salvo ainda na aba Prompt: a IA usa este texto padrão do sistema.'

@@ -35,6 +35,7 @@ import { tipoDaEmpresa } from '@/lib/tipoNegocio.server'
 import { lerSilencio } from './silencio'
 import { revisarResposta } from './revisao'
 import { expandirPartes, respostasOficiais } from './resposta-oficial'
+import { aplicarEmojis } from '@/lib/personalidade'
 
 /**
  * Engine do Maestro: roda UM turno de atendimento numa conversa.
@@ -431,6 +432,7 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
         comercial,
         jaEncaminhada: comercial ? await conversaJaEncaminhada(companyId, conversationId) : false,
         textoDoCliente: textoCliente,
+        proibidas: config.personalidade?.proibidas,
       },
       refazer: async (nota) => {
         const restante = PRAZO_TURNO_COM_TROCA_MS - (Date.now() - inicioDoTurno)
@@ -465,10 +467,12 @@ async function turnoComLock(entrada: EntradaTurno, inicio: number): Promise<Resu
     }
 
     // Transferiu pra humano e a IA nao escreveu a despedida: usa a frase padrao.
-    const textoFinal = lida.texto || (conversa.encerrou ? config.mensagemErro : '')
+    // Emojis do painel de Personalidade ("nunca" / "no maximo 1"): so no texto da IA.
+    const textoFinal = aplicarEmojis(lida.texto, config.personalidade) || (conversa.encerrou ? config.mensagemErro : '')
     // Resposta oficial do FAQ (./resposta-oficial): o codigo vira o texto
-    // cadastrado depois de quebrar, para ir inteiro numa mensagem.
-    const partes = expandirPartes(quebrarResposta(textoFinal), respostasOficiais(conversa.chamadas))
+    // cadastrado depois de quebrar, para ir inteiro numa mensagem. O maximo de
+    // mensagens e o do painel (sem escolha: o de sempre).
+    const partes = expandirPartes(quebrarResposta(textoFinal, config.personalidade?.mensagens), respostasOficiais(conversa.chamadas))
     if (partes.length === 0) return await falhar(MOTIVOS.MAESTRO_SEM_RESPOSTA, { avisar: true })
 
     // ── Conferencia antes de enviar: o modelo levou segundos e o mundo mudou.

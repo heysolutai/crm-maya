@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Key, ListChecks, MessageSquareText, SlidersHorizontal, Wrench } from 'lucide-react';
+import { ArrowRight, Key, ListChecks, MessageSquareText, SlidersHorizontal, Sparkles, Wrench } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SimpleAgentConfig } from '@/components/ai/SimpleAgentConfig';
@@ -11,13 +11,14 @@ import { SituacaoCard } from '@/components/situacao/SituacaoCard';
 import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { useAIConfigurations } from '@/hooks/useAIConfigurations';
 import { BehaviorTab } from './BehaviorTab';
+import { PersonalidadeTab } from './PersonalidadeTab';
 import { IaLigadaCard } from './IaLigadaCard';
 import { CabecalhoPrompt } from './CabecalhoPrompt';
 import { ResumoTecnicoCard } from './ResumoTecnicoCard';
 import { ToolsTab } from './ToolsTab';
 import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 
-type SubTabId = 'prompt' | 'tools' | 'behavior' | 'providers';
+type SubTabId = 'prompt' | 'personality' | 'tools' | 'behavior' | 'providers';
 
 interface SubTab {
   id: SubTabId;
@@ -46,8 +47,8 @@ interface Props {
 }
 
 /**
- * Aba "Agente de IA" de uma conexão: Prompt · Ferramentas · Comportamento ·
- * Provedores. Os painéis já abertos continuam montados (só escondidos) para
+ * Aba "Agente de IA" de uma conexão: Prompt · Personalidade · Ferramentas ·
+ * Comportamento · Provedores. Os painéis já abertos continuam montados (só escondidos) para
  * que o que a pessoa digitou não se perca ao trocar de sub-aba.
  */
 export function AgentTab({ inboxId, companyId, agentId, isSuperAdmin, canProviders, canTechnical, canTools = true }: Props) {
@@ -62,6 +63,7 @@ export function AgentTab({ inboxId, companyId, agentId, isSuperAdmin, canProvide
 
   const subTabs: SubTab[] = [
     { id: 'prompt', label: 'Prompt', icon: MessageSquareText },
+    { id: 'personality', label: 'Personalidade', icon: Sparkles },
     ...(canTools ? [{ id: 'tools' as const, label: 'Ferramentas', icon: Wrench }] : []),
     { id: 'behavior', label: 'Comportamento', icon: SlidersHorizontal },
     ...(canProviders && !isSuperAdmin ? [{ id: 'providers' as const, label: 'Provedores', icon: Key }] : []),
@@ -91,6 +93,7 @@ export function AgentTab({ inboxId, companyId, agentId, isSuperAdmin, canProvide
   );
   const avisarPrompt = useCallback((sujo: boolean) => avisarAlteracao('prompt', sujo), [avisarAlteracao]);
   const avisarComportamento = useCallback((sujo: boolean) => avisarAlteracao('behavior', sujo), [avisarAlteracao]);
+  const avisarPersonalidade = useCallback((sujo: boolean) => avisarAlteracao('personality', sujo), [avisarAlteracao]);
 
   useEffect(() => {
     const registro = sujos.current;
@@ -156,6 +159,9 @@ export function AgentTab({ inboxId, companyId, agentId, isSuperAdmin, canProvide
                       onDirtyChange={avisarPrompt}
                     />
                   </div>
+                )}
+                {t.id === 'personality' && (
+                  <PersonalidadeTab companyId={companyId} agentId={agentId} onDirtyChange={avisarPersonalidade} />
                 )}
                 {t.id === 'tools' && <ToolsTab inboxId={inboxId} agentId={agentId} />}
                 {t.id === 'behavior' && (
