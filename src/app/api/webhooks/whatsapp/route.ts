@@ -26,6 +26,7 @@ import { dataDaMensagem, ESPELHO_HISTORICO_MS, type EspelhoNoPayload } from '@/l
 import { pegarTravaEsperando } from '@/lib/queue/distributed-lock'
 import { aplicarStatusPendente } from '@/lib/channels/espelho-status'
 import { avaliacaoSegura, estadoDaAvaliacao } from '@/lib/avaliacao/regras';
+import { nomeParaTrocar, nomeReal } from '@/lib/nomeCliente';
 
 // Schema de validação para o payload da UAZapi
 const UAZapiPayloadSchema = z.object({
@@ -1105,16 +1106,16 @@ export async function POST(req: NextRequest) {
           console.log('[LID Scenario] Updated avatar_url');
         }
 
-        if (payload.sender_name &&
-            (clientByLid.firstName === clientByLid.phone ||
-             clientByLid.firstName === 'Novo Cliente' ||
-             !clientByLid.firstName)) {
-          await prisma.client.update({ where: { id: clientId }, data: { firstName: payload.sender_name } });
-          console.log('[LID Scenario] Updated name from senderName:', payload.sender_name);
+        // Nome provisorio (so o numero, com ou sem o 9) vira o nome que chegou.
+        const nomeNovoLid = nomeParaTrocar(clientByLid.firstName, payload.sender_name);
+        if (nomeNovoLid) {
+          await prisma.client.update({ where: { id: clientId }, data: { firstName: nomeNovoLid } });
+          console.log('[LID Scenario] Updated name from senderName:', nomeNovoLid);
         }
       } else {
         console.log('[LID Scenario] Client not found, creating new with LID');
-        const clientName = payload.sender_name || payload.metadata?.chat_name || payload.phone;
+        // Sem nome de verdade, o nome provisorio e o telefone gravado (nao o LID).
+        const clientName = nomeReal(payload.sender_name, payload.metadata?.chat_name) || payload.real_phone || payload.phone;
 
         const newClient = await prisma.client.create({
           data: {
@@ -1177,15 +1178,15 @@ export async function POST(req: NextRequest) {
           console.log('[Client Update] Updated avatar');
         }
 
-        if (payload.sender_name &&
-            (existingClient.firstName === existingClient.phone ||
-             existingClient.firstName === 'Novo Cliente' ||
-             !existingClient.firstName)) {
-          await prisma.client.update({ where: { id: clientId }, data: { firstName: payload.sender_name } });
-          console.log('[Client Update] Updated name from senderName:', payload.sender_name);
+        // Nome provisorio (so o numero, com ou sem o 9) vira o nome que chegou.
+        const nomeNovo = nomeParaTrocar(existingClient.firstName, payload.sender_name);
+        if (nomeNovo) {
+          await prisma.client.update({ where: { id: clientId }, data: { firstName: nomeNovo } });
+          console.log('[Client Update] Updated name from senderName:', nomeNovo);
         }
       } else {
-        const clientName = payload.sender_name || payload.metadata?.chat_name || payload.phone;
+        // Sem nome de verdade, o nome provisorio e o telefone como fica gravado (com o 9).
+        const clientName = nomeReal(payload.sender_name, payload.metadata?.chat_name) || canonicalPhone(payload.phone);
 
         const newClient = await prisma.client.create({
           data: {

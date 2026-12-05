@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
-import { findOrCreateConversation } from '@/lib/api/database'
+import { findOrCreateConversation, preencherNomeProvisorio } from '@/lib/api/database'
 import { publishEvent } from '@/lib/realtime'
 import { despacharParaIA, decidirDestinoIA } from '@/lib/maestro/despacho'
 import { getSystemSetting } from '@/lib/system-settings'
@@ -178,13 +178,9 @@ export async function POST(req: NextRequest) {
 
         const conversationId = await findOrCreateConversation(phone, agent.companyId, agent.id)
 
+        // Nome provisorio (so o telefone, com ou sem o 9) vira o nome do perfil.
         if (pushName && !fromMe) {
-          await prisma.client
-            .updateMany({
-              where: { companyId: agent.companyId, phone, firstName: phone },
-              data: { firstName: pushName },
-            })
-            .catch(() => {})
+          await preencherNomeProvisorio(agent.companyId, phone, pushName)
         }
 
         // Dedup

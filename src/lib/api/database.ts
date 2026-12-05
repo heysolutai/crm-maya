@@ -4,6 +4,7 @@ import { phoneVariants, canonicalPhone } from './utils';
 import { publishEvent } from '@/lib/realtime';
 import { pauseClientAI } from '@/lib/ai/pause';
 import { marcarAtendimentoIniciado } from '@/lib/solicitacoes/servico';
+import { nomeEhProvisorio, nomeReal } from '@/lib/nomeCliente';
 
 export async function getWhatsAppInstance(companyId: string): Promise<WhatsAppInstance> {
   const instance = await prisma.inbox.findFirst({
@@ -497,5 +498,39 @@ export async function pauseClientAIByConversation(
   } catch (error) {
     console.error('[AI Pause] Exception:', error);
     return false;
+  }
+}
+
+/**
+ * Troca o nome provisorio (so o telefone, vazio, "Novo Cliente") do contato
+ * deste telefone pelo nome que chegou na mensagem (v1.95). Procura o contato
+ * por todas as variacoes do numero (com e sem o 9), como o findOrCreateConversation.
+ * Nome de verdade que ja esta no cadastro nao muda. Nao derruba o webhook:
+ * se der erro, so registra no log.
+ */
+export async function preencherNomeProvisorio(
+  companyId: string,
+  phone: string,
+  nome: string | null | undefined
+): Promise<void> {
+  const novo = nomeReal(nome);
+  if (!novo) return;
+  try {
+    const variants = phoneVariants(phone);
+    const contatos = await prisma.client.findMany({
+      where: {
+        companyId,
+        OR: [{ phone: { in: variants } }, { whatsappLid: { in: variants } }],
+      },
+      select: { id: true, firstName: true },
+    });
+    const ids = contatos.filter((c) => nomeEhProvisorio(c.firstName)).map((c) => c.id);
+    if (ids.length === 0) return;
+    await prisma.client.updateMany({
+      where: { id: { in: ids }, companyId },
+      data: { firstName: novo },
+    });
+  } catch (error) {
+    console.warn('[Nome do contato] Nao foi possivel trocar o nome provisorio:', error);
   }
 }

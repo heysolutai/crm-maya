@@ -106,3 +106,40 @@ export function primeiroNomeDoCliente(nome: string | null | undefined): string |
   const primeiro = limpo.split(' ').find((p) => p.length >= 2 && !TRATAMENTOS.has(semAcento(p)))
   return primeiro ?? null
 }
+
+/**
+ * Nome provisorio do CADASTRO (v1.95): vazio, "Novo Cliente" ou so o telefone,
+ * com ou sem o 9 e com ou sem formatacao ("556182540572", "+55 61 9825-0572").
+ *
+ * O contato nasce assim quando a primeira mensagem chega sem nome (ex.: a
+ * confirmacao de reserva que outro sistema manda antes de a pessoa escrever).
+ * Esse nome e trocado pelo nome real assim que ele chegar. Antes, a troca so
+ * acontecia se o nome fosse IGUAL ao telefone gravado; com DDD fora de SP/RJ/ES
+ * o WhatsApp manda o numero sem o 9 e o cadastro guarda com o 9, entao nunca
+ * batia e o contato ficava com o numero para sempre.
+ */
+export function nomeEhProvisorio(nome: string | null | undefined): boolean {
+  const t = (nome ?? '').trim()
+  if (!t) return true
+  if (t.toLowerCase() === 'novo cliente') return true
+  return /^[\d\s+().-]+$/.test(t)
+}
+
+/** O primeiro candidato que e nome de verdade (perfil do WhatsApp, agenda), sem espacos nas pontas. */
+export function nomeReal(...candidatos: Array<string | null | undefined>): string | undefined {
+  for (const candidato of candidatos) {
+    const t = (candidato ?? '').trim()
+    if (t && !nomeEhProvisorio(t)) return t
+  }
+  return undefined
+}
+
+/**
+ * Nome para gravar no contato quando chega uma mensagem: so troca se o nome
+ * atual for provisorio e o que chegou for nome de verdade. Nome real que ja
+ * esta no cadastro (do perfil, da agenda ou digitado pela equipe) nunca muda.
+ */
+export function nomeParaTrocar(atual: string | null | undefined, chegou: string | null | undefined): string | undefined {
+  if (!nomeEhProvisorio(atual)) return undefined
+  return nomeReal(chegou)
+}
