@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import {
   CATEGORIAS_PADRAO,
   MAX_DIAS_CONSULTA,
+  MAX_DIAS_CONSULTA_N8N,
   avisosDaRegra,
   dataValida,
   descreverQuando,
@@ -134,8 +135,9 @@ export async function diaDaAgenda(companyId: string, iso: string): Promise<DiaDa
 export type FormatoDaConsulta = 'maestro' | 'n8n'
 
 /**
- * consultar_agenda (IA e MCP): uma data, ou um periodo de ate 7 dias. Nunca
- * devolve data passada (periodo que comeca no passado comeca hoje).
+ * consultar_agenda (IA e MCP): uma data (sem limite de distancia), ou um
+ * periodo de ate 60 dias no Maestro (7 no n8n, como na v1.77). Nunca devolve
+ * data passada (periodo que comeca no passado comeca hoje).
  */
 export async function consultarAgendaParaIA(
   companyId: string,
@@ -156,10 +158,11 @@ export async function consultarAgendaParaIA(
     return { ok: false, result: 'Data inválida. Use AAAA-MM-DD, convertendo pelo calendário o que o cliente disse.', error: 'data invalida' }
   }
   if (fim < inicio) [inicio, fim] = [fim, inicio]
-  if (diasEntre(inicio, fim) + 1 > MAX_DIAS_CONSULTA) {
+  const maxDias = formato === 'n8n' ? MAX_DIAS_CONSULTA_N8N : MAX_DIAS_CONSULTA
+  if (diasEntre(inicio, fim) + 1 > maxDias) {
     return {
       ok: false,
-      result: `Período longo demais (no máximo ${MAX_DIAS_CONSULTA} dias). Pergunte ao cliente qual data ou semana interessa.`,
+      result: `Período longo demais (no máximo ${maxDias} dias). Pergunte ao cliente qual data ou semana interessa.`,
       error: 'periodo longo',
     }
   }
@@ -175,7 +178,7 @@ export async function consultarAgendaParaIA(
 }
 
 /**
- * O mes inteiro resolvido, para o calendario da tela (sem o limite de 7 dias da
+ * O mes inteiro resolvido, para o calendario da tela (sem o limite de periodo da
  * IA). Dias passados voltam vazios: a tela mostra apagados, sem conteudo.
  */
 export async function mesDaAgenda(companyId: string, mes: string): Promise<{ hoje: string; mes: string; dias: DiaDaAgenda[] }> {

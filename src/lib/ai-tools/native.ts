@@ -37,6 +37,11 @@ export interface NativeTool {
   run(ctx: ToolContext, args: Record<string, string | number | boolean>): Promise<{ ok: boolean; result: string; error?: string }>
   /** Textos no modo Comercial (SDR), sem falar de restaurante. Ausente = os mesmos. */
   comercial?: Partial<Pick<NativeTool, 'label' | 'help' | 'description' | 'promptHint' | 'run'>>
+  /**
+   * Definicao CONGELADA que o n8n recebe (GET /api/ai-tools), quando a do
+   * Maestro mudou depois. Ausente = a mesma. O motor n8n fica intacto.
+   */
+  n8n?: Pick<NativeTool, 'description' | 'parameters'>
 }
 
 /**

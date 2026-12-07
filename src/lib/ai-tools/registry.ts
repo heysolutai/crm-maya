@@ -418,10 +418,16 @@ export function ferramentaDaAvaliacaoAtrasada(): ResolvedTool {
   return fromNative(registrarAvaliacaoAtrasada)
 }
 
-export function toFunctions(tools: ResolvedTool[]): FunctionDefinition[] {
-  return tools.map((t) =>
-    t.mcp ? definicaoMcp(t.name, t.description, t.mcp.inputSchema) : toFunctionDefinition(t.name, t.description, t.parameters)
-  )
+/**
+ * Definicoes das funcoes que o modelo recebe. n8n: a nativa que mudou depois
+ * usa a definicao congelada (NativeTool.n8n), para o motor n8n ficar intacto.
+ */
+export function toFunctions(tools: ResolvedTool[], opcoes: { n8n?: boolean } = {}): FunctionDefinition[] {
+  return tools.map((t) => {
+    if (t.mcp) return definicaoMcp(t.name, t.description, t.mcp.inputSchema)
+    const congelada = opcoes.n8n ? t.native?.n8n : undefined
+    return toFunctionDefinition(t.name, congelada?.description ?? t.description, congelada?.parameters ?? t.parameters)
+  })
 }
 
 /**

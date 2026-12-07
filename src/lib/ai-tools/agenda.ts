@@ -21,6 +21,18 @@ export const consultarAgenda: NativeTool = {
     { key: 'data_inicio', type: 'date', description: `Início de um período (até ${MAX_DIAS_CONSULTA} dias)`, required: false },
     { key: 'data_fim', type: 'date', description: 'Fim do período', required: false },
   ],
+  // O n8n segue com a definicao da v1.95 (periodo de ate 7 dias). NAO edite para acompanhar a de cima.
+  n8n: {
+    description:
+      'Consulta a Agenda da casa: o que vale numa data (valor de entrada ou de rodízio, atração, DJ, banda, observação do dia). ' +
+      'Informe a data que o cliente disse (data, AAAA-MM-DD) ou um período de até 7 dias (data_inicio e data_fim). ' +
+      'Não serve para horário, vaga, dia fechado ou reserva: isso é do sistema de reservas.',
+    parameters: [
+      { key: 'data', type: 'date', description: 'O dia que o cliente disse (AAAA-MM-DD)', required: false },
+      { key: 'data_inicio', type: 'date', description: 'Início de um período (até 7 dias)', required: false },
+      { key: 'data_fim', type: 'date', description: 'Fim do período', required: false },
+    ],
+  },
   isWrite: false,
   async run(ctx, args) {
     // O n8n recebe o texto congelado da v1.77; o Maestro, o atual.

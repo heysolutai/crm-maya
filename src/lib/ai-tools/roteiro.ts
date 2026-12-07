@@ -32,6 +32,7 @@
 
 import type { TipoNegocio } from '@/lib/tipoNegocio'
 import { montarRoteiroComercial } from '@/lib/comercial/roteiro'
+import { MAX_DIAS_CONSULTA } from '@/lib/agenda/regras'
 
 export interface FerramentaDoRoteiro {
   name: string
@@ -323,7 +324,7 @@ function secaoQualFerramenta(p: Nomes, tem: (n: string) => boolean): string[] {
   }
   linhas.push(
     'Datas:',
-    '- Consulte a data que o cliente disse, convertida pelo calendário. Período ("fim de semana", "essa semana"): até 7 dias. Sem data, pergunte.',
+    `- Consulte a data que o cliente disse, convertida pelo calendário. Período ("fim de semana", "essa semana", "esse mês"): até ${MAX_DIAS_CONSULTA} dias. Sem data, pergunte.`,
     '- Nunca use informação de outra data nem responda de memória. Nunca diga ao cliente o que vier marcado como nota interna.'
   )
   return linhas

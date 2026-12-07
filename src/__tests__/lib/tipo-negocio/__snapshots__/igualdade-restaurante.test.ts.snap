@@ -42,7 +42,7 @@ exports[`restaurante: ferramentas nativas, funis e regras nao mudam ferramentas 
       "promptHint": "Para dúvidas sobre o estabelecimento, consulte buscar_conhecimento antes de responder. Não invente informações.",
     },
     {
-      "description": "Consulta a Agenda da casa: o que vale numa data (valor de entrada ou de rodízio, atração, DJ, banda, observação do dia). Informe a data que o cliente disse (data, AAAA-MM-DD) ou um período de até 7 dias (data_inicio e data_fim). Não serve para horário, vaga, dia fechado ou reserva: isso é do sistema de reservas.",
+      "description": "Consulta a Agenda da casa: o que vale numa data (valor de entrada ou de rodízio, atração, DJ, banda, observação do dia). Informe a data que o cliente disse (data, AAAA-MM-DD) ou um período de até 60 dias (data_inicio e data_fim). Não serve para horário, vaga, dia fechado ou reserva: isso é do sistema de reservas.",
       "help": "A IA consulta o que vale em cada data (entrada, rodízio, atração, DJ), cadastrado na Agenda da casa.",
       "isWrite": false,
       "label": "Consultar a Agenda da casa",
@@ -55,7 +55,7 @@ exports[`restaurante: ferramentas nativas, funis e regras nao mudam ferramentas 
           "type": "date",
         },
         {
-          "description": "Início de um período (até 7 dias)",
+          "description": "Início de um período (até 60 dias)",
           "key": "data_inicio",
           "required": false,
           "type": "date",
@@ -1281,7 +1281,7 @@ exports[`restaurante: o que a IA recebe nao muda B) Catalogo HTTP + todas as nat
     },
     {
       "function": {
-        "description": "Consulta a Agenda da casa: o que vale numa data (valor de entrada ou de rodízio, atração, DJ, banda, observação do dia). Informe a data que o cliente disse (data, AAAA-MM-DD) ou um período de até 7 dias (data_inicio e data_fim). Não serve para horário, vaga, dia fechado ou reserva: isso é do sistema de reservas.",
+        "description": "Consulta a Agenda da casa: o que vale numa data (valor de entrada ou de rodízio, atração, DJ, banda, observação do dia). Informe a data que o cliente disse (data, AAAA-MM-DD) ou um período de até 60 dias (data_inicio e data_fim). Não serve para horário, vaga, dia fechado ou reserva: isso é do sistema de reservas.",
         "name": "consultar_agenda",
         "parameters": {
           "additionalProperties": false,
@@ -1295,7 +1295,7 @@ exports[`restaurante: o que a IA recebe nao muda B) Catalogo HTTP + todas as nat
               "type": "string",
             },
             "data_inicio": {
-              "description": "Início de um período (até 7 dias) (formato AAAA-MM-DD)",
+              "description": "Início de um período (até 60 dias) (formato AAAA-MM-DD)",
               "type": "string",
             },
           },
@@ -1512,7 +1512,7 @@ Conflitos:
 - Valor de evento com reserva paga vem só do sistema de reservas.
 - Valor ou regra da casa com data (o cliente disse o dia, ou a conversa já tem uma reserva com data): chame consultar_agenda para a data e buscar_conhecimento, na mesma resposta. Se a agenda trouxer o assunto para a data, vale a agenda; se não, vale a base. Sem data: use a base; se ela não trouxer e o valor puder mudar por dia (entrada, rodízio), pergunte o dia.
 Datas:
-- Consulte a data que o cliente disse, convertida pelo calendário. Período ("fim de semana", "essa semana"): até 7 dias. Sem data, pergunte.
+- Consulte a data que o cliente disse, convertida pelo calendário. Período ("fim de semana", "essa semana", "esse mês"): até 60 dias. Sem data, pergunte.
 - Nunca use informação de outra data nem responda de memória. Nunca diga ao cliente o que vier marcado como nota interna.
 
 ### Reservas

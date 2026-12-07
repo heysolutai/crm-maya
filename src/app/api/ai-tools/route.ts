@@ -50,7 +50,7 @@ export async function GET(req: NextRequest) {
     await ensureDefaultIntegrations()
     const tools = await listCompanyTools(companyId, { agentId })
     return NextResponse.json({
-      tools: toFunctions(tools),
+      tools: toFunctions(tools, { n8n: true }),
       prompt: buildCapabilitiesPrompt(tools, { n8n: true }),
     })
   } catch (error) {

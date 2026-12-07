@@ -1318,11 +1318,11 @@ registrar(
     title: 'Consultar a Agenda da casa (o que a IA recebe)',
     description:
       'Só restaurante (empresa Comercial não tem Agenda). ' +
-      'Mostra exatamente o que a IA recebe de consultar_agenda numa data ou num período de até 7 dias, ' +
+      'Mostra exatamente o que a IA (Maestro) recebe de consultar_agenda numa data ou num período de até 60 dias (agente no n8n: até 7), ' +
       'já com a regra que vale em cada dia. Use para auditar antes e depois de alterar. Datas passadas não voltam.',
     inputSchema: {
       data: z.string().optional().describe('Um dia (AAAA-MM-DD).'),
-      data_inicio: z.string().optional().describe('Início de um período (até 7 dias).'),
+      data_inicio: z.string().optional().describe('Início de um período (até 60 dias).'),
       data_fim: z.string().optional().describe('Fim do período.'),
     },
     annotations: { readOnlyHint: true, openWorldHint: true },

@@ -15,8 +15,20 @@
  */
 
 export const FUSO_DA_CASA = 'America/Sao_Paulo'
-/** Periodo maximo de uma consulta (dias, contando o primeiro e o ultimo). */
-export const MAX_DIAS_CONSULTA = 7
+/**
+ * Periodo maximo de uma consulta do Maestro (dias, contando o primeiro e o
+ * ultimo). v1.96: era 7; agora a IA ve ate 60 dias de uma vez ("o que tem em
+ * janeiro?"). Uma data so nunca teve limite de distancia.
+ */
+export const MAX_DIAS_CONSULTA = 60
+/** O n8n segue com o limite da v1.77 (7 dias), como os textos congelados (texto-n8n.ts). */
+export const MAX_DIAS_CONSULTA_N8N = 7
+/**
+ * Ate quantos dias a resposta lista TODOS os dias, inclusive os sem
+ * programacao (como sempre foi). Acima disso (periodo longo), so os dias com
+ * programacao, para a IA nao receber dezenas de dias vazios.
+ */
+export const DIAS_LISTA_COMPLETA = 7
 
 export const CATEGORIAS_PADRAO = [
   { chave: 'entrada', nome: 'Valor de Entrada' },
@@ -357,6 +369,7 @@ function semProgramacao(quando: string): string {
  * O n8n recebe o texto congelado da v1.77 (texto-n8n.ts).
  */
 export function respostaDaConsulta(dias: DiaDaAgenda[]): string {
+  if (dias.length > DIAS_LISTA_COMPLETA) return respostaDoPeriodoLongo(dias)
   const comAlgo = dias.filter((d) => d.itens.length)
   const vazios = dias.filter((d) => !d.itens.length)
   const instrucao = comAlgo.length
@@ -375,6 +388,45 @@ export function respostaDaConsulta(dias: DiaDaAgenda[]): string {
     : semProgramacao(dias.length === 1 ? dias[0].rotulo : 'estes dias')
   return JSON.stringify({
     dias: dias.map((d) => ({
+      date: d.data,
+      date_label: d.rotulo,
+      itens: d.itens.map((i) => ({ categoria: i.categoria, nome_categoria: i.nomeCategoria, texto: i.texto })),
+      ...(notasDoDia(d).length ? { nota_interna_NAO_DIZER_AO_CLIENTE: notasDoDia(d) } : {}),
+    })),
+    instruction: instrucao,
+  })
+}
+
+/**
+ * Periodo longo (mais de 7 dias, ate 60): so os dias COM programacao vao em
+ * "dias"; os outros viram uma contagem. A instrucao pede para responder so o
+ * que o cliente perguntou e, se forem muitas datas, citar as mais proximas
+ * (WhatsApp nao e lugar de lista de 60 dias). Item continua completo e fiel.
+ */
+function respostaDoPeriodoLongo(dias: DiaDaAgenda[]): string {
+  const primeiro = dias[0]
+  const ultimo = dias[dias.length - 1]
+  const periodo = `de ${primeiro.rotulo} a ${ultimo.rotulo}`
+  const comAlgo = dias.filter((d) => d.itens.length)
+  if (!comAlgo.length) return semProgramacao(`o período ${periodo}`)
+  const vazios = dias.length - comAlgo.length
+  const instrucao = [
+    `Período ${periodo}: em "dias" estão só as datas com programação.`,
+    vazios
+      ? `Nas outras ${vazios} datas do período não há programação especial; diga isso só se o cliente perguntou da programação, sem afirmar que não haverá atração, DJ ou cobrança.`
+      : null,
+    'Responda com os itens de cada dia em "dias".',
+    COMO_INFORMAR,
+    'Se o cliente perguntou de um assunto (ex.: entrada), informe esse item completo; se perguntou de forma geral ("o que tem sexta?"), informe todos os itens do dia.',
+    'Para essa data e esse assunto, isto vale mais que a base de conhecimento. Se o assunto que ele perguntou não está nos itens (ex.: rolha), vale a base: busque lá (buscar_conhecimento).',
+    'Período longo: responda só o que o cliente perguntou. Se forem muitas datas, não mande tudo de uma vez: cite as mais próximas e pergunte se ele quer saber de outra data.',
+    'Nunca diga ao cliente o que vier em nota_interna_NAO_DIZER_AO_CLIENTE.',
+  ]
+    .filter(Boolean)
+    .join(' ')
+  return JSON.stringify({
+    periodo: { inicio: primeiro.data, fim: ultimo.data, dias_no_periodo: dias.length, dias_com_programacao: comAlgo.length },
+    dias: comAlgo.map((d) => ({
       date: d.data,
       date_label: d.rotulo,
       itens: d.itens.map((i) => ({ categoria: i.categoria, nome_categoria: i.nomeCategoria, texto: i.texto })),
