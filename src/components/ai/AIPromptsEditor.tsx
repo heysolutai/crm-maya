@@ -11,6 +11,8 @@ import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
 import { Sparkles, Save, Bot } from 'lucide-react';
 import { DEFAULT_PROMPTS } from '@/lib/aiConfig';
 import { consolidatePrompt } from '@/lib/promptConsolidation';
+import { useTipoNegocio } from '@/hooks/useTipoNegocio';
+import { AvisoDeDataNoTexto } from '@/components/agenda/AvisoDeDataNoTexto';
 
 interface AIPromptsEditorProps {
   companyId: string;
@@ -18,6 +20,8 @@ interface AIPromptsEditorProps {
   variant?: 'full' | 'simple';
   showConfigInfo?: boolean;
   showVariablesCard?: boolean;
+  /** Comercial (SDR) não tem Agenda da Casa. Sem valor: o tipo da empresa da sessão. */
+  comercial?: boolean;
 }
 
 export function AIPromptsEditor({
@@ -26,8 +30,11 @@ export function AIPromptsEditor({
   variant = 'simple',
   showConfigInfo = false,
   showVariablesCard = true,
+  comercial: comercialInformado,
 }: AIPromptsEditorProps) {
   const { toast } = useToast();
+  const daSessao = useTipoNegocio();
+  const comercial = comercialInformado ?? daSessao.comercial;
   // Quando agentId esta presente, escopa a config a esse agente (1:1).
   // Sem agentId, cai no modo legado (por restaurante, primeiro registro).
   const { configurations, createConfiguration, updateConfiguration, isCreating, isUpdating } = useAIConfigurations(
@@ -203,6 +210,8 @@ ETAPA 3 - Fechamento: Confirmar interesse e agendar
             rows={variant === 'full' ? 30 : 20}
             className="font-mono text-sm"
           />
+          {/* Regra que muda por data no texto (v1.98): o lugar dela é a Agenda da Casa. */}
+          <AvisoDeDataNoTexto texto={formData.prompts.prompt_completo} oculto={comercial} />
           <p className="text-sm text-muted-foreground">Mínimo de 50 caracteres</p>
         </CardContent>
       </Card>

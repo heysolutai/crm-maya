@@ -2,9 +2,9 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api/client';
-import type { Categoria, DiaDaAgenda, TipoRegra } from '@/lib/agenda/regras';
+import type { Categoria, DiaDaAgenda, DiaDoCalendario, ExcecaoDoDia, TipoRegra } from '@/lib/agenda/regras';
 
-export type { Categoria, DiaDaAgenda, TipoRegra };
+export type { Categoria, DiaDaAgenda, DiaDoCalendario, ExcecaoDoDia, TipoRegra };
 
 /** Regra como a tela recebe (GET /api/agenda). */
 export interface RegraDaTela {
@@ -28,7 +28,8 @@ export interface RegraDaTela {
 export interface AgendaDoMes {
   hoje: string;
   mes: string;
-  dias: DiaDaAgenda[];
+  /** Cada dia com o que vale e as mudanças "só neste dia" (v1.98). */
+  dias: DiaDoCalendario[];
   regras: RegraDaTela[];
   categorias: Categoria[];
   /** A IA já consulta a agenda (consultar_agenda ligada). */
@@ -46,6 +47,8 @@ export interface CamposDaRegra {
   texto_cliente: string;
   nota_interna?: string | null;
   ativa?: boolean;
+  /** Só data específica: "Não vale neste dia" (sem texto). */
+  nao_vale?: boolean;
 }
 
 export type OperacaoAgenda =

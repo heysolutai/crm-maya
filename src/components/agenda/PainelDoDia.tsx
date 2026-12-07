@@ -1,28 +1,85 @@
 'use client';
 
-import { CalendarDays, Lock, MessageSquareQuote, Pencil, Plus } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { CalendarDays, CalendarX2, ChevronRight, Loader2, Lock, MessageSquareQuote, PenLine, Pencil, Plus, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
-import type { Categoria, DiaDaAgenda, RegraDaTela } from '@/hooks/useAgenda';
+import type { Categoria, DiaDaAgenda, DiaDoCalendario, ExcecaoDoDia, RegraDaTela } from '@/hooks/useAgenda';
 import { corDaCategoria } from './visual';
 
 interface Props {
-  dia: DiaDaAgenda | null;
+  dia: DiaDoCalendario | null;
   regras: RegraDaTela[];
   categorias: Categoria[];
   podeEditar: boolean;
+  /** Id da regra com uma ação rápida em andamento (fica travada, com o giro). */
+  ocupado: string | null;
   onFechar: () => void;
+  /** Editar a regra inteira (a de sempre muda em todas as datas). */
   onEditar: (regra: RegraDaTela) => void;
+  /** Abre o formulário "Mudar só neste dia" já preenchido. */
+  onMudarDia: (deSempre: RegraDaTela, data: string) => void;
+  /** A regra de sempre não vale nesta data. */
+  onNaoVale: (deSempre: RegraDaTela, data: string) => void;
+  /** Apaga a mudança deste dia: a regra de sempre volta a valer. */
+  onVoltarAoNormal: (mudanca: RegraDaTela) => void;
   onAdicionar: (data: string) => void;
 }
 
-const TIPO: Record<string, string> = { data: 'Data específica', periodo: 'Período', semanal: 'Toda semana' };
+/** "terça-feira, 15/12" -> "15/12" */
+const diaMes = (dia: DiaDaAgenda) => dia.rotulo.split(', ')[1] ?? dia.rotulo;
 
-/** O que vale num dia e de onde veio cada informação. */
-export function PainelDoDia({ dia, regras, categorias, podeEditar, onFechar, onEditar, onAdicionar }: Props) {
+/** Etiqueta da categoria (a mesma cor do calendário). */
+function Etiqueta({ categoria, nome, categorias, apagada }: { categoria: string; nome: string; categorias: Categoria[]; apagada?: boolean }) {
+  const cor = corDaCategoria(categoria, categorias);
+  return (
+    <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', cor.etiqueta, apagada && 'opacity-60')}>
+      <span className={cn('h-1.5 w-1.5 rounded-full', cor.ponto)} />
+      {nome}
+    </span>
+  );
+}
+
+function Selo({ children, tom }: { children: ReactNode; tom: 'mudanca' | 'nao_vale' }) {
+  return (
+    <span
+      className={cn(
+        'rounded-full px-2 py-0.5 text-[11px] font-medium',
+        tom === 'mudanca' ? 'bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200' : 'bg-muted text-muted-foreground'
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/**
+ * O que vale num dia e de onde veio cada informação. Cada item traz as ações
+ * daquele dia (v1.98): a regra de sempre pode mudar ou deixar de valer só aqui,
+ * sem mexer nas outras datas; a mudança volta ao normal num clique.
+ */
+export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFechar, onEditar, onMudarDia, onNaoVale, onVoltarAoNormal, onAdicionar }: Props) {
   const titulo = dia ? dia.rotulo.charAt(0).toUpperCase() + dia.rotulo.slice(1) : '';
   const temNota = !!dia?.itens.some((i) => i.notaInterna);
+  const regra = (id: string) => regras.find((r) => r.id === id);
+  const nomeDe = (chave: string) => categorias.find((c) => c.chave === chave)?.nome ?? chave;
+  const ordem = new Map(categorias.map((c, i) => [c.chave, i]));
+
+  // Itens que valem + categorias caladas ("Não vale neste dia"), na ordem das categorias.
+  type Entrada = { tipo: 'item'; item: DiaDaAgenda['itens'][number] } | { tipo: 'nao_vale'; excecao: ExcecaoDoDia };
+  const entradas: Entrada[] = dia
+    ? [
+        ...dia.itens.map((item): Entrada => ({ tipo: 'item', item })),
+        ...dia.excecoes.filter((e) => e.naoVale).map((excecao): Entrada => ({ tipo: 'nao_vale', excecao })),
+      ].sort(
+        (a, b) =>
+          (ordem.get(a.tipo === 'item' ? a.item.categoria : a.excecao.categoria) ?? 999) -
+          (ordem.get(b.tipo === 'item' ? b.item.categoria : b.excecao.categoria) ?? 999)
+      )
+    : [];
+
+  const girando = (id: string | undefined) => !!id && ocupado === id;
 
   return (
     <Sheet open={!!dia} onOpenChange={(v) => !v && onFechar()}>
@@ -33,7 +90,7 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, onFechar, onE
         </SheetHeader>
 
         <div className="flex-1 space-y-3 overflow-y-auto px-6 py-5">
-          {dia && dia.itens.length === 0 && (
+          {dia && entradas.length === 0 && (
             <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed bg-muted/20 px-4 py-10 text-center">
               <span className="grid h-10 w-10 place-items-center rounded-full bg-muted text-muted-foreground">
                 <CalendarDays className="h-5 w-5" />
@@ -43,38 +100,111 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, onFechar, onE
             </div>
           )}
 
-          {dia?.itens.map((item) => {
-            const regra = regras.find((r) => r.id === item.regraId);
-            const cor = corDaCategoria(item.categoria, categorias);
-            return (
-              <div key={item.categoria} className={cn('space-y-3 rounded-xl border border-l-[3px] p-4 shadow-sm', cor.cartao)}>
-                <div className="flex items-start justify-between gap-3">
-                  <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', cor.etiqueta)}>
-                    <span className={cn('h-1.5 w-1.5 rounded-full', cor.ponto)} />
-                    {item.nomeCategoria}
-                  </span>
-                  {podeEditar && regra && (
-                    <Button variant="ghost" size="sm" className="-mr-2 -mt-1 h-8 text-muted-foreground" onClick={() => onEditar(regra)}>
-                      <Pencil className="mr-1.5 h-3.5 w-3.5" />
-                      Editar
-                    </Button>
+          {dia &&
+            entradas.map((entrada) => {
+              // ── A regra de sempre não vale neste dia ──
+              if (entrada.tipo === 'nao_vale') {
+                const { excecao } = entrada;
+                const mudanca = regra(excecao.regraId);
+                return (
+                  <div key={`nv-${excecao.categoria}`} className="space-y-3 rounded-xl border border-dashed bg-muted/20 p-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Etiqueta categoria={excecao.categoria} nome={nomeDe(excecao.categoria)} categorias={categorias} apagada />
+                      <Selo tom="nao_vale">Não vale neste dia</Selo>
+                    </div>
+                    {excecao.substitui ? (
+                      <>
+                        <p className="text-[15px] font-medium leading-snug text-muted-foreground line-through decoration-muted-foreground/50">
+                          {excecao.substitui.texto}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          A regra de sempre ({excecao.substitui.quando}) não vale em {diaMes(dia)}. A IA não informa nada desta categoria hoje.
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">A regra de sempre desta categoria não existe mais. Pode voltar ao normal.</p>
+                    )}
+                    {podeEditar && mudanca && (
+                      <Button variant="outline" size="sm" className="h-8" disabled={girando(mudanca.id)} onClick={() => onVoltarAoNormal(mudanca)}>
+                        {girando(mudanca.id) ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Undo2 className="mr-1.5 h-3.5 w-3.5" />}
+                        Voltar ao normal
+                      </Button>
+                    )}
+                  </div>
+                );
+              }
+
+              const { item } = entrada;
+              const origem = regra(item.regraId);
+              const cor = corDaCategoria(item.categoria, categorias);
+              const mudancaDoDia = item.tipo === 'data' ? dia.excecoes.find((e) => e.regraId === item.regraId && !e.naoVale) : undefined;
+              const deSempre = item.tipo !== 'data';
+
+              return (
+                <div key={item.categoria} className={cn('space-y-3 rounded-xl border border-l-[3px] p-4 shadow-sm', cor.cartao)}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Etiqueta categoria={item.categoria} nome={item.nomeCategoria} categorias={categorias} />
+                    {item.tipo === 'data' && <Selo tom="mudanca">Só neste dia</Selo>}
+                  </div>
+                  <p className="text-[15px] font-medium leading-snug">{item.texto}</p>
+                  {item.notaInterna && (
+                    <p className="flex gap-2 text-xs text-muted-foreground">
+                      <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>{item.notaInterna}</span>
+                    </p>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    {mudancaDoDia?.substitui ? (
+                      <>
+                        No lugar de “{mudancaDoDia.substitui.texto}” <span className="text-foreground/70">({mudancaDoDia.substitui.quando})</span>
+                      </>
+                    ) : deSempre ? (
+                      <>Vale {origem?.quando ?? (item.tipo === 'semanal' ? 'toda semana' : 'no período')}</>
+                    ) : (
+                      <>Vale só em {diaMes(dia)}</>
+                    )}
+                  </p>
+
+                  {podeEditar && origem && deSempre && (
+                    <div className="space-y-2 border-t border-border/60 pt-3">
+                      <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" size="sm" className="h-8" disabled={girando(origem.id)} onClick={() => onMudarDia(origem, dia.data)}>
+                          <PenLine className="mr-1.5 h-3.5 w-3.5" />
+                          Mudar só neste dia
+                        </Button>
+                        <Button variant="ghost" size="sm" className="h-8 text-muted-foreground" disabled={girando(origem.id)} onClick={() => onNaoVale(origem, dia.data)}>
+                          {girando(origem.id) ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <CalendarX2 className="mr-1.5 h-3.5 w-3.5" />}
+                          Não vale neste dia
+                        </Button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onEditar(origem)}
+                        className="inline-flex items-center gap-0.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                      >
+                        Editar a regra {origem.tipo === 'periodo' ? 'do período' : `de ${origem.quando}`} em todas as datas
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {podeEditar && origem && !deSempre && (
+                    <div className="flex flex-wrap gap-2 border-t border-border/60 pt-3">
+                      <Button variant="outline" size="sm" className="h-8" onClick={() => onEditar(origem)}>
+                        <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                        Editar
+                      </Button>
+                      {mudancaDoDia?.substitui && (
+                        <Button variant="ghost" size="sm" className="h-8 text-muted-foreground" disabled={girando(origem.id)} onClick={() => onVoltarAoNormal(origem)}>
+                          {girando(origem.id) ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Undo2 className="mr-1.5 h-3.5 w-3.5" />}
+                          Voltar ao normal
+                        </Button>
+                      )}
+                    </div>
                   )}
                 </div>
-                <p className="text-[15px] font-medium leading-snug">{item.texto}</p>
-                {item.notaInterna && (
-                  <p className="flex gap-2 text-xs text-muted-foreground">
-                    <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    <span>{item.notaInterna}</span>
-                  </p>
-                )}
-                <p className="text-xs text-muted-foreground">
-                  Vem de: <span className="text-foreground/80">{regra?.quando ?? TIPO[item.tipo]}</span>
-                  <span className="mx-1.5 text-border">•</span>
-                  {TIPO[item.tipo]}
-                </p>
-              </div>
-            );
-          })}
+              );
+            })}
 
           {dia && dia.itens.length > 0 && (
             <div className="rounded-xl border border-primary/15 bg-primary/[0.04] p-4">

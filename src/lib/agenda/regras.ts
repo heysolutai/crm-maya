@@ -149,24 +149,40 @@ export function valeNoDia(r: Pick<RegraAgenda, 'tipo' | 'inicio' | 'fim' | 'dias
 }
 
 /**
- * O que vale no dia: por categoria, a regra de maior prioridade (data >
- * periodo > semanal); empate (so em dado antigo, a gravacao recusa) fica com a
- * alterada por ultimo. Categorias na ordem de `categorias`.
+ * "Nao vale neste dia" (v1.98): regra de data especifica SEM texto. Como data
+ * vence periodo e semana, ela cala a categoria naquele dia (a regra de sempre
+ * nao vale ali). Sem coluna nova no banco: texto vazio so e aceito assim.
  */
-export function resolverDia(regras: RegraAgenda[], iso: string, categorias: Categoria[]): DiaDaAgenda {
+export function naoVale(r: Pick<RegraAgenda, 'tipo' | 'textoCliente'>): boolean {
+  return r.tipo === 'data' && !r.textoCliente.trim()
+}
+
+const ganhaDe = (r: RegraAgenda, atual: RegraAgenda | undefined) =>
+  !atual ||
+  PRIORIDADE[r.tipo] > PRIORIDADE[atual.tipo] ||
+  (PRIORIDADE[r.tipo] === PRIORIDADE[atual.tipo] && r.atualizadaEm > atual.atualizadaEm)
+
+/** Por categoria, a regra que vale no dia (inclusive "nao vale"). */
+function vencedorasDoDia(regras: RegraAgenda[], iso: string): Map<string, RegraAgenda> {
   const vencedora = new Map<string, RegraAgenda>()
   for (const r of regras) {
-    if (!valeNoDia(r, iso)) continue
-    const atual = vencedora.get(r.categoria)
-    const ganha =
-      !atual ||
-      PRIORIDADE[r.tipo] > PRIORIDADE[atual.tipo] ||
-      (PRIORIDADE[r.tipo] === PRIORIDADE[atual.tipo] && r.atualizadaEm > atual.atualizadaEm)
-    if (ganha) vencedora.set(r.categoria, r)
+    if (valeNoDia(r, iso) && ganhaDe(r, vencedora.get(r.categoria))) vencedora.set(r.categoria, r)
   }
+  return vencedora
+}
+
+/**
+ * O que vale no dia: por categoria, a regra de maior prioridade (data >
+ * periodo > semanal); empate (so em dado antigo, a gravacao recusa) fica com a
+ * alterada por ultimo. "Nao vale neste dia" ganha e a categoria some do dia.
+ * Categorias na ordem de `categorias`.
+ */
+export function resolverDia(regras: RegraAgenda[], iso: string, categorias: Categoria[]): DiaDaAgenda {
+  const vencedora = vencedorasDoDia(regras, iso)
   const ordem = new Map(categorias.map((c, i) => [c.chave, i]))
   const nome = new Map(categorias.map((c) => [c.chave, c.nome]))
   const itens = [...vencedora.values()]
+    .filter((r) => !naoVale(r))
     .sort((a, b) => (ordem.get(a.categoria) ?? 999) - (ordem.get(b.categoria) ?? 999))
     .map((r) => ({
       categoria: r.categoria,
@@ -177,6 +193,60 @@ export function resolverDia(regras: RegraAgenda[], iso: string, categorias: Cate
       tipo: r.tipo,
     }))
   return { data: iso, rotulo: rotuloDoDia(iso), itens }
+}
+
+/** Uma mudanca "so neste dia" (para a tela: painel do dia e marca no calendario). */
+export interface ExcecaoDoDia {
+  categoria: string
+  /** A regra de data especifica deste dia (a mudanca). */
+  regraId: string
+  /** true = "Nao vale neste dia": a categoria fica sem nada neste dia. */
+  naoVale: boolean
+  /** A regra de sempre (semanal ou periodo) que ela substitui neste dia; null se nao ha. */
+  substitui: { regraId: string; texto: string; quando: string } | null
+}
+
+/** Dia do calendario da tela: o que vale e as mudancas "so neste dia". */
+export type DiaDoCalendario = DiaDaAgenda & { excecoes: ExcecaoDoDia[] }
+
+/**
+ * As mudancas "so neste dia": regra de data especifica que vence uma regra de
+ * sempre (toda semana ou periodo) da mesma categoria. Data especifica sozinha
+ * nao e mudanca; "nao vale" sempre aparece (mesmo sem regra embaixo, para a
+ * tela oferecer "Voltar ao normal").
+ */
+export function excecoesDoDia(regras: RegraAgenda[], iso: string): ExcecaoDoDia[] {
+  const excecoes: ExcecaoDoDia[] = []
+  for (const [categoria, vencedora] of vencedorasDoDia(regras, iso)) {
+    if (vencedora.tipo !== 'data') continue
+    const deSempre = vencedorasDoDia(
+      regras.filter((r) => r.categoria === categoria && r.tipo !== 'data'),
+      iso
+    ).get(categoria)
+    if (!deSempre && !naoVale(vencedora)) continue
+    excecoes.push({
+      categoria,
+      regraId: vencedora.id,
+      naoVale: naoVale(vencedora),
+      substitui: deSempre ? { regraId: deSempre.id, texto: deSempre.textoCliente, quando: descreverQuando(deSempre) } : null,
+    })
+  }
+  return excecoes
+}
+
+/**
+ * As proximas datas em que uma regra vale, a partir de `de` (previa do
+ * formulario: "ter 08/12, ter 15/12..."). Procura ate um ano a frente.
+ */
+export function proximasDatas(r: Pick<RegraAgenda, 'tipo' | 'inicio' | 'fim' | 'diasSemana'>, de: string, quantas = 4): string[] {
+  const datas: string[] = []
+  const regra = { ...r, ativa: true }
+  const inicio = r.inicio && r.inicio > de ? r.inicio : de
+  for (let i = 0, d = inicio; i < 366 && datas.length < quantas; i++, d = somarDias(d, 1)) {
+    if (r.fim && d > r.fim) break
+    if (valeNoDia(regra, d)) datas.push(d)
+  }
+  return datas
 }
 
 const MIN = '0000-01-01'
@@ -244,7 +314,8 @@ export function problemasDaRegra(r: Omit<RegraAgenda, 'id' | 'atualizadaEm'>, ca
     if (r.fim && !dataValida(r.fim)) p.push('vigência: fim inválido (AAAA-MM-DD)')
     if (r.inicio && r.fim && dataValida(r.inicio) && dataValida(r.fim) && r.inicio > r.fim) p.push('vigência: o início vem depois do fim')
   }
-  if (!r.textoCliente.trim()) p.push('informe o texto para o cliente')
+  // Sem texto so a data especifica ("Nao vale neste dia"); quem grava confere se foi pedido assim (servico.ts).
+  if (!r.textoCliente.trim() && r.tipo !== 'data') p.push('informe o texto para o cliente')
   if (r.textoCliente.length > 500) p.push('texto para o cliente: no máximo 500 caracteres')
   if ((r.notaInterna ?? '').length > 500) p.push('nota interna: no máximo 500 caracteres')
   return p

@@ -187,6 +187,8 @@ export function montarPartesDoPrompt(d: DadosPrompt): PartesDoPrompt {
     `- Hoje é ${data.iso} e amanhã é ${data.amanhaIso} (use este formato AAAA-MM-DD nas ferramentas).`,
     '- Calendário dos próximos dias (use para "sábado", "sexta que vem" etc.):',
     ...calendarioProximosDias(agora),
+    // v1.98: dia da semana e data que nao batem -> pergunta, nunca escolhe um dos dois sozinha.
+    '- Se o cliente disser um dia da semana e uma data que não batem no calendário (ex.: "terça, dia 16" e o dia 16 cai em outro dia da semana), pergunte qual dos dois ele quis antes de chamar qualquer ferramenta.',
     `- Cliente: ${nome ?? 'nome não informado'}`,
     // O sistema entrega o primeiro nome pronto: o modelo nao deduz do nome do
     // WhatsApp (que pode vir com emoji, em maiusculas ou ser um marcador).

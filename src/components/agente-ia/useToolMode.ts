@@ -5,7 +5,10 @@ import { apiFetch } from '@/lib/api/client';
 export interface ToolModeState {
   /** 'none' = os dois desligados (a IA fica só com o que faz dentro do CRM). */
   modo: 'function_calls' | 'mcp' | 'none';
-  conexao: { endereco: string; temChave: boolean } | null;
+  /** chaveDaPlataforma: MCP do Reserve Maya com a chave do Super-admin > Sistema (v1.98). */
+  conexao: { endereco: string; temChave: boolean; chaveDaPlataforma?: boolean } | null;
+  /** "Usar o MCP do Reserve Maya": configurado no Sistema e quem vê pode ligar (super-admin). */
+  reserveMaya?: { configurado: boolean; podeUsar: boolean };
   ferramentas: { name: string; label: string; description: string; isWrite: boolean; ligada: boolean }[];
   transferirLigada: boolean;
   problemaRecente: { titulo: string; motivo: string; oQueFazer: string | null; quando: string; vezes: number } | null;
@@ -72,11 +75,17 @@ export function useToolMode(agentId: string) {
     onSuccess: gravar,
   });
 
+  // Liga o MCP do Reserve Maya com o endereço e a chave da plataforma (só super-admin).
+  const usarReserveMaya = useMutation({
+    mutationFn: () => enviar('POST', '/api/ai-tools/mcp', { agentId, reserveMaya: true }, 'Não foi possível ligar o MCP do Reserve Maya.'),
+    onSuccess: gravar,
+  });
+
   const desconectar = useMutation({
     mutationFn: () =>
       enviar('DELETE', `/api/ai-tools/mcp?agentId=${encodeURIComponent(agentId)}`, undefined, 'Não foi possível desconectar.'),
     onSuccess: gravar,
   });
 
-  return { query, trocarModo, ligarFerramentas, conectar, desconectar };
+  return { query, trocarModo, ligarFerramentas, conectar, usarReserveMaya, desconectar };
 }

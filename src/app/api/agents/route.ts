@@ -19,6 +19,7 @@ import { espelhoInstanceName, gerarChaveEspelho } from '@/lib/channels/espelho'
 import { publicWebhookUrl } from '@/lib/channels/webhook-url'
 import { CHAVE_PENDENTE, ehConexaoPendente, instanceNamePendente } from '@/lib/channels/conectar-depois'
 import { tipoDaEmpresa } from '@/lib/tipoNegocio.server'
+import { servidorPadraoUazapi, tokenDaInstanciaDoServidor } from '@/lib/channels/uazapi-instancias'
 
 const createAgentSchema = z.object({
   channelType: z.enum(CHANNEL_TYPES),
@@ -39,6 +40,11 @@ const createAgentSchema = z.object({
   mode: z.enum(['create', 'existing', 'depois']).optional(),
   /** Token DA INSTANCIA existente: obrigatorio quando mode = 'existing'. */
   instanceToken: z.string().min(1).optional(),
+  /**
+   * v1.98 (so super-admin): instancia escolhida na lista do servidor UazAPI
+   * padrao. O CRM busca o token dela no servidor (nada colado a mao).
+   */
+  instanciaDoServidor: z.string().min(1).max(200).optional(),
   /** Identificador do restaurante no sistema de reservas. */
   restaurantId: z.string().max(120).optional(),
 })
@@ -137,12 +143,36 @@ export async function POST(req: NextRequest) {
 
     const {
       channelType, displayName, phoneNumber, extra, aiAgentId, createAiAgentNamed,
-      mode, instanceToken, restaurantId,
+      mode, restaurantId, instanciaDoServidor,
     } = validation.data
-    let { serverUrl, serverApiKey } = validation.data
+    let { serverUrl, serverApiKey, instanceToken } = validation.data
 
     // 'existing' = usuario colou o token de uma instancia que ja existe.
     const useExisting = mode === 'existing'
+
+    // v1.98: instancia escolhida na lista do servidor padrao (o do Reserve
+    // Maya). O token vem do servidor, com o token de administrador do CRM. So
+    // super-admin: a lista mostra instancias de todos os restaurantes.
+    if (useExisting && !instanceToken && instanciaDoServidor) {
+      if (!isSuperAdmin) {
+        return NextResponse.json({ error: 'Cole o token da instancia existente.' }, { status: 403 })
+      }
+      const padrao = servidorPadraoUazapi()
+      if (channelType !== 'uazapi' || !padrao || (serverUrl && serverUrl.replace(/\/+$/, '') !== padrao)) {
+        return NextResponse.json({ error: 'A lista de instancias e so do servidor padrao. Para outro servidor, cole o token.' }, { status: 400 })
+      }
+      try {
+        instanceToken = (await tokenDaInstanciaDoServidor(instanciaDoServidor)) ?? undefined
+      } catch (e) {
+        console.error('[agents:create] falha ao buscar o token da instancia no servidor:', e instanceof Error ? e.message : e)
+        return NextResponse.json({ error: 'Nao consegui ler a instancia no servidor. Tente de novo ou cole o token.' }, { status: 502 })
+      }
+      if (!instanceToken) {
+        return NextResponse.json({ error: 'Essa instancia nao esta mais no servidor. Atualize a lista e escolha de novo.' }, { status: 404 })
+      }
+      serverUrl = padrao
+    }
+
     if (useExisting && !instanceToken) {
       return NextResponse.json(
         { error: 'Informe o token da instancia existente' },

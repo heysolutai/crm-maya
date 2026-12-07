@@ -12,6 +12,7 @@ import { sincronizarMcp } from '@/lib/ai-tools/mcp-sync'
 import { enabledNativeNames } from '@/lib/ai-tools/native'
 import { modoDe } from '@/lib/ai-tools/registry'
 import { encryptSecret } from '@/lib/ai-tools/secrets'
+import { mcpReserveMayaDaPlataforma, PREFIXO_MCP_RESERVE_MAYA, usaChaveDaPlataforma } from '@/lib/ai-tools/reserve-maya-mcp'
 import { explicarFalhaFerramenta } from '@/lib/erros/ferramentas'
 
 /**
@@ -21,6 +22,8 @@ import { explicarFalhaFerramenta } from '@/lib/erros/ferramentas'
  * GET    ?agentId=   -> modo, conexao MCP do WhatsApp e as ferramentas dela
  * PUT    { agentId, modo?, ferramentasLigadas? } -> troca o modo / liga e desliga ferramentas
  * POST   { agentId, endereco, chave?, estilo } -> conecta (ou reconecta), busca as ferramentas e liga o MCP
+ * POST   { agentId, reserveMaya: true } -> (v1.98, so super-admin) liga o MCP do Reserve Maya com o
+ *        endereco e a chave da plataforma (Super-admin > Sistema): nada para colar
  * DELETE ?agentId=   -> desconecta o servidor (se o MCP estava ligado, fica nenhum)
  *
  * A conexao e uma Integration PRIVADA (companyId + aiAgentId), kind='mcp': o
@@ -42,6 +45,9 @@ const putSchema = z
   })
   .refine((d) => d.modo !== undefined || d.ferramentasLigadas !== undefined, { message: 'Nada para salvar' })
 
+/** "Usar o MCP do Reserve Maya": endereco e chave vem do Sistema (super-admin). */
+const reserveMayaSchema = z.object({ agentId: z.string().uuid(), reserveMaya: z.literal(true) })
+
 const postSchema = z.object({
   agentId: z.string().uuid(),
   endereco: z.string().trim().url('Endereço inválido').max(500).refine((u) => u.startsWith('https://'), 'Use um endereço https://'),
@@ -61,11 +67,12 @@ async function conexaoDoAgente(companyId: string, agentId: string) {
   })
 }
 
-async function estado(companyId: string, agentId: string) {
-  const [agente, conexao, company] = await Promise.all([
+async function estado(companyId: string, agentId: string, superAdmin = false) {
+  const [agente, conexao, company, plataforma] = await Promise.all([
     agenteDaEmpresa(companyId, agentId),
     conexaoDoAgente(companyId, agentId),
     prisma.company.findUnique({ where: { id: companyId }, select: { settings: true } }),
+    mcpReserveMayaDaPlataforma(),
   ])
   const ci = conexao
     ? await prisma.companyIntegration.findUnique({
@@ -99,8 +106,12 @@ async function estado(companyId: string, agentId: string) {
       ? {
           endereco: conexao.baseUrl,
           temChave: Object.keys((conexao.headers as Record<string, unknown>) ?? {}).length > 0,
+          /** Reserve Maya com a chave da plataforma (Super-admin > Sistema). */
+          chaveDaPlataforma: usaChaveDaPlataforma(conexao, plataforma),
         }
       : null,
+    /** "Usar o MCP do Reserve Maya": configurado no Sistema? E quem vê pode ligar (só super-admin)? */
+    reserveMaya: { configurado: !!plataforma, podeUsar: superAdmin },
     ferramentas: (conexao?.tools ?? [])
       .filter((t) => t.isActive)
       .map((t) => ({
@@ -136,7 +147,7 @@ async function exigirAdmin(req: NextRequest) {
   if (!(await isCompanyAdmin(auth))) {
     return { erro: NextResponse.json({ error: 'Só o administrador do restaurante pode mudar isso.' }, { status: 403 }) } as const
   }
-  return { companyId: auth.companyId } as const
+  return { companyId: auth.companyId, superAdmin: !!auth.isSuperAdmin } as const
 }
 
 export async function GET(req: NextRequest) {
@@ -149,7 +160,7 @@ export async function GET(req: NextRequest) {
     if (!(await agenteDaEmpresa(auth.companyId, agentId.data))) {
       return NextResponse.json({ error: 'Agente de IA não encontrado' }, { status: 404 })
     }
-    return NextResponse.json(await estado(auth.companyId, agentId.data))
+    return NextResponse.json(await estado(auth.companyId, agentId.data, !!auth.isSuperAdmin))
   } catch (error) {
     return handleApiError(error, 'Erro ao carregar o modo de ferramentas')
   }
@@ -158,7 +169,7 @@ export async function GET(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   const acesso = await exigirAdmin(req)
   if ('erro' in acesso) return acesso.erro
-  const { companyId } = acesso
+  const { companyId, superAdmin } = acesso
 
   try {
     const parsed = putSchema.safeParse(await req.json().catch(() => null))
@@ -187,7 +198,7 @@ export async function PUT(req: NextRequest) {
       })
     }
 
-    return NextResponse.json(await estado(companyId, agentId))
+    return NextResponse.json(await estado(companyId, agentId, superAdmin))
   } catch (error) {
     return handleApiError(error, 'Erro ao salvar o modo de ferramentas')
   }
@@ -196,10 +207,48 @@ export async function PUT(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const acesso = await exigirAdmin(req)
   if ('erro' in acesso) return acesso.erro
-  const { companyId } = acesso
+  const { companyId, superAdmin } = acesso
 
   try {
-    const parsed = postSchema.safeParse(await req.json().catch(() => null))
+    const corpo: unknown = await req.json().catch(() => null)
+
+    // "Usar o MCP do Reserve Maya" (v1.98): endereco e chave da plataforma, so o super-admin.
+    const rm = reserveMayaSchema.safeParse(corpo)
+    if (rm.success) {
+      if (!superAdmin) {
+        return NextResponse.json({ error: 'Só o super-admin liga o MCP do Reserve Maya com a chave da plataforma.' }, { status: 403 })
+      }
+      const plataforma = await mcpReserveMayaDaPlataforma()
+      if (!plataforma) {
+        return NextResponse.json(
+          { error: 'O MCP do Reserve Maya ainda não está configurado. Preencha o endereço e a chave em Super-admin > Sistema.' },
+          { status: 400 }
+        )
+      }
+      const agentId = rm.data.agentId
+      if (!(await agenteDaEmpresa(companyId, agentId))) {
+        return NextResponse.json({ error: 'Agente de IA não encontrado' }, { status: 404 })
+      }
+      const existente = await conexaoDoAgente(companyId, agentId)
+      const antes = new Set(existente?.tools.map((t) => t.name) ?? [])
+      // Sem chave gravada: a da plataforma entra na hora de cada chamada (reserve-maya-mcp.ts).
+      const dados = {
+        slug: `${PREFIXO_MCP_RESERVE_MAYA}${agentId.slice(0, 8)}-${randomBytes(3).toString('hex')}`,
+        name: 'Reserve Maya',
+        description: 'MCP do Reserve Maya, com a chave da plataforma (Super-admin > Sistema).',
+        baseUrl: plataforma.endereco,
+        headers: {},
+        isActive: true,
+      }
+      if (existente) {
+        await prisma.integration.update({ where: { id: existente.id }, data: dados })
+      } else {
+        await prisma.integration.create({ data: { ...dados, kind: 'mcp', companyId, aiAgentId: agentId, configFields: [] } })
+      }
+      return await sincronizarELigar(companyId, agentId, antes, superAdmin)
+    }
+
+    const parsed = postSchema.safeParse(corpo)
     if (!parsed.success) {
       const campos = parsed.error.flatten().fieldErrors
       const primeiro = Object.values(campos).flat()[0]
@@ -215,12 +264,21 @@ export async function POST(req: NextRequest) {
       ? Object.fromEntries(Object.entries(ESTILOS[estilo](chave)).map(([k, v]) => [k, encryptSecret(v)]))
       : null
 
-    let conexao = await conexaoDoAgente(companyId, agentId)
+    const conexao = await conexaoDoAgente(companyId, agentId)
     const antes = new Set(conexao?.tools.map((t) => t.name) ?? [])
     if (conexao) {
+      // Configurada à mão: deixa de usar a chave da plataforma (se usava).
+      const daPlataforma = conexao.slug.startsWith(PREFIXO_MCP_RESERVE_MAYA)
       await prisma.integration.update({
         where: { id: conexao.id },
-        data: { baseUrl: endereco, isActive: true, ...(novosCabecalhos ? { headers: novosCabecalhos } : {}) },
+        data: {
+          baseUrl: endereco,
+          isActive: true,
+          ...(novosCabecalhos ? { headers: novosCabecalhos } : {}),
+          ...(daPlataforma
+            ? { slug: `mcp-${agentId.slice(0, 8)}-${randomBytes(3).toString('hex')}`, name: 'Servidor MCP', description: 'Servidor MCP conectado pelo restaurante.' }
+            : {}),
+        },
       })
     } else {
       await prisma.integration.create({
@@ -238,48 +296,53 @@ export async function POST(req: NextRequest) {
         },
       })
     }
-    conexao = await conexaoDoAgente(companyId, agentId)
-    if (!conexao) throw new Error('conexao MCP nao gravada')
-
-    try {
-      await sincronizarMcp(conexao.id)
-    } catch (err) {
-      if (err instanceof IntegrationHttpError || err instanceof ErroRpcMcp) {
-        console.error('[ai-tools/mcp] falha ao conectar', conexao.id, err.message)
-        return NextResponse.json({ error: erroDeConexao(err) }, { status: 502 })
-      }
-      throw err
-    }
-
-    // Liga: o que ja estava ligado continua; ferramenta nova do servidor ja vem ligada.
-    const depois = await prisma.integrationTool.findMany({
-      where: { integrationId: conexao.id, isActive: true },
-      select: { name: true },
-    })
-    const ci = await prisma.companyIntegration.findUnique({
-      where: { companyId_integrationId: { companyId, integrationId: conexao.id } },
-      select: { enabledTools: true },
-    })
-    const ativas = new Set(depois.map((t) => t.name))
-    const ligadas = new Set((ci?.enabledTools ?? []).filter((n) => ativas.has(n)))
-    for (const t of depois) if (!antes.has(t.name)) ligadas.add(t.name)
-    await prisma.companyIntegration.upsert({
-      where: { companyId_integrationId: { companyId, integrationId: conexao.id } },
-      create: { companyId, integrationId: conexao.id, enabled: true, enabledTools: [...ligadas] },
-      update: { enabled: true, enabledTools: [...ligadas] },
-    })
-    await prisma.aiAgent.update({ where: { id: agentId }, data: { toolMode: 'mcp' } })
-
-    return NextResponse.json(await estado(companyId, agentId))
+    return await sincronizarELigar(companyId, agentId, antes, superAdmin)
   } catch (error) {
     return handleApiError(error, 'Erro ao conectar o servidor MCP')
   }
 }
 
+/** Busca as ferramentas do servidor, liga as novas e põe o WhatsApp no modo MCP. */
+async function sincronizarELigar(companyId: string, agentId: string, antes: Set<string>, superAdmin: boolean): Promise<NextResponse> {
+  const conexao = await conexaoDoAgente(companyId, agentId)
+  if (!conexao) throw new Error('conexao MCP nao gravada')
+
+  try {
+    await sincronizarMcp(conexao.id)
+  } catch (err) {
+    if (err instanceof IntegrationHttpError || err instanceof ErroRpcMcp) {
+      console.error('[ai-tools/mcp] falha ao conectar', conexao.id, err.message)
+      return NextResponse.json({ error: erroDeConexao(err) }, { status: 502 })
+    }
+    throw err
+  }
+
+  // Liga: o que ja estava ligado continua; ferramenta nova do servidor ja vem ligada.
+  const depois = await prisma.integrationTool.findMany({
+    where: { integrationId: conexao.id, isActive: true },
+    select: { name: true },
+  })
+  const ci = await prisma.companyIntegration.findUnique({
+    where: { companyId_integrationId: { companyId, integrationId: conexao.id } },
+    select: { enabledTools: true },
+  })
+  const ativas = new Set(depois.map((t) => t.name))
+  const ligadas = new Set((ci?.enabledTools ?? []).filter((n) => ativas.has(n)))
+  for (const t of depois) if (!antes.has(t.name)) ligadas.add(t.name)
+  await prisma.companyIntegration.upsert({
+    where: { companyId_integrationId: { companyId, integrationId: conexao.id } },
+    create: { companyId, integrationId: conexao.id, enabled: true, enabledTools: [...ligadas] },
+    update: { enabled: true, enabledTools: [...ligadas] },
+  })
+  await prisma.aiAgent.update({ where: { id: agentId }, data: { toolMode: 'mcp' } })
+
+  return NextResponse.json(await estado(companyId, agentId, superAdmin))
+}
+
 export async function DELETE(req: NextRequest) {
   const acesso = await exigirAdmin(req)
   if ('erro' in acesso) return acesso.erro
-  const { companyId } = acesso
+  const { companyId, superAdmin } = acesso
 
   try {
     const agentId = z.string().uuid().safeParse(req.nextUrl.searchParams.get('agentId'))
@@ -294,7 +357,7 @@ export async function DELETE(req: NextRequest) {
     if (modoDe(agente.toolMode) === 'mcp') {
       await prisma.aiAgent.update({ where: { id: agentId.data }, data: { toolMode: 'none' } })
     }
-    return NextResponse.json(await estado(companyId, agentId.data))
+    return NextResponse.json(await estado(companyId, agentId.data, superAdmin))
   } catch (error) {
     return handleApiError(error, 'Erro ao desconectar o servidor MCP')
   }

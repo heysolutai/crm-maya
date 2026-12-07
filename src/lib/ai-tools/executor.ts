@@ -4,6 +4,7 @@ import { publishEvent } from '@/lib/realtime'
 import { buildConversationContext, buildTestContext, rotuloVariavel } from './context'
 import { callIntegration, IntegrationHttpError } from './http'
 import { ErroRpcMcp, mcpChamarFerramenta } from './mcp'
+import { comChaveDaPlataforma } from './reserve-maya-mcp'
 import { validateArgs } from './params'
 import { runPostActions } from './post-actions'
 import { resolverAgenteDaConversa } from '@/lib/maestro/agente'
@@ -166,6 +167,9 @@ async function runMcp(tool: ResolvedTool, ctx: ToolContext, args: Record<string,
       error: `configuracao incompleta: ${[...faltando].map(rotuloVariavel).join(', ')}`,
     }
   }
+  // MCP do Reserve Maya ligado com a chave da plataforma (Super-admin > Sistema): entra aqui, na hora.
+  const comChave = await comChaveDaPlataforma({ slug: integ.slug ?? '', baseUrl: integ.baseUrl }, headers)
+  Object.assign(headers, comChave)
   const cadastrados = new Set(Object.keys(headers).map((k) => k.toLowerCase()))
   for (const [k, v] of Object.entries(cabecalhosDaConversa(ctx))) {
     if (!cadastrados.has(k.toLowerCase())) headers[k] = v

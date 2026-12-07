@@ -46,7 +46,8 @@ describe('calendário do contexto', () => {
     })
     expect(prompt).toContain('- Calendário dos próximos dias (use para "sábado", "sexta que vem" etc.):\n  segunda-feira 07/12 = 2026-12-07 (hoje)')
     expect(prompt).toContain('  sexta-feira 22/01 = 2027-01-22')
-    expect(prompt).toContain('  quinta-feira 04/02 = 2027-02-04\n- Cliente: Ana')
+    // v1.98: logo depois do calendário vem a regra do dia da semana que não bate com a data.
+    expect(prompt).toContain('  quinta-feira 04/02 = 2027-02-04\n- Se o cliente disser um dia da semana e uma data que não batem')
     expect(prompt).not.toContain('05/02 = 2027-02-05')
   })
 })

@@ -68,6 +68,8 @@ export function useInboxes() {
       /** 'create' provisiona instancia nova; 'existing' adota uma pelo token. */
       mode?: 'create' | 'existing' | 'depois';
       instanceToken?: string;
+      /** v1.98 (super-admin): instância da lista do servidor padrão; o CRM busca o token. */
+      instanciaDoServidor?: string;
       restaurantId?: string;
     }) => {
       const res = await apiFetch(`/api/agents?companyId=${companyId}`, {

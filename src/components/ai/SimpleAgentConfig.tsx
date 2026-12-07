@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { useInboxes } from '@/hooks/useInboxes';
 import { perfilDoAgente } from '@/lib/agentProfile';
 import { useTipoNegocio } from '@/hooks/useTipoNegocio';
+import { AvisoDeDataNoTexto } from '@/components/agenda/AvisoDeDataNoTexto';
 import type { TipoNegocio } from '@/lib/tipoNegocio';
 import { GuiaSDR } from '@/components/agente-ia/GuiaSDR';
 import {
@@ -78,6 +79,7 @@ function CampoTexto({
   onChange,
   rows = 3,
   dica,
+  avisoAgenda,
 }: {
   id: string;
   campo: CampoTextoSimples;
@@ -86,6 +88,8 @@ function CampoTexto({
   rows?: number;
   /** Troca a explicação padrão (ex.: texto próprio para restaurante do Reserve Maya). */
   dica?: string;
+  /** Avisa se o texto tiver regra que muda por data (o lugar é a Agenda da Casa). */
+  avisoAgenda?: boolean;
 }) {
   const info = CAMPOS_TEXTO[campo];
   const pertoDoLimite = valor.length > info.max * 0.8;
@@ -110,6 +114,7 @@ function CampoTexto({
           </span>
         )}
       </div>
+      <AvisoDeDataNoTexto texto={valor} oculto={!avisoAgenda} />
     </div>
   );
 }
@@ -217,6 +222,7 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange, tipo: tip
               key={`${existingConfig.id}:${existingConfig.updated_at}`}
               companyId={companyId}
               agentId={agentId}
+              comercial={comercial}
               variant="simple"
               showVariablesCard
             />
@@ -309,6 +315,7 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange, tipo: tip
             key={`${existingConfig.id}:${existingConfig.updated_at}`}
             companyId={companyId}
             agentId={agentId}
+            comercial={comercial}
             variant="simple"
             showVariablesCard
           />
@@ -463,7 +470,7 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange, tipo: tip
             )}
 
             {/* Preços está saindo (v1.78): valores gerais vão na base de conhecimento e o que muda numa
-                data, na Agenda da casa. Vazio, o campo some; preenchido, continua aparecendo com aviso,
+                data, na Agenda da Casa. Vazio, o campo some; preenchido, continua aparecendo com aviso,
                 para o texto da IA não mudar sem ninguém pedir. */}
             {server.prices.trim() || form.prices.trim() ? (
               <div className="space-y-2">
@@ -475,6 +482,7 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange, tipo: tip
                   onChange={(e) => set({ prices: e.target.value })}
                 />
                 <p className="text-xs text-amber-700 dark:text-amber-300">{CAMPOS_TEXTO.prices.saindo}</p>
+                <AvisoDeDataNoTexto texto={form.prices} oculto={comercial} />
               </div>
             ) : (
               <p className="rounded-lg border border-dashed px-3 py-2.5 text-xs text-muted-foreground">
@@ -483,7 +491,7 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange, tipo: tip
               </p>
             )}
 
-            <CampoTexto id="about" campo="about" rows={4} valor={form.about} onChange={(about) => set({ about })} />
+            <CampoTexto id="about" campo="about" rows={4} valor={form.about} onChange={(about) => set({ about })} avisoAgenda={!comercial} />
 
             <CampoTexto
               id="links"
@@ -506,6 +514,7 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange, tipo: tip
               rows={4}
               valor={form.limitations}
               onChange={(limitations) => set({ limitations })}
+              avisoAgenda={!comercial}
             />
 
             <CampoTexto
@@ -514,6 +523,7 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange, tipo: tip
               rows={3}
               valor={form.instructions}
               onChange={(instructions) => set({ instructions })}
+              avisoAgenda={!comercial}
               dica={
                 reserveMaya
                   ? `${CAMPOS_TEXTO.instructions.paraQueServe} Só o que não está no Reserve Maya nem na base de conhecimento.`

@@ -21,7 +21,7 @@ export const TIPOS_NEGOCIO: { value: TipoNegocio; label: string; hint: string }[
   {
     value: 'restaurante',
     label: 'Restaurante',
-    hint: 'Reservas, eventos, agenda da casa e avaliação. É o padrão.',
+    hint: 'Reservas, eventos, Agenda da Casa e avaliação. É o padrão.',
   },
   {
     value: 'comercial',

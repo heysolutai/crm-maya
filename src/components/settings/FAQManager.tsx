@@ -3,6 +3,7 @@ import { useFAQs, FAQ, CreateFAQData } from '@/hooks/useFAQs';
 import { useFAQUpload, ProcessingStatus } from '@/hooks/useFAQUpload';
 import { useAIConfigurations } from '@/hooks/useAIConfigurations';
 import { useTipoNegocio } from '@/hooks/useTipoNegocio';
+import { AvisoDeDataNoTexto } from '@/components/agenda/AvisoDeDataNoTexto';
 import type { TipoNegocio } from '@/lib/tipoNegocio';
 import { ImportarFAQDialog } from './ImportarFAQDialog';
 import { ComoUsarRespostasCard } from './ComoUsarRespostasCard';
@@ -366,6 +367,8 @@ export function FAQManager({ companyId, tipo, agentId }: FAQManagerProps) {
                       value={formData.answer}
                       onChange={(e) => setFormData({ ...formData, answer: e.target.value })}
                     />
+                    <AvisoDeDataNoTexto texto={`${formData.question}
+${formData.answer}`} oculto={comercial} />
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="category">Categoria (opcional)</Label>
@@ -610,6 +613,8 @@ export function FAQManager({ companyId, tipo, agentId }: FAQManagerProps) {
                 value={formData.answer}
                 onChange={(e) => setFormData({ ...formData, answer: e.target.value })}
               />
+              <AvisoDeDataNoTexto texto={`${formData.question}
+${formData.answer}`} oculto={comercial} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-category">Categoria</Label>

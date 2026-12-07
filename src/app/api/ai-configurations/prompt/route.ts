@@ -24,6 +24,7 @@ import { lerConfigMaestro } from '@/lib/maestro/config'
 import { montarPartesDoPrompt } from '@/lib/maestro/prompt'
 import { rotuloDoTipo, tipoNegocio, type TipoNegocio } from '@/lib/tipoNegocio'
 import { tipoDaEmpresa } from '@/lib/tipoNegocio.server'
+import { avisoDeAgendaNoTexto } from '@/lib/agenda/detector'
 
 /**
  * Prompt do agente de IA para o MCP do CRM (auditoria + ajuste).
@@ -484,6 +485,9 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'O texto novo e igual ao atual. Nada foi alterado.' }, { status: 400 })
     }
 
+    // Regra que muda por data no texto (v1.98): so avisa, para o Hermes mover para a Agenda.
+    const avisoAgenda = negocio === 'comercial' ? null : avisoDeAgendaNoTexto(novo)
+
     if (d.simular) {
       return NextResponse.json({
         simulado: true,
@@ -494,6 +498,7 @@ export async function PATCH(req: NextRequest) {
         tamanhoDepois: novo.length,
         mudancas,
         promptNovo: novo,
+        avisoAgenda,
       })
     }
 
@@ -532,6 +537,7 @@ export async function PATCH(req: NextRequest) {
       mudancas,
       trocadoEm: agora.toISOString(),
       versoesAnteriores: historico.length,
+      avisoAgenda,
     })
   } catch (error) {
     return handleApiError(error, 'Erro ao alterar prompt do agente')

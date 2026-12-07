@@ -9,8 +9,10 @@ import {
   dataValida,
   descreverQuando,
   diasEntre,
+  excecoesDoDia,
   hojeNaCasa,
   lerDiaDaSemana,
+  naoVale,
   problemasDaRegra,
   regraVencida,
   regrasEmConflito,
@@ -19,6 +21,7 @@ import {
   somarDias,
   type Categoria,
   type DiaDaAgenda,
+  type DiaDoCalendario,
   type RegraAgenda,
   type TipoRegra,
 } from './regras'
@@ -181,14 +184,15 @@ export async function consultarAgendaParaIA(
  * O mes inteiro resolvido, para o calendario da tela (sem o limite de periodo da
  * IA). Dias passados voltam vazios: a tela mostra apagados, sem conteudo.
  */
-export async function mesDaAgenda(companyId: string, mes: string): Promise<{ hoje: string; mes: string; dias: DiaDaAgenda[] }> {
+export async function mesDaAgenda(companyId: string, mes: string): Promise<{ hoje: string; mes: string; dias: DiaDoCalendario[] }> {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) throw new ErroAgenda('Mês inválido (use AAAA-MM).')
   const hoje = hojeNaCasa()
   const [regras, categorias] = await Promise.all([regrasDaCasa(companyId, { ativas: true }), categoriasDaCasa(companyId)])
-  const dias: DiaDaAgenda[] = []
+  const dias: DiaDoCalendario[] = []
   for (let d = `${mes}-01`; d.startsWith(mes); d = somarDias(d, 1)) {
     const dia = resolverDia(regras, d, categorias)
-    dias.push(d < hoje ? { ...dia, itens: [] } : dia)
+    // Mudancas "so neste dia" (v1.98): o painel do dia e a marca no calendario.
+    dias.push(d < hoje ? { ...dia, itens: [], excecoes: [] } : { ...dia, excecoes: excecoesDoDia(regras, d) })
   }
   return { hoje, mes, dias }
 }
@@ -245,9 +249,15 @@ const camposDaRegra = {
   inicio: dataOpcional,
   fim: dataOpcional,
   dias_semana: z.array(z.union([z.string().max(20), z.number().int()])).max(7).optional(),
-  texto_cliente: z.string().trim().min(1).max(500),
+  // Vazio so com nao_vale (conferido ao gravar): uma regra sem texto por engano continua recusada.
+  texto_cliente: z.string().trim().max(500).default(''),
   nota_interna: z.string().trim().max(500).nullable().optional(),
   ativa: z.boolean().optional(),
+  /**
+   * "Nao vale neste dia" (v1.98, so tipo data): a regra fica sem texto e cala a
+   * categoria nesse dia (a regra de sempre nao vale ali).
+   */
+  nao_vale: z.boolean().optional(),
 }
 
 export const operacaoAgendaSchema = z.discriminatedUnion('acao', [
@@ -262,9 +272,10 @@ export const operacaoAgendaSchema = z.discriminatedUnion('acao', [
     inicio: dataOpcional,
     fim: dataOpcional,
     dias_semana: camposDaRegra.dias_semana,
-    texto_cliente: camposDaRegra.texto_cliente.optional(),
+    texto_cliente: z.string().trim().max(500).optional(),
     nota_interna: camposDaRegra.nota_interna,
     ativa: camposDaRegra.ativa,
+    nao_vale: camposDaRegra.nao_vale,
   }),
   z.object({ acao: z.literal('remover'), id: z.string().uuid(), versao: z.string().min(10).max(40) }),
 ])
@@ -330,7 +341,7 @@ function montarRegra(op: Exclude<Operacao, { acao: 'remover' }>, atual: FotoRegr
     inicio,
     fim,
     diasSemana: [...dias].sort((a, b) => a - b),
-    textoCliente: op.texto_cliente ?? atual?.textoCliente ?? '',
+    textoCliente: op.nao_vale && tipo === 'data' ? '' : op.texto_cliente ?? atual?.textoCliente ?? '',
     notaInterna: op.nota_interna !== undefined ? op.nota_interna || null : (atual?.notaInterna ?? null),
     ativa: op.ativa ?? atual?.ativa ?? true,
   }
@@ -377,6 +388,10 @@ export async function alterarAgenda(companyId: string, e: EntradaAgenda, origem:
     const antes = linha ? foto(daLinha(linha)) : null
     const depois = montarRegra(op, antes, problemas, rotulo)
     for (const p of problemasDaRegra(depois, categorias)) problemas.push(`${rotulo}: ${p}`)
+    // Data sem texto so quando pedido (nao_vale) ou quando ja era "nao vale" e o texto nao veio.
+    const pediuNaoVale = op.nao_vale === true || (op.nao_vale === undefined && op.texto_cliente === undefined && !!antes && naoVale(antes))
+    if (depois.tipo === 'data' && !depois.textoCliente.trim() && !pediuNaoVale) problemas.push(`${rotulo}: informe o texto para o cliente`)
+    if (op.nao_vale && depois.tipo !== 'data') problemas.push(`${rotulo}: "não vale neste dia" é só para data específica (tipo data)`)
     if (antes && mesmaFoto(antes, depois)) problemas.push(`${rotulo}: os valores são iguais aos atuais (nada a alterar)`)
     const id = linha?.id ?? `nova-${i + 1}`
     for (const c of regrasEmConflito({ ...depois, id }, estado)) {

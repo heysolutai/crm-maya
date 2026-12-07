@@ -4,6 +4,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { WhatsAppCloudCard } from '@/components/super-admin/company-details/WhatsAppCloudCard';
 import { WhatsAppCloudConnect } from '@/components/inboxes/WhatsAppCloudConnect';
 import { ServidorUazapiField, servidorUazapiValido } from '@/components/inboxes/ServidorUazapiField';
+import { InstanciaDoServidorField, useInstanciasDoServidor } from '@/components/inboxes/InstanciaDoServidorField';
 import { EspelhoCredenciais } from '@/components/inboxes/EspelhoConexao';
 import { useRouter } from 'next/navigation';
 import { useInboxes, type Inbox } from '@/hooks/useInboxes';
@@ -109,6 +110,9 @@ export default function Inboxes() {
   const [instanceToken, setInstanceToken] = useState('');
   // Servidor UazAPI da instancia existente (padrao Heysolut; ex.: NicoChat).
   const [instanceServer, setInstanceServer] = useState('');
+  // v1.98 (super-admin): instancia escolhida na lista do servidor padrao (o CRM busca o token).
+  const [instanciaEscolhida, setInstanciaEscolhida] = useState<string | null>(null);
+  const [colarToken, setColarToken] = useState(false);
   // Identificador do restaurante no sistema de reservas.
   const [restaurantId, setRestaurantId] = useState('');
   const [deleteConfirm, setDeleteConfirm] = useState<{ open: boolean; id: string | null }>({
@@ -138,6 +142,14 @@ export default function Inboxes() {
   // canais só sabem provisionar instância nova.
   const supportsInstanceMode = selectedChannel === 'uazapi';
   const adotando = supportsInstanceMode && instanceMode === 'existing';
+  // Lista de instancias do servidor padrao (o do Reserve Maya): so super-admin, so no "Usar token existente".
+  const instanciasDoServidor = useInstanciasDoServidor(isSuperAdmin && adotando);
+  const servidorDaLista = instanciasDoServidor.data?.servidor ?? null;
+  const podeUsarLista =
+    isSuperAdmin && adotando && !!instanciasDoServidor.data?.disponivel && !!servidorDaLista && instanceServer.trim().replace(/\/+$/, '') === servidorDaLista;
+  const usandoLista = podeUsarLista && !colarToken;
+  // Instancia existente pronta para conectar: token colado, ou escolhida na lista.
+  const instanciaPronta = usandoLista ? !!instanciaEscolhida : !!instanceToken.trim();
   const conectarDepois = comercial && supportsInstanceMode && instanceMode === 'depois';
 
   // Tipo do canal selecionado no dropdown do NotificaMe (whatsapp/instagram/facebook/...).
@@ -170,6 +182,8 @@ export default function Inboxes() {
     setInstanceMode('create');
     setInstanceToken('');
     setInstanceServer('');
+    setInstanciaEscolhida(null);
+    setColarToken(false);
     setRestaurantId('');
   };
 
@@ -186,6 +200,8 @@ export default function Inboxes() {
     setInstanceMode('create');
     setInstanceToken('');
     setInstanceServer('');
+    setInstanciaEscolhida(null);
+    setColarToken(false);
   };
 
   const fetchNotificameChannels = async () => {
@@ -238,14 +254,15 @@ export default function Inboxes() {
     if (notificameNeedsChannelToken && !notificameChannelToken.trim()) return;
 
     // Adotar instancia existente exige o token e o servidor dela.
-    if (adotando && (!instanceToken.trim() || !servidorUazapiValido(instanceServer))) return;
+    if (adotando && (!instanciaPronta || !servidorUazapiValido(instanceServer))) return;
 
     createInbox(
       {
         channelType: selectedChannel,
         displayName: displayName.trim(),
         mode: supportsInstanceMode ? (conectarDepois ? 'depois' : instanceMode === 'depois' ? 'create' : instanceMode) : undefined,
-        instanceToken: adotando ? instanceToken.trim() : undefined,
+        instanceToken: adotando && !usandoLista ? instanceToken.trim() : undefined,
+        instanciaDoServidor: adotando && usandoLista ? instanciaEscolhida ?? undefined : undefined,
         // ID do restaurante no sistema de reservas: so restaurante.
         restaurantId: comercial ? undefined : restaurantId.trim() || undefined,
         // Instancia existente: o servidor escolhido (Heysolut, NicoChat...).
@@ -551,6 +568,21 @@ export default function Inboxes() {
                       value={instanceServer}
                       onChange={setInstanceServer}
                     />
+                    {usandoLista ? (
+                      <InstanciaDoServidorField
+                        instancias={instanciasDoServidor.data?.instancias ?? []}
+                        carregando={instanciasDoServidor.isFetching}
+                        erro={instanciasDoServidor.error instanceof Error ? instanciasDoServidor.error.message : null}
+                        value={instanciaEscolhida}
+                        onChange={(i) => {
+                          setInstanciaEscolhida(i.id);
+                          // Nome da caixa: o do perfil, se ainda estiver vazio.
+                          if (!displayName.trim()) setDisplayName(i.perfil || i.nome);
+                        }}
+                        onAtualizar={() => instanciasDoServidor.refetch()}
+                        onColarToken={() => setColarToken(true)}
+                      />
+                    ) : (
                     <div className="space-y-2">
                       <Label htmlFor="instance-token">Token da instância</Label>
                       <Input
@@ -563,8 +595,17 @@ export default function Inboxes() {
                       <p className="text-xs text-muted-foreground">
                         É o token da instância (não o token de administrador). Validamos
                         o token e apontamos o webhook automaticamente.
+                        {podeUsarLista && (
+                          <>
+                            {' '}
+                            <button type="button" onClick={() => setColarToken(false)} className="underline underline-offset-2 hover:text-foreground">
+                              Escolher na lista do servidor
+                            </button>
+                          </>
+                        )}
                       </p>
                     </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -854,7 +895,7 @@ export default function Inboxes() {
                   (!notificameChannelId.trim() ||
                     ((!hasSavedCred || editingCredential) && !serverApiKey.trim()) ||
                     (notificameNeedsChannelToken && !notificameChannelToken.trim()))) ||
-                (adotando && (!instanceToken.trim() || !servidorUazapiValido(instanceServer))) ||
+                (adotando && (!instanciaPronta || !servidorUazapiValido(instanceServer))) ||
                 isCreating
               }
             >

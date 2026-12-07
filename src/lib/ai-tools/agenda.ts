@@ -9,8 +9,8 @@ import type { NativeTool } from './native'
  */
 export const consultarAgenda: NativeTool = {
   name: 'consultar_agenda',
-  label: 'Consultar a Agenda da casa',
-  help: 'A IA consulta o que vale em cada data (entrada, rodízio, atração, DJ), cadastrado na Agenda da casa.',
+  label: 'Consultar a Agenda da Casa',
+  help: 'A IA consulta o que vale em cada data (entrada, rodízio, atração, DJ), cadastrado na Agenda da Casa.',
   description:
     'Consulta a Agenda da casa: o que vale numa data (valor de entrada ou de rodízio, atração, DJ, banda, observação do dia). ' +
     `Informe a data que o cliente disse (data, AAAA-MM-DD) ou um período de até ${MAX_DIAS_CONSULTA} dias (data_inicio e data_fim). ` +

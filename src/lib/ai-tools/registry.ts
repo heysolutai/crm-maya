@@ -29,6 +29,8 @@ export interface ResolvedTool {
   native?: NativeTool
   integration?: {
     id: string
+    /** Prefixo mcp-rm- = MCP do Reserve Maya com a chave da plataforma (reserve-maya-mcp.ts). */
+    slug?: string
     name: string
     baseUrl: string
     headers: unknown
@@ -82,6 +84,7 @@ type ToolRow = {
 
 type IntegrationRow = {
   id: string
+  slug?: string
   name: string
   kind?: string
   aiAgentId?: string | null
@@ -107,6 +110,7 @@ export function fromIntegrationTool(tool: ToolRow, integration: IntegrationRow, 
     source: 'integration',
     integration: {
       id: integration.id,
+      slug: integration.slug,
       name: integration.name,
       baseUrl: integration.baseUrl,
       headers: integration.headers,

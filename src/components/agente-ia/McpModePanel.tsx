@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { AlertTriangle, Eye, EyeOff, Loader2, Plug, Unplug } from 'lucide-react';
+import { AlertTriangle, Eye, EyeOff, KeyRound, Loader2, Plug, Unplug } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -30,8 +30,9 @@ interface Props {
  * conectado, o endereço e as ferramentas dele. Tudo salva na hora.
  */
 export function McpModePanel({ agentId, estado, canEdit, ativo }: Props) {
-  const { conectar, desconectar, ligarFerramentas } = useToolMode(agentId);
+  const { conectar, desconectar, ligarFerramentas, usarReserveMaya } = useToolMode(agentId);
   const conexao = estado.conexao;
+  const rm = estado.reserveMaya;
 
   const [editando, setEditando] = useState(!conexao);
   const [endereco, setEndereco] = useState(conexao?.endereco ?? 'https://');
@@ -58,6 +59,19 @@ export function McpModePanel({ agentId, estado, canEdit, ativo }: Props) {
         onError: (e) => toast.error(e.message, { duration: 8000 }),
       }
     );
+
+  const ligarReserveMaya = () =>
+    usarReserveMaya.mutate(undefined, {
+      onSuccess: (s) => {
+        setEditando(false);
+        toast.success(
+          s.ferramentas.length
+            ? `Reserve Maya ligado: ${s.ferramentas.length} ${s.ferramentas.length === 1 ? 'ferramenta' : 'ferramentas'}.`
+            : 'Reserve Maya ligado, mas o servidor não tem nenhuma ferramenta.'
+        );
+      },
+      onError: (e) => toast.error(e.message, { duration: 8000 }),
+    });
 
   const alternarFerramenta = (nome: string, ligar: boolean) => {
     const atuais = estado.ferramentas.filter((f) => f.ligada).map((f) => f.name);
@@ -108,6 +122,12 @@ export function McpModePanel({ agentId, estado, canEdit, ativo }: Props) {
               <Plug className="h-4 w-4 shrink-0 text-emerald-600" />
               <span className="truncate font-mono text-xs">{conexao.endereco}</span>
             </span>
+            {conexao.chaveDaPlataforma && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 ring-1 ring-inset ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300">
+                <KeyRound className="h-3 w-3" />
+                Reserve Maya · chave da plataforma
+              </span>
+            )}
             {canEdit && (
               <div className="ml-auto flex gap-2">
                 <Button variant="outline" size="sm" onClick={() => setEditando(true)}>
@@ -127,9 +147,31 @@ export function McpModePanel({ agentId, estado, canEdit, ativo }: Props) {
           </div>
         ) : (
           <div className="space-y-3">
+            {/* v1.98: Reserve Maya num clique, com o endereço e a chave do Super-admin > Sistema. */}
+            {canEdit && rm?.podeUsar && (
+              <div className="space-y-2 rounded-lg border border-primary/25 bg-primary/[0.04] p-3">
+                <p className="text-sm font-medium">Reserve Maya</p>
+                {rm.configurado ? (
+                  <>
+                    <p className="text-xs text-muted-foreground">
+                      Liga o MCP do Reserve Maya com o endereço e a chave da plataforma (Super-admin › Sistema). Nada para colar: o
+                      restaurante é reconhecido pelo ID do restaurante desta conexão.
+                    </p>
+                    <Button size="sm" disabled={usarReserveMaya.isPending} onClick={ligarReserveMaya}>
+                      {usarReserveMaya.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <KeyRound className="mr-2 h-4 w-4" />}
+                      {usarReserveMaya.isPending ? 'Ligando...' : 'Usar o MCP do Reserve Maya'}
+                    </Button>
+                  </>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Para ligar num clique, preencha o endereço e a chave do MCP do Reserve Maya em Super-admin › Sistema.
+                  </p>
+                )}
+              </div>
+            )}
             <p className="text-sm text-muted-foreground">
-              Quem fez o sistema de vocês passa o endereço e a chave. Até conectar, a IA deste WhatsApp fica só com o
-              que faz dentro do CRM.
+              {rm?.podeUsar ? 'Outro servidor: ' : ''}Quem fez o sistema de vocês passa o endereço e a chave. Até conectar, a IA deste
+              WhatsApp fica só com o que faz dentro do CRM.
             </p>
             <div className="space-y-1.5">
               <Label htmlFor={`mcp-url-${agentId}`}>Endereço do servidor (https)</Label>

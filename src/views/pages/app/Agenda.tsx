@@ -14,7 +14,7 @@ import { FormularioDeRegra, type ModoDoFormulario } from '@/components/agenda/Fo
 import { ListaDeRegras } from '@/components/agenda/ListaDeRegras';
 import { PainelDoDia } from '@/components/agenda/PainelDoDia';
 import { hojeSP } from '@/components/agenda/visual';
-import { LINK_RESERVE_MAYA } from '@/lib/agenda/regras';
+import { LINK_RESERVE_MAYA, naoVale } from '@/lib/agenda/regras';
 
 type Aba = 'calendario' | 'regras';
 
@@ -39,6 +39,8 @@ export default function Agenda() {
   const [form, setForm] = useState<EstadoDoFormulario>({ aberto: false, modo: 'criar', regra: null, data: null });
   const [remover, setRemover] = useState<RegraDaTela | null>(null);
   const [salvandoId, setSalvandoId] = useState<string | null>(null);
+  /** Ação rápida do painel do dia ou da lista em andamento (id da regra). */
+  const [ocupado, setOcupado] = useState<string | null>(null);
 
   const { data, isLoading, isError, refetch, isFetching } = useAgendaDoMes(mes);
   const alterar = useAlterarAgenda();
@@ -59,6 +61,35 @@ export default function Agenda() {
         onSuccess: () => toast.success(ativa ? 'Regra ativada' : 'Regra desativada', { duration: 1500 }),
         onError: (err) => toast.error(err instanceof Error ? err.message : 'Não foi possível salvar.'),
         onSettled: () => setSalvandoId(null),
+      }
+    );
+  };
+
+  /** "2026-12-15" -> "15/12" */
+  const diaMes = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+  // A regra de sempre não vale nesta data: regra de data sem texto (v1.98).
+  const naoValeNoDia = (deSempre: RegraDaTela, dataDoDia: string) => {
+    setOcupado(deSempre.id);
+    alterar.mutate(
+      { acao: 'criar', categoria: deSempre.categoria, tipo: 'data', data: dataDoDia, texto_cliente: '', nao_vale: true },
+      {
+        onSuccess: () => toast.success(`“${deSempre.textoCliente}” não vale em ${diaMes(dataDoDia)}`),
+        onError: (err) => toast.error(err instanceof Error ? err.message : 'Não foi possível salvar.'),
+        onSettled: () => setOcupado(null),
+      }
+    );
+  };
+
+  // Apaga a mudança do dia: a regra de sempre volta a valer naquela data.
+  const voltarAoNormal = (mudanca: RegraDaTela) => {
+    setOcupado(mudanca.id);
+    alterar.mutate(
+      { acao: 'remover', id: mudanca.id, versao: mudanca.versao },
+      {
+        onSuccess: () => toast.success(`Voltou ao normal em ${mudanca.inicio ? diaMes(mudanca.inicio) : 'este dia'}`),
+        onError: (err) => toast.error(err instanceof Error ? err.message : 'Não foi possível salvar.'),
+        onSettled: () => setOcupado(null),
       }
     );
   };
@@ -105,7 +136,7 @@ export default function Agenda() {
         <div className="flex gap-2.5 rounded-xl border border-amber-500/30 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
           <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
           <p>
-            A IA ainda não consulta esta agenda. Ligue <strong>Consultar a Agenda da casa</strong> em{' '}
+            A IA ainda não consulta esta agenda. Ligue <strong>Consultar a Agenda da Casa</strong> em{' '}
             <Link href="/app/inboxes" className="font-medium underline underline-offset-2">
               Conexões
             </Link>{' '}
@@ -174,6 +205,7 @@ export default function Agenda() {
               onDuplicar={(r) => abrir('duplicar', r)}
               onRemover={setRemover}
               onAtiva={alternarAtiva}
+              onVoltarAoNormal={voltarAoNormal}
             />
           )}
         </>
@@ -184,8 +216,12 @@ export default function Agenda() {
         regras={regras}
         categorias={categorias}
         podeEditar
+        ocupado={ocupado}
         onFechar={() => setDiaAberto(null)}
         onEditar={(r) => abrir('editar', r)}
+        onMudarDia={(r, d) => abrir('mudar-dia', r, d)}
+        onNaoVale={naoValeNoDia}
+        onVoltarAoNormal={voltarAoNormal}
         onAdicionar={(d) => abrir('criar', null, d)}
       />
 
@@ -195,6 +231,7 @@ export default function Agenda() {
           modo={form.modo}
           regra={form.regra}
           dataInicial={form.data}
+          regras={regras}
           categorias={categorias}
           hoje={data.hoje}
           onFechar={() => setForm((f) => ({ ...f, aberto: false }))}
@@ -205,7 +242,13 @@ export default function Agenda() {
         open={!!remover}
         onOpenChange={(v) => !v && setRemover(null)}
         title="Remover esta regra?"
-        description={remover ? `${remover.nomeCategoria}, ${remover.quando}: "${remover.textoCliente}". A IA deixa de informar isso. Se for só uma pausa, desative em vez de remover.` : ''}
+        description={
+          remover
+            ? naoVale(remover)
+              ? `${remover.nomeCategoria}, ${remover.quando}: "não vale neste dia". A regra de sempre volta a valer nessa data.`
+              : `${remover.nomeCategoria}, ${remover.quando}: "${remover.textoCliente}". A IA deixa de informar isso. Se for só uma pausa, desative em vez de remover.`
+            : ''
+        }
         confirmLabel="Remover"
         variant="destructive"
         isLoading={alterar.isPending}

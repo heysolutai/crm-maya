@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AlertCircle, AlertTriangle, Check, ExternalLink, Info, Loader2, Lock, MessageSquareQuote, Plus, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CalendarDays, Check, ExternalLink, Info, Loader2, Lock, MessageSquareQuote, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { DateInputBR } from '@/components/ui/date-input-br';
@@ -11,18 +11,21 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { useAlterarAgenda, useAlterarCategoria, type Categoria, type OperacaoAgenda, type RegraDaTela, type TipoRegra } from '@/hooks/useAgenda';
-import { alertasDaRegra, LINK_RESERVE_MAYA } from '@/lib/agenda/regras';
-import { corDaCategoria, DIAS_LETRA, DIAS_NOME, dicaDaCategoria, exemploDoTexto } from './visual';
+import { alertasDaRegra, dataValida, diaDaSemana, LINK_RESERVE_MAYA, proximasDatas, resolverDia, rotuloDoDia, type RegraAgenda } from '@/lib/agenda/regras';
+import { corDaCategoria, DIAS_CURTOS, DIAS_LETRA, DIAS_NOME, dicaDaCategoria, exemploDoTexto } from './visual';
 
-export type ModoDoFormulario = 'criar' | 'editar' | 'duplicar';
+/** mudar-dia (v1.98): a regra de sempre muda só numa data (categoria e dia já escolhidos). */
+export type ModoDoFormulario = 'criar' | 'editar' | 'duplicar' | 'mudar-dia';
 
 interface Props {
   aberto: boolean;
   modo: ModoDoFormulario;
-  /** Regra de origem (editar ou duplicar). */
+  /** Regra de origem (editar ou duplicar) ou a regra de sempre (mudar-dia). */
   regra: RegraDaTela | null;
-  /** Criar já num dia (clique no calendário). */
+  /** Criar já num dia (clique no calendário) ou o dia da mudança (mudar-dia). */
   dataInicial: string | null;
+  /** Todas as regras: prévia do que vale no dia escolhido. */
+  regras: RegraDaTela[];
   categorias: Categoria[];
   hoje: string;
   onFechar: () => void;
@@ -48,7 +51,11 @@ const TIPOS: { valor: TipoRegra; rotulo: string }[] = [
   { valor: 'semanal', rotulo: 'Toda semana' },
 ];
 
-function estadoInicial(regra: RegraDaTela | null, dataInicial: string | null): Estado {
+function estadoInicial(regra: RegraDaTela | null, dataInicial: string | null, modo: ModoDoFormulario): Estado {
+  if (modo === 'mudar-dia' && regra) {
+    // Já na categoria da regra de sempre, no dia escolhido, com o texto dela para ajustar.
+    return { categoria: regra.categoria, tipo: 'data', data: dataInicial ?? '', inicio: '', fim: '', dias: [], vigencia: false, texto: regra.textoCliente, nota: '', ativa: true };
+  }
   if (regra) {
     return {
       categoria: regra.categoria,
@@ -67,7 +74,10 @@ function estadoInicial(regra: RegraDaTela | null, dataInicial: string | null): E
 }
 
 /** Problema que impede salvar (null = pode). */
-function problema(e: Estado, hoje: string, criando: boolean): string | null {
+function problema(e: Estado, hoje: string, criando: boolean, deSempre: RegraDaTela | null): string | null {
+  if (deSempre && e.texto.trim() === deSempre.textoCliente.trim()) {
+    return 'O texto está igual ao de sempre. Escreva o que muda neste dia (ou use “Não vale neste dia” no painel do dia).';
+  }
   if (!e.categoria) return 'Escolha a categoria.';
   if (e.tipo === 'data') {
     if (!e.data) return 'Escolha o dia.';
@@ -102,6 +112,23 @@ function operacao(e: Estado, modo: ModoDoFormulario, regra: RegraDaTela | null):
   return modo === 'editar' && regra ? { acao: 'editar', id: regra.id, versao: regra.versao, ...campos } : { acao: 'criar', ...campos };
 }
 
+/** Regra da tela no formato das funções da agenda (a versão é o updatedAt). */
+const comoRegra = (r: RegraDaTela): RegraAgenda => ({
+  id: r.id,
+  categoria: r.categoria,
+  tipo: r.tipo,
+  inicio: r.inicio,
+  fim: r.fim,
+  diasSemana: r.diasSemana,
+  textoCliente: r.textoCliente,
+  notaInterna: r.notaInterna,
+  ativa: r.ativa,
+  atualizadaEm: r.versao,
+});
+
+/** "2026-12-15" -> "ter 15/12" */
+const dataCurta = (iso: string) => `${DIAS_CURTOS[diaDaSemana(iso)]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
 /** Rótulo pequeno de cada bloco do formulário. */
 function Rotulo({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) {
   return (
@@ -111,8 +138,8 @@ function Rotulo({ children, htmlFor }: { children: ReactNode; htmlFor?: string }
   );
 }
 
-export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias, hoje, onFechar }: Props) {
-  const [e, setE] = useState<Estado>(() => estadoInicial(regra, dataInicial));
+export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, categorias, hoje, onFechar }: Props) {
+  const [e, setE] = useState<Estado>(() => estadoInicial(regra, dataInicial, modo));
   const [erro, setErro] = useState<string | null>(null);
   const [novaCategoria, setNovaCategoria] = useState<string | null>(null);
   const salvar = useAlterarAgenda();
@@ -121,18 +148,20 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
   // Cada abertura começa do zero (ou da regra escolhida).
   useEffect(() => {
     if (!aberto) return;
-    setE(estadoInicial(regra, dataInicial));
+    setE(estadoInicial(regra, dataInicial, modo));
     setErro(null);
     setNovaCategoria(null);
-  }, [aberto, regra, dataInicial]);
+  }, [aberto, regra, dataInicial, modo]);
 
   const set = (patch: Partial<Estado>) => {
     setE((atual) => ({ ...atual, ...patch }));
     setErro(null);
   };
   const criando = modo !== 'editar';
-  const bloqueio = problema(e, hoje, criando);
-  const original = useMemo(() => JSON.stringify(estadoInicial(regra, dataInicial)), [regra, dataInicial]);
+  const mudarDia = modo === 'mudar-dia' && !!regra;
+  const deSempre = mudarDia ? regra : null;
+  const bloqueio = problema(e, hoje, criando, deSempre);
+  const original = useMemo(() => JSON.stringify(estadoInicial(regra, dataInicial, modo)), [regra, dataInicial, modo]);
   const semMudanca = modo === 'editar' && JSON.stringify(e) === original;
   const texto = e.texto.trim();
   // Mesmos alertas do MCP (dia fechado, vaga, reserva...): aparecem enquanto digita e não impedem salvar.
@@ -154,12 +183,32 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
   const outrosAlertas = alertas.filter((a) => a.tipo !== 'reservas');
   const dica = dicaDaCategoria(e.categoria);
 
+  // Toda semana: as próximas datas, para conferir antes de salvar.
+  const proximas = useMemo(
+    () =>
+      e.tipo === 'semanal' && e.dias.length
+        ? proximasDatas({ tipo: 'semanal', inicio: e.vigencia ? e.inicio || null : null, fim: e.vigencia ? e.fim || null : null, diasSemana: e.dias }, hoje, 4)
+        : [],
+    [e.tipo, e.dias, e.vigencia, e.inicio, e.fim, hoje]
+  );
+
+  // Um dia: o que mais vale nesse dia (sem a própria regra, na edição).
+  const doDia = useMemo(() => {
+    if (e.tipo !== 'data' || mudarDia || !dataValida(e.data)) return null;
+    const outras = regras.filter((r) => !(modo === 'editar' && r.id === regra?.id)).map(comoRegra);
+    const itens = resolverDia(outras, e.data, categorias).itens;
+    return {
+      noLugarDe: itens.find((i) => i.categoria === e.categoria && i.tipo !== 'data') ?? null,
+      outrasCategorias: itens.filter((i) => i.categoria !== e.categoria),
+    };
+  }, [e.tipo, e.data, e.categoria, mudarDia, regras, modo, regra?.id, categorias]);
+
   const enviar = () => {
     if (bloqueio) return setErro(bloqueio);
     if (semMudanca) return onFechar();
     salvar.mutate(operacao(e, modo, regra), {
       onSuccess: () => {
-        toast.success(modo === 'editar' ? 'Regra atualizada' : 'Regra criada');
+        toast.success(deSempre ? `Mudança salva só para ${rotuloDoDiaEscolhido.split(', ')[1] ?? 'este dia'}` : modo === 'editar' ? 'Regra atualizada' : 'Regra criada');
         onFechar();
       },
       onError: (err) => setErro(err instanceof Error ? err.message : 'Não foi possível salvar.'),
@@ -181,7 +230,14 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
     );
   };
 
-  const titulo = modo === 'editar' ? 'Editar regra' : modo === 'duplicar' ? 'Duplicar regra' : 'Nova regra';
+  const rotuloDoDiaEscolhido = dataValida(e.data) ? rotuloDoDia(e.data) : '';
+  const titulo = mudarDia
+    ? `Mudar só em ${rotuloDoDiaEscolhido.split(', ')[1] ?? ''}`
+    : modo === 'editar'
+      ? 'Editar regra'
+      : modo === 'duplicar'
+        ? 'Duplicar regra'
+        : 'Nova regra';
 
   return (
     <Dialog open={aberto} onOpenChange={(v) => !v && onFechar()}>
@@ -189,12 +245,31 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
         <DialogHeader className="space-y-1 border-b px-6 py-5 text-left">
           <DialogTitle className="text-xl">{titulo}</DialogTitle>
           <DialogDescription>
-            {modo === 'duplicar' ? 'Ajuste o dia ou a categoria da cópia.' : 'O que a IA conta ao cliente em cada data.'}
+            {deSempre
+              ? `Nos outros dias continua “${deSempre.textoCliente}” (${deSempre.quando}).`
+              : modo === 'duplicar'
+                ? 'Ajuste o dia ou a categoria da cópia.'
+                : 'O que a IA conta ao cliente em cada data.'}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-6 px-6 py-5">
+          {/* Mudar só neste dia: categoria e dia já escolhidos (só o texto muda). */}
+          {deSempre && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/30 px-4 py-3 text-sm">
+              <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', corDaCategoria(deSempre.categoria, categorias).etiqueta)}>
+                <span className={cn('h-1.5 w-1.5 rounded-full', corDaCategoria(deSempre.categoria, categorias).ponto)} />
+                {deSempre.nomeCategoria}
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                <CalendarDays className="h-3.5 w-3.5" />
+                Só em {rotuloDoDiaEscolhido}
+              </span>
+            </div>
+          )}
+
           {/* O que cabe aqui (e o que é do calendário de reservas). */}
+          {!deSempre && (
           <div className="space-y-1.5 rounded-xl border bg-muted/30 px-4 py-3 text-[13px] leading-snug">
             <p className="flex gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
@@ -217,8 +292,10 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
               </span>
             </p>
           </div>
+          )}
 
           {/* Categoria */}
+          {!deSempre && (
           <div className="space-y-2.5">
             <Rotulo>Categoria</Rotulo>
             <div className="flex flex-wrap gap-2">
@@ -279,8 +356,10 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
             </div>
             {dica && <p className="text-xs text-muted-foreground">{dica}</p>}
           </div>
+          )}
 
           {/* Quando vale */}
+          {!deSempre && (
           <div className="space-y-3">
             <Rotulo>Quando vale</Rotulo>
             <div role="radiogroup" aria-label="Quando vale" className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
@@ -310,6 +389,34 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
                   Dia
                 </Label>
                 <DateInputBR id="agenda-dia" value={e.data} min={criando ? hoje : undefined} onChange={(ev) => set({ data: ev.target.value })} />
+                {doDia?.noLugarDe && (
+                  <p className="mt-2 flex gap-2 text-xs text-muted-foreground">
+                    <Info className="mt-px h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      Neste dia, esta regra fica no lugar de “{doDia.noLugarDe.texto}”. Nos outros dias, a de sempre continua.
+                    </span>
+                  </p>
+                )}
+                {doDia && doDia.outrasCategorias.length > 0 && (
+                  <div role="status" className="mt-2 space-y-2 rounded-lg border border-sky-500/25 bg-sky-50/70 px-3.5 py-3 text-sm text-sky-950 dark:bg-sky-500/[0.07] dark:text-sky-100">
+                    <p className="leading-snug">
+                      Neste dia também aparece{' '}
+                      {doDia.outrasCategorias.map((i, n) => (
+                        <span key={i.categoria}>
+                          {n > 0 && (n === doDia.outrasCategorias.length - 1 ? ' e ' : ', ')}“{i.texto}” ({i.nomeCategoria})
+                        </span>
+                      ))}
+                      . Os textos aparecem juntos para o cliente. Se a ideia é trocar um deles, use a mesma categoria.
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {doDia.outrasCategorias.slice(0, 3).map((i) => (
+                        <Button key={i.categoria} type="button" variant="outline" size="sm" className="h-7 bg-background" onClick={() => set({ categoria: i.categoria })}>
+                          Usar {i.nomeCategoria}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -359,6 +466,11 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
                     Só durante um período
                   </Label>
                 </div>
+                {proximas.length > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    <span className="font-medium text-foreground/80">Próximas datas:</span> {proximas.map(dataCurta).join(', ')}…
+                  </p>
+                )}
                 {e.vigencia && (
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
@@ -378,10 +490,11 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
               </div>
             )}
           </div>
+          )}
 
           {/* Texto para o cliente */}
           <div className="space-y-2.5">
-            <Rotulo htmlFor="agenda-texto">Texto para o cliente</Rotulo>
+            <Rotulo htmlFor="agenda-texto">{deSempre ? 'O que a IA informa neste dia' : 'Texto para o cliente'}</Rotulo>
             <Textarea
               id="agenda-texto"
               rows={2}
@@ -478,7 +591,15 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, categorias
           </Button>
           <Button onClick={enviar} disabled={salvar.isPending}>
             {salvar.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {conflito ? (modo === 'editar' ? 'Salvar mesmo assim' : 'Criar mesmo assim') : modo === 'editar' ? 'Salvar' : 'Criar regra'}
+            {conflito
+              ? modo === 'editar'
+                ? 'Salvar mesmo assim'
+                : 'Criar mesmo assim'
+              : deSempre
+                ? 'Salvar mudança'
+                : modo === 'editar'
+                  ? 'Salvar'
+                  : 'Criar regra'}
           </Button>
         </DialogFooter>
       </DialogContent>

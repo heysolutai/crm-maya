@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     }
     const r = await alterarCategoria(
       auth.companyId,
-      { motivo: 'Alterado na tela Agenda da casa', simular: false, alteracao: parsed.data.alteracao },
+      { motivo: 'Alterado na tela Agenda da Casa', simular: false, alteracao: parsed.data.alteracao },
       'tela'
     )
     return NextResponse.json(r, { status: r.acao === 'criar' ? 201 : 200 })

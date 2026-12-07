@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { mcpListarFerramentas, type McpTool } from './mcp'
 import { NATIVE_TOOL_NAMES } from './native'
 import { decryptHeaders } from './secrets'
+import { comChaveDaPlataforma } from './reserve-maya-mcp'
 import { renderText, type TemplateVars } from './template'
 
 /**
@@ -81,7 +82,8 @@ export async function sincronizarMcp(integrationId: string): Promise<ResumoSyncM
   })
   if (!integracao || integracao.kind !== 'mcp') throw new Error('integracao MCP nao encontrada')
 
-  const ferramentas = await mcpListarFerramentas(integracao.baseUrl, cabecalhosMcp(integracao.headers))
+  // MCP do Reserve Maya com a chave da plataforma: a chave entra aqui, na hora (nunca fica gravada na conexão).
+  const ferramentas = await mcpListarFerramentas(integracao.baseUrl, await comChaveDaPlataforma(integracao, cabecalhosMcp(integracao.headers)))
 
   const [existentes, todosNomes] = await Promise.all([
     prisma.integrationTool.findMany({ where: { integrationId }, select: { id: true, path: true } }),

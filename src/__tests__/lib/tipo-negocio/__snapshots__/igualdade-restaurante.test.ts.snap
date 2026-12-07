@@ -43,9 +43,9 @@ exports[`restaurante: ferramentas nativas, funis e regras nao mudam ferramentas 
     },
     {
       "description": "Consulta a Agenda da casa: o que vale numa data (valor de entrada ou de rodízio, atração, DJ, banda, observação do dia). Informe a data que o cliente disse (data, AAAA-MM-DD) ou um período de até 60 dias (data_inicio e data_fim). Não serve para horário, vaga, dia fechado ou reserva: isso é do sistema de reservas.",
-      "help": "A IA consulta o que vale em cada data (entrada, rodízio, atração, DJ), cadastrado na Agenda da casa.",
+      "help": "A IA consulta o que vale em cada data (entrada, rodízio, atração, DJ), cadastrado na Agenda da Casa.",
       "isWrite": false,
-      "label": "Consultar a Agenda da casa",
+      "label": "Consultar a Agenda da Casa",
       "name": "consultar_agenda",
       "parameters": [
         {
@@ -1079,6 +1079,7 @@ Regra de ouro: horário livre, reserva, evento, cardápio, preço e regra da cas
   quarta-feira 27/01 = 2027-01-27
   quinta-feira 28/01 = 2027-01-28
   sexta-feira 29/01 = 2027-01-29
+- Se o cliente disser um dia da semana e uma data que não batem no calendário (ex.: "terça, dia 16" e o dia 16 cai em outro dia da semana), pergunte qual dos dois ele quis antes de chamar qualquer ferramenta.
 - Cliente: Maria Souza
 - Primeiro nome do cliente (é o que entra no {nome} da saudação): Maria
 - Esta é a sua primeira resposta nesta conversa: se o texto acima tiver uma saudação inicial, comece por ela.
@@ -1186,7 +1187,7 @@ exports[`restaurante: o que a IA recebe nao muda B) Catalogo HTTP + todas as nat
       "source": "native",
     },
     {
-      "label": "Consultar a Agenda da casa",
+      "label": "Consultar a Agenda da Casa",
       "name": "consultar_agenda",
       "roteiro": null,
       "source": "native",
@@ -1726,6 +1727,7 @@ Datas:
   quarta-feira 27/01 = 2027-01-27
   quinta-feira 28/01 = 2027-01-28
   sexta-feira 29/01 = 2027-01-29
+- Se o cliente disser um dia da semana e uma data que não batem no calendário (ex.: "terça, dia 16" e o dia 16 cai em outro dia da semana), pergunte qual dos dois ele quis antes de chamar qualquer ferramenta.
 - Cliente: Maria Souza
 - Primeiro nome do cliente (é o que entra no {nome} da saudação): Maria
 - Esta é a sua primeira resposta nesta conversa: se o texto acima tiver uma saudação inicial, comece por ela.
@@ -2131,6 +2133,7 @@ Regra de ouro: horário livre, reserva, evento, cardápio, preço e regra da cas
   quarta-feira 27/01 = 2027-01-27
   quinta-feira 28/01 = 2027-01-28
   sexta-feira 29/01 = 2027-01-29
+- Se o cliente disser um dia da semana e uma data que não batem no calendário (ex.: "terça, dia 16" e o dia 16 cai em outro dia da semana), pergunte qual dos dois ele quis antes de chamar qualquer ferramenta.
 - Cliente: Maria Souza
 - Primeiro nome do cliente (é o que entra no {nome} da saudação): Maria
 - Esta é a sua primeira resposta nesta conversa: se o texto acima tiver uma saudação inicial, comece por ela.
@@ -2839,6 +2842,7 @@ Regra de ouro: horário livre, reserva, evento, cardápio, preço e regra da cas
   quarta-feira 27/01 = 2027-01-27
   quinta-feira 28/01 = 2027-01-28
   sexta-feira 29/01 = 2027-01-29
+- Se o cliente disser um dia da semana e uma data que não batem no calendário (ex.: "terça, dia 16" e o dia 16 cai em outro dia da semana), pergunte qual dos dois ele quis antes de chamar qualquer ferramenta.
 - Cliente: Maria Souza
 - Primeiro nome do cliente (é o que entra no {nome} da saudação): Maria
 - Esta é a sua primeira resposta nesta conversa: se o texto acima tiver uma saudação inicial, comece por ela.
@@ -3043,6 +3047,7 @@ exports[`restaurante: o que a IA recebe nao muda E) Nenhuma nativa ligada 1`] = 
   quarta-feira 27/01 = 2027-01-27
   quinta-feira 28/01 = 2027-01-28
   sexta-feira 29/01 = 2027-01-29
+- Se o cliente disser um dia da semana e uma data que não batem no calendário (ex.: "terça, dia 16" e o dia 16 cai em outro dia da semana), pergunte qual dos dois ele quis antes de chamar qualquer ferramenta.
 - Cliente: Maria Souza
 - Primeiro nome do cliente (é o que entra no {nome} da saudação): Maria
 - Esta é a sua primeira resposta nesta conversa: se o texto acima tiver uma saudação inicial, comece por ela.
@@ -3274,6 +3279,7 @@ Regra de ouro: horário livre, reserva, evento, cardápio, preço e regra da cas
   quarta-feira 27/01 = 2027-01-27
   quinta-feira 28/01 = 2027-01-28
   sexta-feira 29/01 = 2027-01-29
+- Se o cliente disser um dia da semana e uma data que não batem no calendário (ex.: "terça, dia 16" e o dia 16 cai em outro dia da semana), pergunte qual dos dois ele quis antes de chamar qualquer ferramenta.
 - Cliente: Maria Souza
 - Primeiro nome do cliente (é o que entra no {nome} da saudação): Maria
 - Esta é a sua primeira resposta nesta conversa: se o texto acima tiver uma saudação inicial, comece por ela.
@@ -3578,6 +3584,7 @@ Regra de ouro: horário livre, reserva, evento, cardápio, preço e regra da cas
   quarta-feira 27/01 = 2027-01-27
   quinta-feira 28/01 = 2027-01-28
   sexta-feira 29/01 = 2027-01-29
+- Se o cliente disser um dia da semana e uma data que não batem no calendário (ex.: "terça, dia 16" e o dia 16 cai em outro dia da semana), pergunte qual dos dois ele quis antes de chamar qualquer ferramenta.
 - Cliente: Maria Souza
 - Primeiro nome do cliente (é o que entra no {nome} da saudação): Maria
 - Esta é a sua primeira resposta nesta conversa: se o texto acima tiver uma saudação inicial, comece por ela.
@@ -3720,6 +3727,7 @@ exports[`restaurante: o que a IA recebe nao muda prompt: variacoes do contexto e
   quarta-feira 27/01 = 2027-01-27
   quinta-feira 28/01 = 2027-01-28
   sexta-feira 29/01 = 2027-01-29
+- Se o cliente disser um dia da semana e uma data que não batem no calendário (ex.: "terça, dia 16" e o dia 16 cai em outro dia da semana), pergunte qual dos dois ele quis antes de chamar qualquer ferramenta.
 - Cliente: Ana
 - Primeiro nome do cliente (é o que entra no {nome} da saudação): Ana
 - O restaurante enviou a este cliente, em 29/11, uma pesquisa de avaliação da visita, e ela ficou sem resposta (as perguntas estão no histórico). Se ele estiver respondendo a ela agora (nota, elogio ou reclamação da visita), chame registrar_avaliacao com a nota de 1 a 5 que ele deu e o comentário com as palavras dele, e responda como a ferramenta indicar. Se ele não disse a nota, pergunte uma vez, de 1 a 5. Se ele falar de outro assunto, atenda normalmente e não puxe a pesquisa.",
@@ -3803,6 +3811,7 @@ exports[`restaurante: o que a IA recebe nao muda prompt: variacoes do contexto e
   quarta-feira 27/01 = 2027-01-27
   quinta-feira 28/01 = 2027-01-28
   sexta-feira 29/01 = 2027-01-29
+- Se o cliente disser um dia da semana e uma data que não batem no calendário (ex.: "terça, dia 16" e o dia 16 cai em outro dia da semana), pergunte qual dos dois ele quis antes de chamar qualquer ferramenta.
 - Cliente: Ana
 - Primeiro nome do cliente (é o que entra no {nome} da saudação): Ana",
     "ferramentas": "",
@@ -3885,6 +3894,7 @@ exports[`restaurante: o que a IA recebe nao muda prompt: variacoes do contexto e
   quarta-feira 27/01 = 2027-01-27
   quinta-feira 28/01 = 2027-01-28
   sexta-feira 29/01 = 2027-01-29
+- Se o cliente disser um dia da semana e uma data que não batem no calendário (ex.: "terça, dia 16" e o dia 16 cai em outro dia da semana), pergunte qual dos dois ele quis antes de chamar qualquer ferramenta.
 - Cliente: João
 - Primeiro nome do cliente (é o que entra no {nome} da saudação): João
 - Você já respondeu este cliente nesta conversa: não repita a saudação nem se apresente de novo.",
@@ -3968,6 +3978,7 @@ exports[`restaurante: o que a IA recebe nao muda prompt: variacoes do contexto e
   quarta-feira 27/01 = 2027-01-27
   quinta-feira 28/01 = 2027-01-28
   sexta-feira 29/01 = 2027-01-29
+- Se o cliente disser um dia da semana e uma data que não batem no calendário (ex.: "terça, dia 16" e o dia 16 cai em outro dia da semana), pergunte qual dos dois ele quis antes de chamar qualquer ferramenta.
 - Cliente: nome não informado
 - Primeiro nome do cliente: não informado. Na saudação, tire o {nome} e ajuste a frase; não invente nome nem use "cliente".",
     "ferramentas": "",
@@ -4050,6 +4061,7 @@ exports[`restaurante: o que a IA recebe nao muda prompt: variacoes do contexto e
   quarta-feira 27/01 = 2027-01-27
   quinta-feira 28/01 = 2027-01-28
   sexta-feira 29/01 = 2027-01-29
+- Se o cliente disser um dia da semana e uma data que não batem no calendário (ex.: "terça, dia 16" e o dia 16 cai em outro dia da semana), pergunte qual dos dois ele quis antes de chamar qualquer ferramenta.
 - Cliente: nome não informado
 - Primeiro nome do cliente: não informado. Na saudação, tire o {nome} e ajuste a frase; não invente nome nem use "cliente".",
     "ferramentas": "",

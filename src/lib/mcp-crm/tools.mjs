@@ -1057,8 +1057,11 @@ registrar(
           `PRÉVIA — nada foi gravado. Agente "${agente.nome}": ${mudancas.length} campo(s) mudam.`,
           ...mudancas,
           `Texto da IA: ${r.tamanhoAntes} → ${r.tamanhoDepois} caracteres.`,
+          r.avisoAgenda ? `⚠ Agenda: ${r.avisoAgenda}` : null,
           'Mostre esta prévia para aprovação. Para gravar, repita a mesma chamada com aplicar=true.',
-        ].join('\n')
+        ]
+          .filter(Boolean)
+          .join('\n')
       );
     }
     return texto(
@@ -1068,7 +1071,10 @@ registrar(
         `Texto da IA: ${r.tamanhoAntes} → ${r.tamanhoDepois} caracteres. Versão nova: ${r.versao}.`,
         'Vale a partir da próxima resposta da IA.',
         `Para desfazer: restaurar_prompt com agente_id=${agente.id}, versao=${r.versao}, voltar_para=1.`,
-      ].join('\n')
+        r.avisoAgenda ? `⚠ Agenda: ${r.avisoAgenda}` : null,
+      ]
+        .filter(Boolean)
+        .join('\n')
     );
   },
   { escreve: true }
@@ -1124,8 +1130,11 @@ registrar(
             ? `Trecho que sai:\n${corta(trocar, 3000)}\n\nTrecho que entra:\n${corta(por || '(remove o trecho)', 3000)}`
             : 'O texto inteiro é substituído pelo prompt_novo enviado.',
           `Tamanho: ${r.tamanhoAntes} → ${r.tamanhoDepois} caracteres.`,
+          r.avisoAgenda ? `⚠ Agenda: ${r.avisoAgenda}` : null,
           'Mostre esta prévia para aprovação. Para gravar, repita a mesma chamada com aplicar=true.',
-        ].join('\n')
+        ]
+          .filter(Boolean)
+          .join('\n')
       );
     }
     return texto(
@@ -1134,7 +1143,10 @@ registrar(
         `Tamanho: ${r.tamanhoAntes} → ${r.tamanhoDepois} caracteres. Versao nova: ${r.versao}.`,
         'Vale a partir da proxima resposta da IA.',
         `Pra desfazer: restaurar_prompt com agente_id=${agente.id}, versao=${r.versao}, voltar_para=1.`,
-      ].join('\n')
+        r.avisoAgenda ? `⚠ Agenda: ${r.avisoAgenda}` : null,
+      ]
+        .filter(Boolean)
+        .join('\n')
     );
   },
   { escreve: true }
@@ -1259,7 +1271,7 @@ registrar(
           ? { acao, id, versao, pergunta, resposta, categoria, palavras_chave, ativa }
           : { acao, id, versao };
     const r = await api('/api/mcp-config/faq', {}, { metodo: 'POST', corpo: { motivo, simular: !aplicar, alteracao } });
-    return texto(relatorioDaAlteracao(r));
+    return texto([relatorioDaAlteracao(r), r.avisoAgenda ? `⚠ Agenda: ${r.avisoAgenda}` : null].filter(Boolean).join('\n\n'));
   },
   { escreve: true, soAdmin: true }
 );
@@ -1267,10 +1279,15 @@ registrar(
 // ─── Agenda da casa ──────────────────────────────────────────
 
 /** "Entrada, toda sexta → "R$ 30 por pessoa"" de um passo/regra da agenda. */
+/** Regra de data sem texto = "Não vale neste dia" (v1.98). */
+const NAO_VALE = 'NÃO VALE NESTE DIA (a regra de sempre desta categoria não vale nessa data)';
+const ehNaoVale = (f) => f.tipo === 'data' && !String(f.textoCliente ?? '').trim();
+
 function resumoDaRegra(f, quando) {
   if (!f) return '';
   const nota = f.notaInterna ? ` | nota interna: ${f.notaInterna}` : '';
-  return `${f.categoria}, ${quando || f.tipo} → "${f.textoCliente}"${f.ativa === false ? ' (DESATIVADA)' : ''}${nota}`;
+  const oQue = ehNaoVale(f) ? NAO_VALE : `"${f.textoCliente}"`;
+  return `${f.categoria}, ${quando || f.tipo} → ${oQue}${f.ativa === false ? ' (DESATIVADA)' : ''}${nota}`;
 }
 
 registrar(
@@ -1297,7 +1314,7 @@ registrar(
     const linhas = itens.map((g) =>
       [
         `- id: ${g.id} | versao: ${g.versao} | ${g.nomeCategoria} | ${g.quando}${g.ativa ? '' : ' | DESATIVADA'}${g.vencida ? ' | VENCIDA' : ''}`,
-        `  texto para o cliente: ${g.textoCliente}`,
+        ehNaoVale(g) ? `  ${NAO_VALE}` : `  texto para o cliente: ${g.textoCliente}`,
         g.notaInterna ? `  nota interna (a IA não conta): ${g.notaInterna}` : null,
       ]
         .filter(Boolean)
@@ -1353,7 +1370,10 @@ registrar(
       'todas são conferidas juntas e gravadas juntas, ou nenhuma. Regra: categoria + quando vale (tipo "data" ' +
       'com data; "periodo" com inicio e fim; "semanal" com dias_semana e vigência opcional inicio/fim) + ' +
       'texto_cliente (só o valor ou a atração) + nota_interna opcional. NUNCA horário, vaga, dia fechado ou ' +
-      'reserva (isso é do Reserve Maya). Conflito na mesma categoria e no mesmo tipo é recusado. Sem ' +
+      'reserva (isso é do Reserve Maya). Conflito na mesma categoria e no mesmo tipo é recusado. ' +
+      'Mudança SÓ NUM DIA de uma regra de sempre (toda semana ou período): tipo "data" na MESMA categoria ' +
+      '(vale só nesse dia, no lugar dela; nas outras datas a de sempre continua). Para a regra de sempre não ' +
+      'valer num dia: tipo "data", mesma categoria, nao_vale=true e sem texto. Remover essa regra de data volta ao normal. Sem ' +
       'aplicar=true devolve a prévia, com os avisos de cada regra; gravar com aviso exige ' +
       'confirmar_avisos=true (mostre os avisos ao André antes). Editar e remover exigem id e versao de listar_agenda.',
     inputSchema: {
@@ -1369,9 +1389,13 @@ registrar(
             inicio: z.string().nullable().optional().describe('periodo: início. semanal: início da vigência (opcional).'),
             fim: z.string().nullable().optional().describe('periodo: fim. semanal: fim da vigência (opcional).'),
             dias_semana: z.array(z.string()).optional().describe('semanal: ["sexta", "sábado"].'),
-            texto_cliente: z.string().optional().describe('criar (obrigatório) / editar: o que a IA fala, exatamente como o dono escreveu.'),
+            texto_cliente: z.string().optional().describe('criar (obrigatório, menos com nao_vale) / editar: o que a IA fala, exatamente como o dono escreveu.'),
             nota_interna: z.string().nullable().optional().describe('A IA sabe, mas não conta ao cliente. null limpa.'),
             ativa: z.boolean().optional().describe('false = desativa sem remover.'),
+            nao_vale: z
+              .boolean()
+              .optional()
+              .describe('Só tipo data: true = "Não vale neste dia" (sem texto). A regra de sempre da mesma categoria não vale nessa data e a IA não recebe nada dela nesse dia.'),
           })
         )
         .min(1)

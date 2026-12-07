@@ -1,20 +1,20 @@
 'use client';
 
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { Asterisk, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
-import type { Categoria, DiaDaAgenda } from '@/hooks/useAgenda';
+import type { Categoria, DiaDoCalendario } from '@/hooks/useAgenda';
 import { corDaCategoria, DIAS_CURTOS, nomeDoMes, somarMeses } from './visual';
 
 interface Props {
   mes: string;
   mesAtual: string;
   hoje: string;
-  dias: DiaDaAgenda[] | null;
+  dias: DiaDoCalendario[] | null;
   categorias: Categoria[];
   onMes: (mes: string) => void;
-  onDia: (dia: DiaDaAgenda) => void;
+  onDia: (dia: DiaDoCalendario) => void;
 }
 
 /** Itens que cabem na célula antes do "+N". */
@@ -25,6 +25,7 @@ const MESES_A_FRENTE = 18;
 /**
  * Calendário do mês: cada dia mostra o que a IA informa naquele dia, já
  * resolvido (a regra que vale). Dias passados ficam apagados e sem conteúdo.
+ * Dia com mudança "só neste dia" ganha a marca ✱ (v1.98).
  */
 export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, onDia }: Props) {
   const primeiroDiaDaSemana = new Date(`${mes}-01T12:00:00Z`).getUTCDay();
@@ -33,6 +34,7 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
   const usadas = new Set((dias ?? []).flatMap((d) => d.itens.map((i) => i.categoria)));
   const legenda = categorias.filter((c) => usadas.has(c.chave));
   const comProgramacao = (dias ?? []).filter((d) => d.data >= hoje && d.itens.length > 0).length;
+  const temMudanca = (dias ?? []).some((d) => d.data >= hoje && d.excecoes.length > 0);
 
   return (
     <div className="space-y-3">
@@ -104,13 +106,14 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
                 const ehHoje = dia.data === hoje;
                 const numero = Number(dia.data.slice(8));
                 const extras = dia.itens.length - MAX_NA_CELULA;
+                const mudou = !passado && dia.excecoes.length > 0;
                 return (
                   <button
                     key={dia.data}
                     type="button"
                     disabled={passado}
                     onClick={() => onDia(dia)}
-                    aria-label={`${dia.rotulo}${dia.itens.length ? `: ${dia.itens.map((i) => i.texto).join(', ')}` : ', sem programação'}`}
+                    aria-label={`${dia.rotulo}${dia.itens.length ? `: ${dia.itens.map((i) => i.texto).join(', ')}` : ', sem programação'}${mudou ? ' (com mudança só neste dia)' : ''}`}
                     className={cn(
                       'group relative flex min-h-[64px] flex-col gap-1.5 p-1.5 text-left transition-colors sm:min-h-[112px] sm:p-2',
                       'focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
@@ -134,7 +137,12 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
                       >
                         {numero}
                       </span>
-                      {!passado && (
+                      {mudou && (
+                        <span title="Mudança só neste dia" className="grid h-5 w-5 place-items-center rounded-full bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+                          <Asterisk className="h-3.5 w-3.5" aria-hidden />
+                        </span>
+                      )}
+                      {!passado && !mudou && (
                         <Plus
                           className="hidden h-3.5 w-3.5 text-muted-foreground/70 opacity-0 transition-opacity group-hover:opacity-100 sm:block"
                           aria-hidden
@@ -179,7 +187,7 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
         </div>
       </div>
 
-      {legenda.length > 0 && (
+      {(legenda.length > 0 || temMudanca) && (
         <div className="flex flex-wrap items-center gap-1.5">
           {legenda.map((c) => (
             <span
@@ -190,6 +198,12 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
               {c.nome}
             </span>
           ))}
+          {temMudanca && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-medium text-amber-900 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/15 dark:text-amber-200">
+              <Asterisk className="h-3 w-3" aria-hidden />
+              Mudança só neste dia
+            </span>
+          )}
         </div>
       )}
     </div>

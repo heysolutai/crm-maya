@@ -142,6 +142,23 @@ export const KNOWN_SETTINGS = [
     isSecret: true,
     placeholder: 'sk-...',
   },
+  // ===== MCP do Reserve Maya (v1.98): uma vez aqui, cada WhatsApp liga num clique =====
+  {
+    key: 'reserve_maya_mcp_url',
+    label: 'Reserve Maya: endereço do MCP',
+    description:
+      'Endereço do servidor MCP do Reserve Maya. Com ele e a chave abaixo, cada WhatsApp liga o MCP num clique em Agente de IA > Ferramentas > Servidor MCP ("Usar o MCP do Reserve Maya"), sem colar chave.',
+    isSecret: false,
+    placeholder: 'https://.../mcp',
+  },
+  {
+    key: 'reserve_maya_mcp_token',
+    label: 'Reserve Maya: chave do MCP',
+    description:
+      'Chave de acesso do MCP do Reserve Maya (vai como Authorization: Bearer). Nunca é copiada para as conexões: trocar aqui vale na hora para todos os WhatsApps que usam a chave da plataforma.',
+    isSecret: true,
+    placeholder: 'Cole a chave do MCP do Reserve Maya',
+  },
   // ===== Storage de midia/arquivos (Backblaze B2 / S3) =====
   {
     key: 'b2_endpoint',
