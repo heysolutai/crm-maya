@@ -342,23 +342,32 @@ function notasDoDia(dia: DiaDaAgenda): string[] {
   return dia.itens.map((i) => i.notaInterna?.trim()).filter((n): n is string => !!n)
 }
 
+/**
+ * Palavras de bastidor que o cliente nao ouve (v1.97: a IA disse "nao ha
+ * programacao especial cadastrada"). Vai nas duas respostas: com e sem itens.
+ */
+const SEM_BASTIDORES = 'Não fale em agenda, cadastro, cadastrada, registrada ou sistema.'
+
 /** Como a IA usa os itens: abertura dela, conteudo fiel, sem rotulo. */
 const COMO_INFORMAR =
   'Só o começo da resposta é seu: uma frase curta e natural, ligada ao que o cliente perguntou (ex.: "Na sexta, 27/11, ..."). ' +
   'O texto de cada item vai completo e fiel: nomes, valores, horários e condições exatamente como estão, sem resumir, arredondar, juntar com outra informação nem acrescentar nada. ' +
-  'Não copie o nome da categoria como rótulo (ex.: "Atração / DJ:") nem fale em "agenda" ou "cadastro"; use a categoria só para a frase fazer sentido (ex.: "a entrada é R$ 30,00 por pessoa").'
+  'Não copie o nome da categoria como rótulo (ex.: "Atração / DJ:"); use a categoria só para a frase fazer sentido (ex.: "a entrada é R$ 30,00 por pessoa"). ' +
+  SEM_BASTIDORES
 
 /**
  * Dia sem item. A frase depende do que o cliente perguntou: programacao ->
- * "nao ha programacao especial", sem afirmar que nao havera; valor ou regra da
- * casa -> base de conhecimento (e o texto do agente, para quem ainda tem preco
- * la), sem falar de programacao.
+ * "nao temos programacao especial nesse dia", sem afirmar que nao havera;
+ * valor ou regra da casa -> base de conhecimento (e o texto do agente, para
+ * quem ainda tem preco la), sem falar de programacao. `nesse`: "nesse dia",
+ * "nesses dias" ou "nesse período", para a frase modelo.
  */
-function semProgramacao(quando: string): string {
+function semProgramacao(quando: string, nesse: string): string {
   return (
     `Não há programação especial para ${quando}. ` +
-    'Se o cliente perguntou da programação (atração, DJ, o que tem no dia), diga isso, sem afirmar que não haverá atração, DJ ou cobrança. ' +
-    'Se perguntou de um valor ou regra da casa (entrada, rolha, couvert, taxa...), não fale de programação: busque na base de conhecimento (buscar_conhecimento) e responda com o que vier; se não vier, use os dados do restaurante no texto do agente, se houver. Não invente valores.'
+    `Se o cliente perguntou da programação (atração, DJ, o que tem no dia), diga só isso, numa frase simples como "Não temos programação especial ${nesse}.", sem afirmar que não haverá atração, DJ ou cobrança. ` +
+    'Se perguntou de um valor ou regra da casa (entrada, rolha, couvert, taxa...), não fale de programação: busque na base de conhecimento (buscar_conhecimento) e responda com o que vier; se não vier, use os dados do restaurante no texto do agente, se houver. Não invente valores. ' +
+    SEM_BASTIDORES
   )
 }
 
@@ -385,7 +394,9 @@ export function respostaDaConsulta(dias: DiaDaAgenda[]): string {
       ]
         .filter(Boolean)
         .join(' ')
-    : semProgramacao(dias.length === 1 ? dias[0].rotulo : 'estes dias')
+    : dias.length === 1
+      ? semProgramacao(dias[0].rotulo, 'nesse dia')
+      : semProgramacao('estes dias', 'nesses dias')
   return JSON.stringify({
     dias: dias.map((d) => ({
       date: d.data,
@@ -408,7 +419,7 @@ function respostaDoPeriodoLongo(dias: DiaDaAgenda[]): string {
   const ultimo = dias[dias.length - 1]
   const periodo = `de ${primeiro.rotulo} a ${ultimo.rotulo}`
   const comAlgo = dias.filter((d) => d.itens.length)
-  if (!comAlgo.length) return semProgramacao(`o período ${periodo}`)
+  if (!comAlgo.length) return semProgramacao(`o período ${periodo}`, 'nesse período')
   const vazios = dias.length - comAlgo.length
   const instrucao = [
     `Período ${periodo}: em "dias" estão só as datas com programação.`,

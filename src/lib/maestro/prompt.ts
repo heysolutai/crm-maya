@@ -18,7 +18,7 @@ import { linhaDeEmoji, linhaDeMensagens, secaoPersonalidade } from '@/lib/person
  *      dizer que fez algo que a ferramenta nao confirmou);
  *   3. roteiro das ferramentas ligadas pro restaurante (buildCapabilitiesPrompt
  *      -> src/lib/ai-tools/roteiro.ts): quando e como usar cada uma;
- *   4. contexto do atendimento: data/hora, calendario dos proximos 14 dias,
+ *   4. contexto do atendimento: data/hora, calendario dos proximos 60 dias,
  *      cliente, codigo da conversa.
  *
  * NUNCA entram aqui: restaurant_id, telefone, ids do banco, chaves. O executor
@@ -76,10 +76,18 @@ function partesData(agora: Date): { data: string; hora: string; iso: string; ama
 }
 
 /**
- * Proximos 14 dias com dia da semana e a data no formato das ferramentas:
- * "sábado", "sexta que vem" viram a data certa sem o modelo fazer conta.
+ * Dias do calendario do contexto (v1.97: era 14). Cobre o periodo que a Agenda
+ * aceita (MAX_DIAS_CONSULTA) e a virada do ano: "22 de janeiro" ja vem com o
+ * ano certo, sem o modelo adivinhar.
  */
-export function calendarioProximosDias(agora: Date, dias = 14): string[] {
+export const DIAS_CALENDARIO = 60
+
+/**
+ * Proximos dias com dia da semana e a data no formato das ferramentas:
+ * "sábado", "sexta que vem", "dia 22 de janeiro" viram a data certa sem o
+ * modelo fazer conta.
+ */
+export function calendarioProximosDias(agora: Date, dias = DIAS_CALENDARIO): string[] {
   const linhas: string[] = []
   for (let i = 0; i < dias; i++) {
     const d = new Date(agora.getTime() + i * 24 * 60 * 60 * 1000)

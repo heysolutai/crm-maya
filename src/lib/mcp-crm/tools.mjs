@@ -780,12 +780,12 @@ registrar(
         secao('3. FERRAMENTAS E ENCAMINHAMENTOS', 'montado sozinho das ferramentas ligadas e das regras de encaminhamento', partes.ferramentas),
         secao('4. CONTEXTO DO ATENDIMENTO', 'preenchido a cada conversa; aqui, exemplo de primeira resposta', partes.contexto),
         p.negocio === 'comercial'
-          ? 'DADOS QUE ENTRAM SOZINHOS a cada conversa: data e hora atuais (São Paulo), calendário dos próximos 14 dias, ' +
+          ? 'DADOS QUE ENTRAM SOZINHOS a cada conversa: data e hora atuais (São Paulo), calendário dos próximos 60 dias, ' +
             'primeiro nome do lead, se é a primeira resposta (decide a saudação) e o código da conversa. O telefone do ' +
             'lead não entra no texto: vai direto para as ferramentas. Dúvidas sobre a empresa: base de conhecimento. ' +
             'Quando registrar o interesse, qualificar, encaminhar ao especialista e transferir: o roteiro da parte 3, ' +
             'montado da qualificação (ver_qualificacao) e das regras (listar_regras).'
-          : 'DADOS QUE ENTRAM SOZINHOS a cada conversa: data e hora atuais (São Paulo), calendário dos próximos 14 dias, ' +
+          : 'DADOS QUE ENTRAM SOZINHOS a cada conversa: data e hora atuais (São Paulo), calendário dos próximos 60 dias, ' +
             'primeiro nome do cliente, se é a primeira resposta (decide a saudação) e o código da conversa. O telefone do ' +
             'cliente não entra no texto: vai direto para as ferramentas de reserva. Horários, turnos, limites e eventos ' +
             'do Reserve Maya são consultados na hora, pelas ferramentas. Endereço: a IA consulta o Reserve Maya primeiro e, ' +
