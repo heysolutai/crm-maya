@@ -13,7 +13,19 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { useAlterarAgenda, useAlterarCategoria, type Categoria, type OperacaoAgenda, type RegraDaTela, type TipoRegra } from '@/hooks/useAgenda';
-import { alertasDaRegra, dataValida, diaDaSemana, LINK_RESERVE_MAYA, proximasDatas, resolverDia, rotuloDoDia, type RegraAgenda } from '@/lib/agenda/regras';
+import {
+  alertasDaRegra,
+  dataValida,
+  diaDaSemana,
+  LINK_RESERVE_MAYA,
+  proximasDatas,
+  regrasEmConflito,
+  resolverDia,
+  rotuloDoDia,
+  sugerirAssunto,
+  type RegraAgenda,
+} from '@/lib/agenda/regras';
+import { Input } from '@/components/ui/input';
 import { corDaCategoria, DIAS_CURTOS, DIAS_LETRA, DIAS_NOME, dicaDaCategoria, exemploDoTexto } from './visual';
 
 /** mudar-dia (v1.98): a regra de sempre muda só numa data (categoria e dia já escolhidos). */
@@ -31,6 +43,8 @@ interface Props {
   categorias: Categoria[];
   hoje: string;
   onFechar: () => void;
+  /** v1.104: no choque de assunto, "É o mesmo assunto? Editar a regra existente". */
+  onEditarRegra?: (regra: RegraDaTela) => void;
 }
 
 interface Estado {
@@ -140,10 +154,12 @@ function Rotulo({ children, htmlFor }: { children: ReactNode; htmlFor?: string }
   );
 }
 
-export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, categorias, hoje, onFechar }: Props) {
+export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, categorias, hoje, onFechar, onEditarRegra }: Props) {
   const [e, setE] = useState<Estado>(() => estadoInicial(regra, dataInicial, modo));
   const [erro, setErro] = useState<string | null>(null);
   const [novaCategoria, setNovaCategoria] = useState<string | null>(null);
+  /** Nome do assunto novo no choque (null = a sugestão tirada do texto). */
+  const [nomeAssunto, setNomeAssunto] = useState<string | null>(null);
   const salvar = useAlterarAgenda();
   const criarCategoria = useAlterarCategoria();
 
@@ -153,6 +169,7 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, ca
     setE(estadoInicial(regra, dataInicial, modo));
     setErro(null);
     setNovaCategoria(null);
+    setNomeAssunto(null);
   }, [aberto, regra, dataInicial, modo]);
 
   const set = (patch: Partial<Estado>) => {
@@ -184,7 +201,32 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, ca
     !!e.texto.trim() &&
     (modo !== 'editar' || !regra || regra.tipo !== 'data' || e.data !== (regra.inicio ?? '') || e.texto.trim() !== regra.textoCliente.trim() || !regra.ativa);
   const fraseFechado = `Este dia está fechado no Reserve Maya${diaRM?.motivo ? ` (${diaRM.motivo})` : ''}. Para cadastrar programação, abra o dia lá primeiro.`;
-  const bloqueio = problema(e, hoje, criando, deSempre) ?? (fechadoNoRM && programacaoNova ? fraseFechado : null);
+  // v1.104: choque de assunto (a mesma conta do servidor, feita aqui antes de salvar).
+  // Cada assunto tem uma resposta por dia: a saída é um assunto próprio, em um clique.
+  const choque = useMemo(() => {
+    if (mudarDia || !e.ativa || !e.texto.trim() || !e.categoria) return null;
+    const nova = {
+      id: modo === 'editar' ? regra?.id : undefined,
+      categoria: e.categoria,
+      tipo: e.tipo,
+      inicio: e.tipo === 'data' ? e.data || null : e.tipo === 'periodo' ? e.inicio || null : e.vigencia ? e.inicio || null : null,
+      fim: e.tipo === 'periodo' ? e.fim || null : e.tipo === 'semanal' && e.vigencia ? e.fim || null : null,
+      diasSemana: e.tipo === 'semanal' ? e.dias : [],
+      textoCliente: e.texto,
+      notaInterna: null,
+      ativa: true,
+    };
+    const [primeira] = regrasEmConflito(nova, regras.map(comoRegra));
+    return primeira ? regras.find((r) => r.id === primeira.id) ?? null : null;
+  }, [mudarDia, e, modo, regra?.id, regras]);
+  const sugestaoDeAssunto = sugerirAssunto(e.texto);
+  const nomeDoAssuntoNovo = (nomeAssunto ?? sugestaoDeAssunto).trim();
+  const nomeDoAssuntoAtual = categorias.find((c) => c.chave === e.categoria)?.nome ?? e.categoria;
+
+  const bloqueio =
+    problema(e, hoje, criando, deSempre) ??
+    (fechadoNoRM && programacaoNova ? fraseFechado : null) ??
+    (choque ? 'Esse assunto já tem uma regra nesses dias. Salve num assunto próprio ou edite a regra existente.' : null);
   const original = useMemo(() => JSON.stringify(estadoInicial(regra, dataInicial, modo)), [regra, dataInicial, modo]);
   const semMudanca = modo === 'editar' && JSON.stringify(e) === original;
   const texto = e.texto.trim();
@@ -249,7 +291,31 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, ca
           set({ categoria: r.chave });
           setNovaCategoria(null);
         },
-        onError: (err) => toast.error(err instanceof Error ? err.message : 'Não foi possível criar a categoria.'),
+        onError: (err) => toast.error(err instanceof Error ? err.message : 'Não foi possível criar o assunto.'),
+      }
+    );
+  };
+
+  // v1.104: choque de assunto -> cria o assunto novo e já salva a regra nele.
+  const criarAssuntoESalvar = () => {
+    const nome = nomeDoAssuntoNovo;
+    if (nome.length < 2) return setErro('Dê um nome ao assunto novo (pelo menos 2 letras).');
+    const semChoque = problema(e, hoje, criando, deSempre) ?? (fechadoNoRM && programacaoNova ? fraseFechado : null);
+    if (semChoque) return setErro(semChoque);
+    criarCategoria.mutate(
+      { acao: 'criar', nome },
+      {
+        onSuccess: (r) => {
+          set({ categoria: r.chave });
+          salvar.mutate(operacao({ ...e, categoria: r.chave }, modo, regra), {
+            onSuccess: () => {
+              toast.success(`Salvo no assunto “${nome}”`);
+              onFechar();
+            },
+            onError: (err) => setErro(err instanceof Error ? err.message : 'Não foi possível salvar.'),
+          });
+        },
+        onError: (err) => setErro(err instanceof Error ? err.message : 'Não foi possível criar o assunto.'),
       }
     );
   };
@@ -338,10 +404,10 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, ca
           </div>
           )}
 
-          {/* Categoria */}
+          {/* Assunto (no código: categoria). v1.104: "Assunto" deixa claro que é uma resposta por dia. */}
           {!deSempre && (
           <div className="space-y-2.5">
-            <Rotulo>Categoria</Rotulo>
+            <Rotulo>Assunto</Rotulo>
             <div className="flex flex-wrap gap-2">
               {categorias.map((c) => {
                 const ativo = e.categoria === c.chave;
@@ -369,7 +435,7 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, ca
                   className="inline-flex h-9 items-center gap-1.5 rounded-full border border-dashed px-3.5 text-sm text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Nova
+                  Novo
                 </button>
               ) : (
                 <div className="flex h-9 items-center gap-1 rounded-full border pl-3.5 pr-1">
@@ -387,7 +453,7 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, ca
                     }}
                     placeholder="Ex.: Happy hour"
                     className="w-32 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                    aria-label="Nome da nova categoria"
+                    aria-label="Nome do novo assunto"
                   />
                   <Button type="button" size="sm" className="h-7 rounded-full px-3" onClick={adicionarCategoria} disabled={criarCategoria.isPending || (novaCategoria ?? '').trim().length < 2}>
                     {criarCategoria.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Criar'}
@@ -398,6 +464,10 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, ca
                 </div>
               )}
             </div>
+            <p className="text-xs text-muted-foreground">
+              Cada assunto tem uma resposta por dia. Dois valores no mesmo dia (ex.: almoço e brunch)? Use dois assuntos, ou escreva os dois no
+              mesmo texto.
+            </p>
             {dica && <p className="text-xs text-muted-foreground">{dica}</p>}
           </div>
           )}
@@ -621,6 +691,48 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, ca
             </div>
           )}
 
+          {/* v1.104: choque de assunto, com a saída em um clique. */}
+          {choque && (
+            <div role="alert" className="space-y-3 rounded-lg border border-l-4 border-amber-500/40 border-l-amber-500 bg-amber-50 px-3.5 py-3 text-sm text-amber-950 dark:bg-amber-500/10 dark:text-amber-100">
+              <p className="leading-snug">
+                <span className="font-semibold">“{choque.textoCliente.length > 70 ? `${choque.textoCliente.slice(0, 69).trimEnd()}…` : choque.textoCliente}”</span> já
+                vale em <span className="font-semibold">“{nomeDoAssuntoAtual}”</span> nesses dias ({choque.quando}). Cada assunto tem uma resposta por dia.
+              </p>
+              <div className="space-y-1.5">
+                <p className="font-medium">É outro assunto? Salve num assunto próprio:</p>
+                <div className="flex flex-wrap gap-2">
+                  <Input
+                    value={nomeAssunto ?? sugestaoDeAssunto}
+                    onChange={(ev) => setNomeAssunto(ev.target.value)}
+                    maxLength={40}
+                    placeholder="Ex.: Happy Hour"
+                    aria-label="Nome do assunto novo"
+                    className="h-9 w-56 bg-background"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-9"
+                    onClick={criarAssuntoESalvar}
+                    disabled={criarCategoria.isPending || salvar.isPending || nomeDoAssuntoNovo.length < 2}
+                  >
+                    {criarCategoria.isPending || salvar.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
+                    Criar assunto e salvar
+                  </Button>
+                </div>
+              </div>
+              {onEditarRegra && (
+                <button
+                  type="button"
+                  onClick={() => onEditarRegra(choque)}
+                  className="text-xs font-medium underline underline-offset-2 hover:no-underline"
+                >
+                  É o mesmo assunto? Editar a regra existente ›
+                </button>
+              )}
+            </div>
+          )}
+
           {erro && (
             <div role="alert" className="flex gap-2.5 rounded-lg border border-destructive/30 bg-destructive/5 px-3.5 py-3 text-sm text-destructive">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -633,7 +745,7 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, ca
           <Button variant="ghost" onClick={onFechar} disabled={salvar.isPending}>
             Cancelar
           </Button>
-          <Button onClick={enviar} disabled={salvar.isPending || (fechadoNoRM && programacaoNova)}>
+          <Button onClick={enviar} disabled={salvar.isPending || (fechadoNoRM && programacaoNova) || !!choque}>
             {salvar.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {conflito
               ? modo === 'editar'

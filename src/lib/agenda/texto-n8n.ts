@@ -11,8 +11,12 @@ import type { DiaDaAgenda } from './regras'
 
 const primeiraMaiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-/** Categorias padrao que mudaram de nome na tela depois da v1.77: o n8n segue com o nome antigo. */
-const NOMES_V177: Record<string, string> = { entrada: 'Entrada' }
+/**
+ * Nomes das categorias padrao na v1.77: o n8n segue com eles, mesmo que a tela
+ * mude o nome ("Valor de Entrada") ou o restaurante troque o nome do assunto
+ * (v1.104). So o texto continua igual; as proprias seguem com o nome delas.
+ */
+const NOMES_V177: Record<string, string> = { entrada: 'Entrada', rodizio: 'Rodízio', atracao: 'Atração / DJ', observacao: 'Observação' }
 const nomeDaCategoria = (i: DiaDaAgenda['itens'][number]) => NOMES_V177[i.categoria] ?? i.nomeCategoria
 
 function frasesDoDia(dia: DiaDaAgenda): string {

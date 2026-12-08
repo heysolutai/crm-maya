@@ -1447,7 +1447,8 @@ registrar(
     description:
       'Só restaurante (empresa Comercial não tem Agenda). ' +
       'Cria, renomeia ou apaga uma categoria própria do restaurante na Agenda da casa (ex.: "Happy hour", ' +
-      '"Couvert artístico"). As padrão (entrada, rodizio, atracao, observacao) não mudam. Apagar só sem regras ' +
+      '"Couvert artístico"). Na tela se chamam "assuntos": cada um tem uma resposta por dia. As padrão (entrada, ' +
+      'rodizio, atracao, observacao) podem ser renomeadas (a chave fica), mas não apagadas. Apagar só sem regras ' +
       'na categoria. Sem aplicar=true devolve a prévia.',
     inputSchema: {
       acao: z.enum(['criar', 'renomear', 'apagar']),

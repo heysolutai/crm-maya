@@ -92,7 +92,7 @@ export function ListaDeRegras({ regras, categorias, podeEditar, salvandoId, onNo
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div role="group" aria-label="Filtrar por categoria" className="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
+        <div role="group" aria-label="Filtrar por assunto" className="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
           {[{ chave: TODAS, nome: 'Todas' }, ...comRegras].map((c) => {
             const ativo = filtro === c.chave;
             return (

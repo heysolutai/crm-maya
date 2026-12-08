@@ -448,6 +448,24 @@ function semProgramacao(quando: string, nesse: string): string {
  * interna vai num campo separado, com o nome marcando que nao se diz.
  * O n8n recebe o texto congelado da v1.77 (texto-n8n.ts).
  */
+/**
+ * v1.104: nome sugerido para um assunto novo, a partir do texto da regra
+ * ("Happy Hour: 16h30 às 19h (...)" -> "Happy Hour"; "- Almoço executivo:
+ * 11h30..." -> "Almoço executivo"). Vazio quando não dá para sugerir.
+ */
+export function sugerirAssunto(texto: string): string {
+  const t = texto.trim().replace(/^[-–•*\s]+/, '')
+  const antes = (t.split(/[:(–]| - /)[0] ?? '').trim()
+  const base = antes && antes.length <= 40 ? antes : t.split(/\s+/).slice(0, 3).join(' ')
+  const limpo = base
+    .replace(/[^\p{L}\p{N}\s&/]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40)
+    .trim()
+  return limpo ? limpo.charAt(0).toUpperCase() + limpo.slice(1) : ''
+}
+
 /** v1.102: evento especial do Reserve Maya num dia aberto vira um item do dia para a IA. */
 export const CATEGORIA_EVENTO_RESERVE_MAYA = 'evento_reserve_maya'
 

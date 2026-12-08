@@ -116,12 +116,36 @@ function dadosDaFoto(f: FotoRegra) {
 // ─── Leitura ────────────────────────────────────────────────────────────
 
 /** Categorias da casa: as padrao e as proprias (na ordem: padrao, depois por nome). */
+const CHAVES_PADRAO: string[] = CATEGORIAS_PADRAO.map((c) => c.chave)
+
+/** Nome sem acento, minúsculo e sem espaços sobrando (para achar nome repetido). */
+const nomeComparavel = (nome: string) =>
+  nome
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/**
+ * Assuntos da casa (na tela: "Assunto"; no código: categoria). Os de fábrica
+ * vêm primeiro e, desde a v1.104, podem ter o nome trocado pelo restaurante:
+ * a troca fica numa linha de AgendaCategory com a chave de fábrica.
+ */
 export async function categoriasDaCasa(companyId: string): Promise<Categoria[]> {
   const proprias = await prisma.agendaCategory.findMany({ where: { companyId }, orderBy: { name: 'asc' } })
+  const nomeTrocado = new Map(proprias.filter((c) => CHAVES_PADRAO.includes(c.key)).map((c) => [c.key, c.name]))
   return [
-    ...CATEGORIAS_PADRAO.map((c) => ({ chave: c.chave, nome: c.nome, padrao: true })),
-    ...proprias.map((c) => ({ chave: c.key, nome: c.name, padrao: false })),
+    ...CATEGORIAS_PADRAO.map((c) => ({ chave: c.chave, nome: nomeTrocado.get(c.chave) ?? c.nome, padrao: true })),
+    ...proprias.filter((c) => !CHAVES_PADRAO.includes(c.key)).map((c) => ({ chave: c.key, nome: c.name, padrao: false })),
   ]
+}
+
+/** Já existe outro assunto com esse nome (sem contar o próprio `chave`)? */
+async function nomeRepetido(companyId: string, nome: string, chave?: string): Promise<string | null> {
+  const alvo = nomeComparavel(nome)
+  const igual = (await categoriasDaCasa(companyId)).find((c) => c.chave !== chave && nomeComparavel(c.nome) === alvo)
+  return igual ? igual.nome : null
 }
 
 async function regrasDaCasa(companyId: string, so: { ativas?: boolean } = {}): Promise<RegraAgenda[]> {
@@ -548,12 +572,15 @@ export async function alterarCategoria(companyId: string, e: EntradaCategoria, o
   if (a.acao === 'criar') {
     const chave = chaveDoNome(a.nome)
     const padrao = padraoDe(chave)
-    if (padrao) throw new ErroAgenda(`"${padrao.nome}" já é uma categoria padrão. Use a chave "${padrao.chave}".`, 409)
+    if (padrao) throw new ErroAgenda(`"${a.nome}" é o nome de um assunto de fábrica. Escolha outro nome (ou renomeie o de fábrica).`, 409)
+    const repetido = await nomeRepetido(companyId, a.nome)
+    if (repetido) throw new ErroAgenda(`Já existe o assunto "${repetido}".`, 409)
     const [existe, total] = await Promise.all([
       prisma.agendaCategory.findFirst({ where: { companyId, key: chave } }),
-      prisma.agendaCategory.count({ where: { companyId } }),
+      // Nome trocado de assunto de fábrica não conta no limite.
+      prisma.agendaCategory.count({ where: { companyId, key: { notIn: CHAVES_PADRAO } } }),
     ])
-    if (existe) throw new ErroAgenda(`Já existe a categoria "${existe.name}" (chave ${chave}).`, 409)
+    if (existe) throw new ErroAgenda(`Já existe o assunto "${existe.name}".`, 409)
     if (total >= MAX_CATEGORIAS_PROPRIAS) throw new ErroAgenda(`No máximo ${MAX_CATEGORIAS_PROPRIAS} categorias próprias.`)
     if (e.simular) return { simulado: true, acao: 'criar', chave, antes: null, depois: { nome: a.nome } }
     const mudanca = await prisma.$transaction(async (tx) => {
@@ -565,12 +592,42 @@ export async function alterarCategoria(companyId: string, e: EntradaCategoria, o
     return { simulado: false, acao: 'criar', chave, antes: null, depois: { nome: a.nome }, alteracaoId: mudanca.id }
   }
 
-  if (CATEGORIAS_PADRAO.some((c) => c.chave === a.chave)) throw new ErroAgenda('As categorias padrão (entrada, rodizio, atracao, observacao) não mudam.', 409)
+  // v1.104: assunto de fábrica pode trocar de nome (a chave fica); apagar, não.
+  const deFabrica = CATEGORIAS_PADRAO.find((c) => c.chave === a.chave)
+  if (deFabrica) {
+    if (a.acao === 'apagar') throw new ErroAgenda('Os assuntos de fábrica não podem ser apagados. Se quiser, troque o nome.', 409)
+    const linha = await prisma.agendaCategory.findFirst({ where: { companyId, key: a.chave } })
+    const nomeAtual = linha?.name ?? deFabrica.nome
+    if (nomeAtual === a.nome) throw new ErroAgenda('O nome é igual ao atual. Nada foi alterado.')
+    const repetido = await nomeRepetido(companyId, a.nome, a.chave)
+    if (repetido) throw new ErroAgenda(`Já existe o assunto "${repetido}".`, 409)
+    if (e.simular) return { simulado: true, acao: 'renomear', chave: a.chave, antes: { nome: nomeAtual }, depois: { nome: a.nome } }
+    const mudanca = await prisma.$transaction(async (tx) => {
+      const c = linha
+        ? await tx.agendaCategory.update({ where: { id: linha.id }, data: { name: a.nome } })
+        : await tx.agendaCategory.create({ data: { companyId, key: a.chave, name: a.nome } })
+      return tx.configChange.create({
+        data: {
+          companyId,
+          entity: 'agenda_categoria',
+          entityId: c.id,
+          action: 'editar',
+          before: json({ chave: a.chave, nome: nomeAtual }),
+          after: json({ chave: a.chave, nome: a.nome }),
+          reason: e.motivo,
+          origin: origem,
+        },
+      })
+    })
+    return { simulado: false, acao: 'renomear', chave: a.chave, antes: { nome: nomeAtual }, depois: { nome: a.nome }, alteracaoId: mudanca.id }
+  }
   const atual = await prisma.agendaCategory.findFirst({ where: { companyId, key: a.chave } })
   if (!atual) throw new ErroAgenda(`Categoria "${a.chave}" não encontrada neste restaurante.`, 404)
 
   if (a.acao === 'renomear') {
     if (atual.name === a.nome) throw new ErroAgenda('O nome é igual ao atual. Nada foi alterado.')
+    const repetido = await nomeRepetido(companyId, a.nome, a.chave)
+    if (repetido) throw new ErroAgenda(`Já existe o assunto "${repetido}".`, 409)
     if (e.simular) return { simulado: true, acao: 'renomear', chave: a.chave, antes: { nome: atual.name }, depois: { nome: a.nome } }
     const mudanca = await prisma.$transaction(async (tx) => {
       const n = await tx.agendaCategory.updateMany({ where: { id: atual.id, companyId, name: atual.name }, data: { name: a.nome } })

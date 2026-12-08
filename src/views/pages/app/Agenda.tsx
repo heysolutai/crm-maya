@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, Info, Plus, RefreshCw, Sparkles } from 'lucide-react';
+import { CalendarDays, Info, Plus, RefreshCw, Sparkles, Tags } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -13,6 +13,7 @@ import { CalendarioMes } from '@/components/agenda/CalendarioMes';
 import { FormularioDeRegra, type ModoDoFormulario } from '@/components/agenda/FormularioDeRegra';
 import { ListaDeRegras } from '@/components/agenda/ListaDeRegras';
 import { PainelDoDia } from '@/components/agenda/PainelDoDia';
+import { OrganizarAssuntos } from '@/components/agenda/OrganizarAssuntos';
 import { hojeSP } from '@/components/agenda/visual';
 import { LINK_RESERVE_MAYA, naoVale } from '@/lib/agenda/regras';
 
@@ -41,6 +42,8 @@ export default function Agenda() {
   const [salvandoId, setSalvandoId] = useState<string | null>(null);
   /** Ação rápida do painel do dia ou da lista em andamento (id da regra). */
   const [ocupado, setOcupado] = useState<string | null>(null);
+  /** v1.104: janela "Organizar assuntos". */
+  const [organizarAberto, setOrganizarAberto] = useState(false);
 
   const { data, isLoading, isError, refetch, isFetching } = useAgendaDoMes(mes);
   const alterar = useAlterarAgenda();
@@ -115,10 +118,16 @@ export default function Agenda() {
           </h1>
           <p className="mt-1 text-muted-foreground">O que a IA informa em cada data: valor de entrada, rodízio, atração e avisos do dia.</p>
         </div>
-        <Button onClick={() => abrir('criar')} disabled={!data}>
-          <Plus className="mr-2 h-4 w-4" />
-          Nova regra
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setOrganizarAberto(true)} disabled={!data}>
+            <Tags className="mr-2 h-4 w-4" />
+            Organizar assuntos
+          </Button>
+          <Button onClick={() => abrir('criar')} disabled={!data}>
+            <Plus className="mr-2 h-4 w-4" />
+            Nova regra
+          </Button>
+        </div>
       </div>
 
       <div className="flex gap-2.5 rounded-xl border border-sky-500/20 bg-sky-50/70 px-4 py-3 text-sm text-sky-900 dark:bg-sky-500/[0.07] dark:text-sky-200">
@@ -252,10 +261,13 @@ export default function Agenda() {
           dataInicial={form.data}
           regras={regras}
           categorias={categorias}
+          onEditarRegra={(r) => abrir('editar', r)}
           hoje={data.hoje}
           onFechar={() => setForm((f) => ({ ...f, aberto: false }))}
         />
       )}
+
+      <OrganizarAssuntos aberto={organizarAberto} onFechar={() => setOrganizarAberto(false)} categorias={categorias} regras={regras} />
 
       <ConfirmDialog
         open={!!remover}
