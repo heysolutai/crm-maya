@@ -73,6 +73,12 @@ PROMPT DO AGENTE
 - Modo simples (restaurantes): altere campo a campo com alterar_campos. Modo avançado (outros segmentos): altere o texto com alterar_prompt. A ferramenta do outro modo é recusada.
 - Antes de escrever, veja ver_o_que_a_ia_recebe: o sistema já manda regras fixas de WhatsApp (mensagens curtas, sem markdown, não inventar, idioma do cliente, despedida), o roteiro das ferramentas, as regras de encaminhamento, data, calendário e nome do cliente. Não repita isso no prompt.
 
+PERSONALIDADE (o jeito de falar; restaurante e Comercial)
+- Todo o jeito de falar fica na Personalidade (ver_personalidade / alterar_personalidade): tom de voz (formalidade), energia, "você" ou "o senhor", chamar pelo nome, tamanho das respostas, mensagens por resposta, terminar com pergunta, emojis, palavras proibidas, expressões da casa, exemplos de resposta, observações (texto livre opcional) e, no Comercial, postura e insistência. Não escreva jeito de falar no prompt.
+- "Como hoje": o tom e o tamanho escolhidos antes na aba Prompt continuam valendo como estão até a empresa escolher outra opção na Personalidade (que vale por cima). Os campos tom e como_responde de alterar_campos são recusados no Maestro.
+- A Personalidade vale só na IA da plataforma (Maestro). Agente no n8n: o tom continua nos campos tom e como_responde (alterar_campos).
+- Observações: só jeito de falar. Preço, horário, regras e informação da casa vão na base de conhecimento.
+
 ONDE FICA CADA INFORMAÇÃO
 - Restaurante Reserve Maya: horários, turnos, regras e limites de reserva e eventos especiais (com reserva paga) vêm SÓ do Reserve Maya, em tempo real, pelas ferramentas. Nunca escreva isso no prompt nem na base de conhecimento (esses campos ficam bloqueados).
 - Valor ou regra GERAL da casa, que vale sempre (taxa de rolha, couvert, taxa de serviço, consumação mínima, faixa de preço, entrada de sempre, pet, estacionamento): base de conhecimento (alterar_base_conhecimento). O campo precos do modo simples está saindo: não aceita valor novo (só "" para limpar).
@@ -80,22 +86,25 @@ ONDE FICA CADA INFORMAÇÃO
 - Preço de prato e bebida: cardápio (link) ou base de conhecimento. Valor de evento com reserva paga (réveillon etc.): Reserve Maya. Valor de evento personalizado: nunca pela IA (equipe de eventos).
 - Endereço: o Reserve Maya vale primeiro; se lá estiver vazio, a IA usa o campo endereco do prompt ou a base de conhecimento. Preencha aqui só se o Reserve Maya ainda não tiver (confira lá antes).
 - Base de conhecimento: perguntas e respostas fixas da casa (pagamento, pet, estacionamento, rolha, capacidade de eventos...). É a do Chat; o FAQ do link de reservas é outro, do Reserve Maya.
-- Saudação inicial, tom, limitações, links e o jeito da casa: campos do modo simples.
+- Saudação inicial, limitações, links e o jeito da casa (sobre_a_casa): campos do modo simples. Jeito de falar: Personalidade.
 - Quando encaminhar para eventos personalizados ou para um atendente, o que perguntar antes e o que responder: regras de encaminhamento (listar_regras / alterar_regra), não o prompt.
-- Reservas (criar, consultar, alterar, cancelar) não passam por este MCP: são do Reserve Maya.
+- Reservas (criar, consultar, alterar, cancelar) e o calendário oficial (dias fechados e o motivo, horários, faixas, eventos especiais) não passam por este MCP: consulte e altere no MCP do Reserve Maya. Aqui fica só o que é do Chat.
 
 AGENDA DA CASA (o que vale em cada data)
-- Guarda só informação de atendimento por data: valor de entrada, rodízio, atração/DJ/banda, observação. NUNCA horário, vaga, dia fechado, reserva ou evento com reserva paga: isso é do Reserve Maya.
-- Quando vale: tipo "data" (um dia), "periodo" (início e fim) ou "semanal" (dias da semana, com vigência opcional). No mesmo dia, por categoria: data > período > semanal. Categorias diferentes se somam (entrada + DJ).
-- Duas regras da mesma categoria e do mesmo tipo valendo no mesmo dia são recusadas: edite ou desative a que já existe.
-- Texto para o cliente: só o valor ou a atração ("R$ 30,00 por pessoa", "DJ Fulano a partir das 21h"), um assunto por regra (atração numa, entrada em outra). A IA abre com uma frase dela e passa o texto completo e fiel, sem o rótulo da categoria. Nota interna: a IA lê, mas não conta ao cliente (nunca coloque nada que não pode vazar).
-- Categorias padrão: entrada ("Valor de Entrada": quanto se paga para entrar na casa, não é prato de entrada), rodizio, atracao, observacao.
-- Avisos: texto que parece dia fechado, horário, vaga, reserva ou pagamento antecipado (não muda o calendário: ajuste em reservemaya.com.br/login); atração com valor em reais; "toda semana" nos 7 dias sem período (regra geral: vai na base). A prévia mostra; para gravar com aviso, mostre ao André e repita com confirmar_avisos=true.
-- Para a IA usar, ligue consultar_agenda em ligar_ferramentas. Para migrar uma tabela do NicoChat: todas as regras numa chamada de alterar_agenda (até 50), prévia, aprovação e aplicar. Confira com consultar_agenda o que a IA recebe numa data.
+- Guarda só informação de atendimento por data: valor de entrada, rodízio, atração/DJ/banda, observação e assuntos próprios (Happy Hour, Almoço executivo...). NUNCA horário, vaga, dia fechado, reserva ou evento com reserva paga: isso é do Reserve Maya.
+- Assunto (na tela "Assunto"; nas ferramentas, o campo "categoria"): cada assunto tem UMA resposta por dia. Dois serviços diferentes no mesmo dia (Almoço executivo de segunda a sexta e Happy Hour de segunda a quarta) vão em assuntos diferentes e se somam.
+- Quando vale: tipo "data" (um dia), "periodo" (início e fim) ou "semanal" (dias da semana, com vigência opcional). No mesmo dia, por assunto: data > período > semanal.
+- Choque (duas regras do mesmo assunto e do mesmo tipo no mesmo dia) é recusado. Se for OUTRO assunto: crie um assunto próprio com alterar_categoria_agenda (a recusa sugere o nome) e salve a regra nele. Se for o MESMO assunto: edite ou desative a regra que já existe. Pergunte ao André quando não estiver claro.
+- Mudar só num dia: regra de data no mesmo assunto. Não vale num dia: regra de data com nao_vale=true. Voltar ao normal: remover essa regra de data.
+- Texto para o cliente: só o valor ou a atração ("R$ 30,00 por pessoa", "DJ Fulano a partir das 21h"), um assunto por regra (atração numa, entrada em outra). A IA abre com uma frase dela e passa o texto completo e fiel, sem o rótulo do assunto. Nota interna: a IA lê, mas não conta ao cliente (nunca coloque nada que não pode vazar).
+- Assuntos de fábrica: entrada ("Valor de Entrada": quanto se paga para entrar na casa, não é prato de entrada), rodizio, atracao, observacao. Todos podem ser renomeados (a chave fica); só os próprios podem ser apagados.
+- Avisos: texto que parece dia fechado, horário, vaga, reserva ou pagamento antecipado (não muda o calendário: ajuste em reservemaya.com.br/login); atração com valor em reais; "toda semana" nos 7 dias sem período (regra geral: vai na base). A prévia mostra; para gravar com aviso, mostre ao André e repita com confirmar_avisos=true. Regra de toda semana ou de período vem com as próximas datas: confira com o André se batem com o que ele quis.
+- Calendário do Reserve Maya (o oficial, no MCP do Reserve Maya): dia FECHADO lá fica só para consulta na Agenda, e programação nova nessa data é recusada já na prévia (abrir o dia é no Reserve Maya). Num dia fechado a IA diz que a casa estará fechada; num dia com evento especial, a IA informa o evento junto com a Agenda (consultar_agenda mostra os dois, como a IA recebe).
+- Para a IA usar, ligue consultar_agenda em ligar_ferramentas. Para migrar uma tabela do NicoChat: todas as regras numa chamada de alterar_agenda (até 50), prévia, aprovação e aplicar. Confira com consultar_agenda o que a IA recebe numa data (já com o Reserve Maya, igual à IA).
 
 EMPRESA DO TIPO COMERCIAL (SDR)
 - ver_agente e listar_agentes mostram o tipo de negócio. Tudo o que está acima sobre Reserve Maya, cardápio e Agenda da casa vale só para restaurante: no Comercial a Agenda não existe (as ferramentas de agenda são recusadas).
-- Prompt: só o texto livre (alterar_prompt; prompt_novo para o primeiro texto). alterar_campos é recusado. O prompt cuida do JEITO de conversar (persona, tom, argumentos, objeções); quando registrar, qualificar, encaminhar e transferir o sistema escreve sozinho no roteiro.
+- Prompt: só o texto livre (alterar_prompt; prompt_novo para o primeiro texto). alterar_campos é recusado. O prompt cuida de quem a IA é e do que ela oferece (persona, oferta, argumentos, objeções); tom, tamanho, postura e insistência ficam na Personalidade; quando registrar, qualificar, encaminhar e transferir o sistema escreve sozinho no roteiro.
 - Qualificação (ver_qualificacao / alterar_qualificacao): quando o lead vira oportunidade (e o que não conta), as perguntas de qualificação (obrigatórias travam o encaminhamento) e quando ele está fora do perfil, com a mensagem de despedida.
 - Especialistas: regras do funil "eventos", que no Comercial se chama Oportunidades (quem recebe o lead qualificado; dados_a_coletar são os dados para o especialista, pedidos só depois da qualificação). O funil "atendimento" é o atendimento humano (pedido de atendente, cliente atual, outros assuntos).
 - Etapas das Oportunidades: Em qualificação (IA) → Encaminhado (a IA entrega, o especialista assume) → Em contato (automático na 1ª resposta) → Proposta enviada → Ganho / Perdido (especialista). Fora do perfil: a IA ou a equipe.
@@ -1018,9 +1027,10 @@ registrar(
         .object({
           nome_ia: z.string().optional().describe('Como a IA se apresenta.'),
           nome_restaurante: z.string().optional().describe('Nome da casa, como o cliente conhece.'),
-          tom: z.enum(['amigavel', 'formal', 'descontraido']).optional().describe('Jeito de falar.'),
+          tom: z.enum(['amigavel', 'formal', 'descontraido']).optional()
+            .describe('SÓ agente no n8n. Na IA da plataforma (Maestro) é recusado: o jeito de falar fica em alterar_personalidade.'),
           como_responde: z.enum(['objetivo', 'equilibrado', 'detalhado']).optional()
-            .describe('Tamanho das respostas: objetivo (fala pouco), equilibrado, detalhado (fala muito).'),
+            .describe('SÓ agente no n8n (objetivo, equilibrado, detalhado). No Maestro é recusado: tamanho das respostas em alterar_personalidade.'),
           saudacao_inicial: z.string().optional()
             .describe('Texto da primeira resposta da conversa, do jeito que vai. {nome} = primeiro nome do cliente; {resposta} = onde entra a resposta ao que ele perguntou.'),
           endereco: z.string().optional()
@@ -1195,6 +1205,151 @@ registrar(
   { escreve: true }
 );
 
+// ─── Personalidade (o jeito de falar) ────────────────────────
+
+/** Rótulo da opção escolhida ("Informal") ou o que vale sem escolha. */
+function escolhaEmLinha(r, nome, valorAtual, semEscolha) {
+  if (valorAtual === undefined || valorAtual === null) return `não definido (${semEscolha})`;
+  const op = (r.opcoes?.[nome] || []).find((o) => o.valor === valorAtual);
+  return op ? `${JSON.stringify(op.valor)} = ${op.rotulo}${op.dica ? ` (${op.dica})` : ''}` : JSON.stringify(valorAtual);
+}
+
+function opcoesEmLinha(r, nome) {
+  return (r.opcoes?.[nome] || []).map((o) => `${JSON.stringify(o.valor)} ${o.rotulo}`).join(' | ');
+}
+
+registrar(
+  'ver_personalidade',
+  {
+    title: 'Ver a Personalidade do agente (jeito de falar)',
+    description:
+      'A aba Personalidade do agente (restaurante e Comercial): tom de voz (formalidade), energia, tratamento, chamar ' +
+      'pelo nome, tamanho das respostas, mensagens por resposta, terminar com pergunta, emojis, palavras proibidas, ' +
+      'expressões da casa, exemplos, observações e, no Comercial, postura e insistência. Mostra o que está escolhido, ' +
+      'o "como hoje" (tom e tamanho que vieram da aba Prompt e continuam valendo sem escolha), as opções e a "versao" ' +
+      'que alterar_personalidade exige. Vale só na IA da plataforma (Maestro).',
+    inputSchema: {
+      agente_id: z.string().uuid().optional().describe('id do agente (listar_agentes). Opcional se houver um só.'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  async ({ agente_id }) => {
+    const agente = await resolverAgente(agente_id);
+    const r = await api('/api/mcp-config/personalidade', { agente_id: agente.id });
+    const p = r.personalidade || {};
+    const hoje = r.comoHoje;
+    const comercial = agente.negocio === 'comercial';
+    const lista = (v) => (v && v.length ? v.map((x) => `"${x}"`).join(', ') : 'nenhuma');
+    const linhas = [
+      `- formalidade (tom de voz): ${escolhaEmLinha(r, 'formalidade', p.formalidade, hoje ? `como hoje: ${hoje.tom.rotulo}, ${hoje.tom.dica.toLowerCase()}` : 'segue o texto do prompt')}\n  opções: ${opcoesEmLinha(r, 'formalidade')}`,
+      `- energia: ${escolhaEmLinha(r, 'energia', p.energia, hoje ? `como hoje: segue o tom ${hoje.tom.rotulo}` : 'segue o texto do prompt')}\n  opções: ${opcoesEmLinha(r, 'energia')}`,
+      `- tratamento: ${escolhaEmLinha(r, 'tratamento', p.tratamento, 'como hoje')}\n  opções: ${opcoesEmLinha(r, 'tratamento')}`,
+      `- nome_do_cliente: ${escolhaEmLinha(r, 'nome_do_cliente', p.nomeDoCliente, 'como hoje')}\n  opções: ${opcoesEmLinha(r, 'nome_do_cliente')}`,
+      `- tamanho: ${escolhaEmLinha(r, 'tamanho', p.tamanho, hoje ? `como hoje: ${hoje.resposta.rotulo}, ${hoje.resposta.dica.toLowerCase()}` : 'segue o texto do prompt')}\n  opções: ${opcoesEmLinha(r, 'tamanho')}`,
+      `- mensagens (por resposta): ${escolhaEmLinha(r, 'mensagens', p.mensagens, 'até 3, como hoje')}\n  opções: ${opcoesEmLinha(r, 'mensagens')}`,
+      `- fechar_com_pergunta: ${escolhaEmLinha(r, 'fechar_com_pergunta', p.fecharComPergunta, 'como hoje')}\n  opções: ${opcoesEmLinha(r, 'fechar_com_pergunta')}`,
+      `- emojis: ${escolhaEmLinha(r, 'emojis', p.emojis, r.usarEmojis === false ? 'como hoje: sem emojis' : 'como hoje: com moderação')}\n  opções: ${opcoesEmLinha(r, 'emojis')}`,
+      `- emojis_da_marca: ${p.emojisDaMarca || 'nenhum'} (até ${r.limites?.emojisDaMarca} caracteres)`,
+      `- proibidas: ${lista(p.proibidas)} (até ${r.limites?.proibidas?.itens}, ${r.limites?.proibidas?.caracteres} caracteres cada)`,
+      `- expressoes: ${lista(p.expressoes)} (até ${r.limites?.expressoes?.itens}, ${r.limites?.expressoes?.caracteres} caracteres cada)`,
+      `- exemplos: ${(p.exemplos || []).length ? p.exemplos.map((e, i) => `\n  ${i + 1}. cliente: ${valor(e.cliente, 400)}\n     IA: ${valor(e.resposta, 1000)}`).join('') : 'nenhum'} (até ${r.limites?.exemplos?.itens})`,
+      `- observacoes: ${p.observacoes ? valor(p.observacoes, 1000) : 'nenhuma'} (até ${r.limites?.observacoes} caracteres)`,
+      ...(comercial
+        ? [
+            `- postura: ${escolhaEmLinha(r, 'postura', p.postura, 'como hoje')}\n  opções: ${opcoesEmLinha(r, 'postura')}`,
+            `- insistencia: ${escolhaEmLinha(r, 'insistencia', p.insistencia, 'como hoje')}\n  opções: ${opcoesEmLinha(r, 'insistencia')}`,
+          ]
+        : []),
+    ];
+    return texto(
+      [
+        `Personalidade do agente "${r.agente.nome}" (${r.agente.id}) | motor: ${r.agente.motor} | versão: ${r.versao}`,
+        r.agente.motor !== 'maestro'
+          ? '⚠ Este agente responde pelo n8n: a Personalidade só vale quando a IA da plataforma (Maestro) atender. No n8n, o tom fica nos campos tom e como_responde (alterar_campos).'
+          : null,
+        hoje
+          ? `"Como hoje": tom ${hoje.tom.rotulo} e respostas ${hoje.resposta.rotulo}, escolhidos antes na aba Prompt. Continuam valendo enquanto formalidade, energia e tamanho estiverem "não definido"; escolher aqui vale por cima.`
+          : null,
+        `Escolhas (nome para alterar_personalidade):\n${linhas.join('\n')}`,
+        'Para alterar: alterar_personalidade com agente_id, versao, motivo e só o que muda (null volta a "não definido"). Confira depois em ver_o_que_a_ia_recebe ou simular_conversa.',
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+    );
+  }
+);
+
+registrar(
+  'alterar_personalidade',
+  {
+    title: 'Alterar a Personalidade do agente (jeito de falar)',
+    description:
+      'Muda a aba Personalidade do agente, com as mesmas opções e limites da tela. Mande só o que muda; null volta ' +
+      'a "não definido". Listas (proibidas, expressoes, exemplos) vão inteiras: a nova lista substitui a atual. ' +
+      'Observações: só jeito de falar (nunca preço, horário ou regra). Postura e insistência só no Comercial. ' +
+      'Emojis escolhidos aqui levam junto o "Usar emojis" antigo, como na tela. Sem aplicar=true devolve a prévia. ' +
+      'Exige a versao de ver_personalidade. Fica no histórico (desfazer_alteracao volta).',
+    inputSchema: {
+      agente_id: z.string().uuid().describe('id do agente (listar_agentes).'),
+      versao: z.string().describe('Versão lida em ver_personalidade.'),
+      motivo: MOTIVO,
+      mudancas: z
+        .object({
+          formalidade: z.number().int().min(1).max(5).nullable().optional().describe('1 bem informal, 2 informal, 3 neutro, 4 profissional, 5 formal.'),
+          energia: z.enum(['contida', 'equilibrada', 'animada']).nullable().optional(),
+          tratamento: z.enum(['voce', 'senhor']).nullable().optional(),
+          nome_do_cliente: z.enum(['saudacao', 'as_vezes', 'nunca']).nullable().optional(),
+          tamanho: z.enum(['curta', 'media', 'completa']).nullable().optional(),
+          mensagens: z.number().int().min(1).max(3).nullable().optional().describe('Máximo de mensagens por resposta (o sistema garante).'),
+          fechar_com_pergunta: z.enum(['sempre', 'quando_ajudar', 'nunca']).nullable().optional(),
+          emojis: z.enum(['nunca', 'pouco', 'moderado', 'livre']).nullable().optional(),
+          emojis_da_marca: z.string().nullable().optional(),
+          proibidas: z.array(z.string()).nullable().optional().describe('Lista inteira: palavras que a IA nunca usa.'),
+          expressoes: z.array(z.string()).nullable().optional().describe('Lista inteira: expressões da casa.'),
+          exemplos: z
+            .array(z.object({ cliente: z.string(), resposta: z.string() }))
+            .nullable()
+            .optional()
+            .describe('Lista inteira: o cliente escreve / a IA responde assim.'),
+          observacoes: z.string().nullable().optional().describe('Texto livre opcional sobre o jeito de falar.'),
+          postura: z.enum(['consultiva', 'direta']).nullable().optional().describe('Só Comercial.'),
+          insistencia: z.number().int().min(0).max(2).nullable().optional().describe('Só Comercial: 0 não insiste, 1 uma vez, 2 até duas.'),
+        })
+        .describe('Só o que muda.'),
+      aplicar: APLICAR,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  },
+  async ({ agente_id, versao, motivo, mudancas, aplicar }) => {
+    const agente = await resolverAgente(agente_id);
+    const r = await api('/api/mcp-config/personalidade', {}, {
+      metodo: 'POST',
+      corpo: { agente_id: agente.id, versao, motivo, mudancas, simular: !aplicar },
+    });
+    const mudou = linhasDaMudanca({ antes: r.antes?.personalidade || {}, depois: r.depois?.personalidade || {} });
+    if (r.antes?.usarEmojis !== r.depois?.usarEmojis) {
+      mudou.push(`  usar emojis (antigo):\n    antes:  ${valor(r.antes?.usarEmojis)}\n    depois: ${valor(r.depois?.usarEmojis)}`);
+    }
+    if (r.simulado) {
+      return texto(
+        [
+          `PRÉVIA — nada foi gravado. Personalidade do agente "${agente.nome}":`,
+          mudou.join('\n') || '(sem diferença)',
+          'Mostre esta prévia para aprovação. Para gravar, repita a mesma chamada com aplicar=true.',
+        ].join('\n\n')
+      );
+    }
+    return texto(
+      [
+        `Aplicado. Personalidade do agente "${agente.nome}" (versão nova ${r.versao}):`,
+        mudou.join('\n'),
+        `Para desfazer: desfazer_alteracao com alteracao_id=${r.alteracaoId}. Confira em ver_o_que_a_ia_recebe ou simular_conversa.`,
+      ].join('\n\n')
+    );
+  },
+  { escreve: true, soAdmin: true }
+);
+
 // ─── Base de conhecimento ────────────────────────────────────
 
 registrar(
@@ -1293,14 +1448,15 @@ function resumoDaRegra(f, quando) {
 registrar(
   'listar_agenda',
   {
-    title: 'Listar a Agenda da casa',
+    title: 'Listar a Agenda da Casa',
     description:
       'Só restaurante (empresa Comercial não tem Agenda: a chamada é recusada). ' +
-      'Regras da Agenda da casa (o que vale em cada data: entrada, rodízio, atração/DJ, observação), ' +
-      'com id, versão, quando vale, texto para o cliente e nota interna, e as categorias do restaurante. ' +
-      'Regras vencidas ficam de fora (a não ser com incluir_vencidas). Editar e remover exigem a versão daqui.',
+      'Regras da Agenda da Casa (o que vale em cada data: entrada, rodízio, atração/DJ, observação, assuntos próprios), ' +
+      'com id, versão, quando vale, texto para o cliente e nota interna, e os assuntos do restaurante (no código, "categoria"). ' +
+      'Regras vencidas ficam de fora (a não ser com incluir_vencidas). Editar e remover exigem a versão daqui. ' +
+      'Dias fechados e eventos do Reserve Maya: no MCP do Reserve Maya (consultar_agenda mostra o que a IA recebe com eles).',
     inputSchema: {
-      categoria: z.string().optional().describe('Chave da categoria (ex.: "entrada", "atracao" ou uma própria).'),
+      categoria: z.string().optional().describe('Chave do assunto (ex.: "entrada", "atracao" ou um próprio).'),
       de: z.string().optional().describe('Só regras que valem a partir desta data (AAAA-MM-DD).'),
       ate: z.string().optional().describe('Até esta data (AAAA-MM-DD). Com "de".'),
       incluir_vencidas: z.boolean().optional().describe('true = mostra também as que já não valem para nenhum dia futuro.'),
@@ -1309,7 +1465,7 @@ registrar(
   },
   async ({ categoria, de, ate, incluir_vencidas }) => {
     const r = await api('/api/mcp-config/agenda', { categoria, de, ate, vencidas: incluir_vencidas ? '1' : undefined });
-    const cats = (r.categorias || []).map((c) => `${c.chave} (${c.nome}${c.padrao ? '' : ', própria'})`).join(', ');
+    const cats = (r.categorias || []).map((c) => `${c.chave} = "${c.nome}"${c.padrao ? '' : ' (próprio)'}`).join(', ');
     const itens = r.regras || [];
     const linhas = itens.map((g) =>
       [
@@ -1322,21 +1478,42 @@ registrar(
     );
     return texto(
       [
-        `Agenda da casa (hoje: ${data(`${r.hoje}T12:00:00Z`).slice(0, 10)}). Categorias: ${cats}.`,
+        `Agenda da Casa (hoje: ${data(`${r.hoje}T12:00:00Z`).slice(0, 10)}). Assuntos (chave = nome na tela): ${cats}.`,
         itens.length ? `${itens.length} regra(s):\n\n${linhas.join('\n\n')}` : 'Nenhuma regra cadastrada com esse filtro.',
       ].join('\n\n')
     );
   }
 );
 
+/** "Noite Italiana, 20:00 às 23:00 | pago R$ 150,00 por pessoa | ESGOTADO | sem reservas normais | até 10 pessoas" */
+function linhaDoEvento(ev) {
+  const hora = ev.inicio ? (ev.fim ? `${ev.inicio} às ${ev.fim}` : `a partir das ${ev.inicio}`) : null;
+  return [
+    hora ? `${ev.nome}, ${hora}` : ev.nome,
+    ev.exigePagamento ? `pago${ev.valorPorPessoa != null ? ` ${reais(ev.valorPorPessoa)} por pessoa` : ''}` : 'sem pagamento antecipado',
+    ev.esgotado ? 'ESGOTADO' : null,
+    ev.aceitaReservasNormais === false ? 'sem reservas normais nesse dia' : null,
+    ev.maxGrupo ? `até ${ev.maxGrupo} pessoas por reserva` : null,
+    ev.mensagem ? `mensagem: ${ev.mensagem}` : null,
+  ]
+    .filter(Boolean)
+    .join(' | ');
+}
+
+function reais(v) {
+  return Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
 registrar(
   'consultar_agenda',
   {
-    title: 'Consultar a Agenda da casa (o que a IA recebe)',
+    title: 'Consultar a Agenda da Casa (o que a IA recebe)',
     description:
       'Só restaurante (empresa Comercial não tem Agenda). ' +
       'Mostra exatamente o que a IA (Maestro) recebe de consultar_agenda numa data ou num período de até 60 dias (agente no n8n: até 7), ' +
-      'já com a regra que vale em cada dia. Use para auditar antes e depois de alterar. Datas passadas não voltam.',
+      'já com a regra que vale em cada dia e, como a IA, com o calendário do Reserve Maya: dia fechado lá vence a ' +
+      'programação do Chat (a IA diz que a casa estará fechada) e o evento especial entra no dia. ' +
+      'Use para auditar antes e depois de alterar. Datas passadas não voltam.',
     inputSchema: {
       data: z.string().optional().describe('Um dia (AAAA-MM-DD).'),
       data_inicio: z.string().optional().describe('Início de um período (até 60 dias).'),
@@ -1346,12 +1523,24 @@ registrar(
   },
   async ({ data: dia, data_inicio, data_fim }) => {
     const r = await api('/api/mcp-config/agenda/consultar', { data: dia, inicio: data_inicio, fim: data_fim });
-    const dias = (r.dias || []).map((d) =>
-      [
-        `- ${d.rotulo} (${d.data}): ${d.itens.length ? '' : 'sem programação especial'}`,
+    const fechados = r.reserveMaya?.fechados || {};
+    const eventos = r.reserveMaya?.eventos || {};
+    const dias = (r.dias || []).map((d) => {
+      const fechado = Object.prototype.hasOwnProperty.call(fechados, d.data);
+      const evs = eventos[d.data] || [];
+      const situacao = fechado
+        ? `FECHADO no Reserve Maya${fechados[d.data] ? ` (${fechados[d.data]})` : ''}: a IA diz que a casa estará fechada${d.itens.length ? ' e NÃO passa a programação abaixo' : ''}`
+        : d.itens.length
+          ? ''
+          : evs.length
+            ? 'nada da Agenda; só o evento do Reserve Maya'
+            : 'sem programação especial';
+      return [
+        `- ${d.rotulo} (${d.data}):${situacao ? ` ${situacao}` : ''}`,
         ...d.itens.map((i) => `  ${i.nomeCategoria}: ${i.texto} [regra ${i.regraId}, ${i.tipo}]${i.notaInterna ? ` | nota interna: ${i.notaInterna}` : ''}`),
-      ].join('\n')
-    );
+        ...(fechado ? [] : evs.map((ev) => `  ★ evento do Reserve Maya: ${linhaDoEvento(ev)}`)),
+      ].join('\n');
+    });
     return texto(
       [r.ok ? null : 'A ferramenta RECUSOU o pedido (é o que a IA receberia):', dias.length ? dias.join('\n') : null, `O que a IA recebe:\n${r.paraIA}`]
         .filter(Boolean)
@@ -1363,19 +1552,23 @@ registrar(
 registrar(
   'alterar_agenda',
   {
-    title: 'Alterar a Agenda da casa',
+    title: 'Alterar a Agenda da Casa',
     description:
       'Só restaurante (empresa Comercial não tem Agenda: a chamada é recusada). ' +
-      'Cria, edita ou remove regras da Agenda da casa, até 50 numa chamada (para migrar uma tabela inteira): ' +
-      'todas são conferidas juntas e gravadas juntas, ou nenhuma. Regra: categoria + quando vale (tipo "data" ' +
+      'Cria, edita ou remove regras da Agenda da Casa, até 50 numa chamada (para migrar uma tabela inteira): ' +
+      'todas são conferidas juntas e gravadas juntas, ou nenhuma. Regra: assunto (campo categoria) + quando vale (tipo "data" ' +
       'com data; "periodo" com inicio e fim; "semanal" com dias_semana e vigência opcional inicio/fim) + ' +
       'texto_cliente (só o valor ou a atração) + nota_interna opcional. NUNCA horário, vaga, dia fechado ou ' +
-      'reserva (isso é do Reserve Maya). Conflito na mesma categoria e no mesmo tipo é recusado. ' +
-      'Mudança SÓ NUM DIA de uma regra de sempre (toda semana ou período): tipo "data" na MESMA categoria ' +
+      'reserva (isso é do Reserve Maya). Cada assunto tem uma resposta por dia: duas regras do mesmo assunto e do ' +
+      'mesmo tipo no mesmo dia são recusadas. Se for OUTRO assunto (ex.: Happy Hour ao lado do Almoço executivo), crie ' +
+      'um assunto próprio (alterar_categoria_agenda) e salve a regra nele; se for o mesmo, edite a regra existente. ' +
+      'Programação numa data FECHADA no Reserve Maya é recusada já na prévia (o dia precisa ser aberto lá primeiro). ' +
+      'Mudança SÓ NUM DIA de uma regra de sempre (toda semana ou período): tipo "data" no MESMO assunto ' +
       '(vale só nesse dia, no lugar dela; nas outras datas a de sempre continua). Para a regra de sempre não ' +
-      'valer num dia: tipo "data", mesma categoria, nao_vale=true e sem texto. Remover essa regra de data volta ao normal. Sem ' +
-      'aplicar=true devolve a prévia, com os avisos de cada regra; gravar com aviso exige ' +
-      'confirmar_avisos=true (mostre os avisos ao André antes). Editar e remover exigem id e versao de listar_agenda.',
+      'valer num dia: tipo "data", mesmo assunto, nao_vale=true e sem texto. Remover essa regra de data volta ao normal. Sem ' +
+      'aplicar=true devolve a prévia, com os avisos de cada regra e as próximas datas das regras de toda semana ou de ' +
+      'período; gravar com aviso exige confirmar_avisos=true (mostre os avisos ao André antes). Editar e remover exigem ' +
+      'id e versao de listar_agenda.',
     inputSchema: {
       operacoes: z
         .array(
@@ -1383,7 +1576,7 @@ registrar(
             acao: z.enum(['criar', 'editar', 'remover']),
             id: z.string().uuid().optional().describe('editar/remover: id da regra.'),
             versao: z.string().optional().describe('editar/remover: versao lida em listar_agenda.'),
-            categoria: z.string().optional().describe('criar (obrigatória) / editar: chave da categoria.'),
+            categoria: z.string().optional().describe('criar (obrigatório) / editar: chave do assunto (listar_agenda).'),
             tipo: z.enum(['data', 'periodo', 'semanal']).optional().describe('criar (obrigatório) / editar.'),
             data: z.string().optional().describe('tipo data: o dia (AAAA-MM-DD).'),
             inicio: z.string().nullable().optional().describe('periodo: início. semanal: início da vigência (opcional).'),
@@ -1395,7 +1588,7 @@ registrar(
             nao_vale: z
               .boolean()
               .optional()
-              .describe('Só tipo data: true = "Não vale neste dia" (sem texto). A regra de sempre da mesma categoria não vale nessa data e a IA não recebe nada dela nesse dia.'),
+              .describe('Só tipo data: true = "Não vale neste dia" (sem texto). A regra de sempre do mesmo assunto não vale nessa data e a IA não recebe nada dela nesse dia.'),
           })
         )
         .min(1)
@@ -1414,15 +1607,16 @@ registrar(
     const passos = (r.passos || []).map((p, i) => {
       const cabeca = `${i + 1}. ${p.acao}${p.id ? ` (id ${p.id})` : ''}`;
       const avisos = (p.avisos || []).map((a) => `   ⚠ aviso: ${a}`);
-      if (p.acao === 'criar') return [`${cabeca}: ${resumoDaRegra(p.depois, p.quando)}`, ...avisos].join('\n');
+      const proximas = p.proximas?.length ? [`   próximas datas: ${p.proximas.join('; ')}`] : [];
+      if (p.acao === 'criar') return [`${cabeca}: ${resumoDaRegra(p.depois, p.quando)}`, ...proximas, ...avisos].join('\n');
       if (p.acao === 'remover') return `${cabeca}: ${resumoDaRegra(p.antes, p.quando)}`;
-      return [`${cabeca}: ${resumoDaRegra(p.depois, p.quando)}`, ...linhasDaMudanca(p), ...avisos].join('\n');
+      return [`${cabeca}: ${resumoDaRegra(p.depois, p.quando)}`, ...linhasDaMudanca(p), ...proximas, ...avisos].join('\n');
     });
     const temAviso = (r.passos || []).some((p) => p.avisos?.length);
     if (r.simulado) {
       return texto(
         [
-          `PRÉVIA — nada foi gravado. ${passos.length} operação(ões) na Agenda da casa:`,
+          `PRÉVIA — nada foi gravado. ${passos.length} operação(ões) na Agenda da Casa:`,
           passos.join('\n'),
           temAviso
             ? 'Há avisos (⚠). Mostre a prévia e os avisos para aprovação. Se estiver certo assim, repita a mesma chamada com aplicar=true e confirmar_avisos=true; se não, corrija o texto ou cadastre no lugar certo.'
@@ -1434,7 +1628,7 @@ registrar(
       .filter((p) => p.alteracaoId)
       .map((p, i) => `  ${i + 1}. ${p.acao}${p.id ? ` ${p.id}` : ''}: alteracao_id=${p.alteracaoId}${p.versao ? ` | versão nova ${p.versao}` : ''}`);
     return texto(
-      [`Aplicado. ${passos.length} operação(ões) na Agenda da casa:`, passos.join('\n'), `Para desfazer uma delas, desfazer_alteracao com:\n${desfazer.join('\n')}`].join('\n\n')
+      [`Aplicado. ${passos.length} operação(ões) na Agenda da Casa:`, passos.join('\n'), `Para desfazer uma delas, desfazer_alteracao com:\n${desfazer.join('\n')}`].join('\n\n')
     );
   },
   { escreve: true, soAdmin: true }
@@ -1443,17 +1637,18 @@ registrar(
 registrar(
   'alterar_categoria_agenda',
   {
-    title: 'Categorias da Agenda da casa',
+    title: 'Assuntos da Agenda da Casa',
     description:
       'Só restaurante (empresa Comercial não tem Agenda). ' +
-      'Cria, renomeia ou apaga uma categoria própria do restaurante na Agenda da casa (ex.: "Happy hour", ' +
-      '"Couvert artístico"). Na tela se chamam "assuntos": cada um tem uma resposta por dia. As padrão (entrada, ' +
-      'rodizio, atracao, observacao) podem ser renomeadas (a chave fica), mas não apagadas. Apagar só sem regras ' +
-      'na categoria. Sem aplicar=true devolve a prévia.',
+      'Cria, renomeia ou apaga um assunto da Agenda da Casa (no código, "categoria"; ex.: "Happy Hour", ' +
+      '"Almoço executivo", "Couvert artístico"). Cada assunto tem uma resposta por dia: dois serviços diferentes ' +
+      'no mesmo dia vão em assuntos diferentes. Os de fábrica (entrada, rodizio, atracao, observacao) podem ser ' +
+      'renomeados (a chave fica), mas não apagados. Nome repetido é recusado. Apagar só sem regras no assunto. ' +
+      'Sem aplicar=true devolve a prévia. Depois de criar, use a chave devolvida em alterar_agenda.',
     inputSchema: {
       acao: z.enum(['criar', 'renomear', 'apagar']),
       nome: z.string().optional().describe('criar / renomear: o nome que aparece (2 a 40 caracteres).'),
-      chave: z.string().optional().describe('renomear / apagar: a chave da categoria (listar_agenda).'),
+      chave: z.string().optional().describe('renomear / apagar: a chave do assunto (listar_agenda).'),
       motivo: MOTIVO,
       aplicar: APLICAR,
     },
@@ -1461,10 +1656,10 @@ registrar(
   },
   async ({ acao, nome, chave, motivo, aplicar }) => {
     if (acao !== 'criar' && !chave) throw new Error('Para renomear ou apagar, informe a chave (listar_agenda).');
-    if (acao !== 'apagar' && !nome) throw new Error('Informe o nome da categoria.');
+    if (acao !== 'apagar' && !nome) throw new Error('Informe o nome do assunto.');
     const alteracao = acao === 'criar' ? { acao, nome } : acao === 'renomear' ? { acao, chave, nome } : { acao, chave };
     const r = await api('/api/mcp-config/agenda/categorias', {}, { metodo: 'POST', corpo: { motivo, simular: !aplicar, alteracao } });
-    const oQue = `Categoria "${r.depois?.nome || r.antes?.nome}" (chave ${r.chave}): ${r.acao}${r.antes && r.depois ? ` (antes "${r.antes.nome}")` : ''}`;
+    const oQue = `Assunto "${r.depois?.nome || r.antes?.nome}" (chave ${r.chave}): ${r.acao}${r.antes && r.depois ? ` (antes "${r.antes.nome}")` : ''}`;
     if (r.simulado) return texto(`PRÉVIA — nada foi gravado. ${oQue}.\nPara gravar, repita a mesma chamada com aplicar=true.`);
     return texto(`Aplicado. ${oQue}.${r.alteracaoId ? `\nPara desfazer: desfazer_alteracao com alteracao_id=${r.alteracaoId}.` : ''}`);
   },
@@ -1976,11 +2171,11 @@ registrar(
   {
     title: 'Listar alterações feitas pelo MCP',
     description:
-      'Histórico das alterações na base de conhecimento, nas regras, nas ferramentas, na Agenda e ' +
+      'Histórico das alterações na base de conhecimento, nas regras, nas ferramentas, na Agenda, na Personalidade (pelo MCP) e ' +
       'na qualificação do Comercial (esta também quando salva pela tela), com o antes, o depois e o motivo. O id de cada uma é o que ' +
       'desfazer_alteracao recebe. O prompt tem histórico próprio (ver_prompt).',
     inputSchema: {
-      entidade: z.enum(['faq', 'regra', 'ferramentas', 'agenda', 'agenda_categoria', 'qualificacao']).optional(),
+      entidade: z.enum(['faq', 'regra', 'ferramentas', 'agenda', 'agenda_categoria', 'qualificacao', 'personalidade']).optional(),
       limite: z.number().int().min(1).max(100).optional().describe('Padrão 30.'),
     },
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -2005,7 +2200,7 @@ registrar(
   {
     title: 'Desfazer alteração',
     description:
-      'Volta uma alteração da base de conhecimento, de uma regra, das ferramentas ou da qualificação ' +
+      'Volta uma alteração da base de conhecimento, de uma regra, das ferramentas, da Agenda, da Personalidade ou da qualificação ' +
       '(listar_alteracoes). Só funciona se o registro ainda está como a alteração deixou; se ' +
       'mudou depois, é recusado para não apagar a mudança nova. Sem aplicar=true devolve a prévia.',
     inputSchema: {

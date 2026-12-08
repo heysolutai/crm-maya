@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo } from 'react';
-import { Ban, Briefcase, Loader2, MessageCircle, Plus, Quote, Ruler, Save, Smile, Sparkles, Trash2 } from 'lucide-react';
+import { Ban, Briefcase, Loader2, MessageCircle, NotebookPen, Plus, Quote, Ruler, Save, Smile, Sparkles, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -24,12 +24,14 @@ import {
   POSTURA,
   TAMANHO,
   TRATAMENTO,
+  jeitoDeHoje,
   lerPersonalidade,
   limparPersonalidade,
   personalidadeSchema,
   type Opcao,
   type Personalidade,
 } from '@/lib/personalidade';
+import { AvisoDeDataNoTexto } from '@/components/agenda/AvisoDeDataNoTexto';
 import { useSyncedDraft } from './useSyncedDraft';
 
 interface Props {
@@ -62,6 +64,7 @@ interface Draft {
   exemplos: Exemplo[];
   postura: string;
   insistencia: string;
+  observacoes: string;
 }
 
 const VAZIO: Draft = {
@@ -79,6 +82,7 @@ const VAZIO: Draft = {
   exemplos: [],
   postura: AUTO,
   insistencia: AUTO,
+  observacoes: '',
 };
 
 const texto = (v: string | number | undefined) => (v === undefined ? AUTO : String(v));
@@ -101,6 +105,7 @@ function doServidor(bruto: unknown): Draft {
     exemplos: p.exemplos ?? [],
     postura: texto(p.postura),
     insistencia: texto(p.insistencia),
+    observacoes: p.observacoes ?? '',
   };
 }
 
@@ -130,6 +135,7 @@ function paraPersonalidade(d: Draft): Personalidade {
     exemplos: d.exemplos.map((e) => ({ cliente: e.cliente.trim(), resposta: e.resposta.trim() })),
     postura: daOpcao(POSTURA, d.postura),
     insistencia: daOpcao(INSISTENCIA, d.insistencia),
+    observacoes: d.observacoes.trim() || undefined,
   });
 }
 
@@ -145,6 +151,7 @@ function problemaAoSalvar(d: Draft): string | null {
     return `Cada expressão pode ter até ${LIMITES.expressoes.caracteres} caracteres.`;
   const meioPreenchido = d.exemplos.findIndex((e) => !!e.cliente.trim() !== !!e.resposta.trim());
   if (meioPreenchido >= 0) return `Exemplo ${meioPreenchido + 1}: preencha a mensagem do cliente e a resposta.`;
+  if (d.observacoes.trim().length > LIMITES.observacoes) return `Observações: no máximo ${LIMITES.observacoes} caracteres.`;
   return null;
 }
 
@@ -207,6 +214,9 @@ export function PersonalidadeTab({ companyId, agentId, onDirtyChange }: Props) {
 
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const usarEmojisHoje = config?.behavior_settings?.use_emojis !== false;
+  // v1.105: o tom e o tamanho escolhidos na aba Prompt (modo simples) continuam
+  // valendo como estão; aqui aparecem como "Como hoje".
+  const hoje = useMemo(() => jeitoDeHoje(config?.prompts), [config?.prompts]);
 
   const salvar = () => {
     if (!config) return;
@@ -261,8 +271,9 @@ export function PersonalidadeTab({ companyId, agentId, onDirtyChange }: Props) {
             Personalidade da IA
           </CardTitle>
           <CardDescription>
-            Ajuste fino do jeito da IA falar. O que você escolher aqui vale por cima do tom escrito na aba Prompt. &quot;Não
-            definir&quot; deixa como está hoje. Depois de salvar, confira em Testar a IA.
+            Todo o jeito de falar da IA fica aqui: tom, tamanho das respostas, emojis, palavras e exemplos. O que você
+            escolher vale por cima do que estiver escrito na aba Prompt. &quot;Não definir&quot; deixa como está hoje. Depois de
+            salvar, confira em Testar a IA.
           </CardDescription>
         </CardHeader>
         {peloN8n && (
@@ -283,8 +294,30 @@ export function PersonalidadeTab({ companyId, agentId, onDirtyChange }: Props) {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-5">
-          <Escolha id="p-formalidade" rotulo="Formalidade" opcoes={FORMALIDADE} valor={draft.formalidade} onChange={(v) => set({ formalidade: v })} />
-          <Escolha id="p-energia" rotulo="Energia" descricao="Quanto entusiasmo e exclamação." opcoes={ENERGIA} valor={draft.energia} onChange={(v) => set({ energia: v })} />
+          {hoje && !peloN8n && (
+            <p className="rounded-lg bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
+              O tom de voz e o tamanho das respostas que ficavam na aba Prompt agora são ajustados aqui. &quot;Como hoje&quot; é o
+              que a IA já usa: tom <strong className="text-foreground">{hoje.tom.rotulo}</strong> e respostas{' '}
+              <strong className="text-foreground">{hoje.resposta.rotulo}</strong>. Escolha outra opção só se quiser mudar.
+            </p>
+          )}
+          <Escolha
+            id="p-formalidade"
+            rotulo="Tom de voz (formalidade)"
+            opcoes={FORMALIDADE}
+            valor={draft.formalidade}
+            onChange={(v) => set({ formalidade: v })}
+            semEscolha={hoje ? `Como hoje: ${hoje.tom.rotulo} (${hoje.tom.dica.toLowerCase()})` : undefined}
+          />
+          <Escolha
+            id="p-energia"
+            rotulo="Energia"
+            descricao="Quanto entusiasmo e exclamação."
+            opcoes={ENERGIA}
+            valor={draft.energia}
+            onChange={(v) => set({ energia: v })}
+            semEscolha={hoje ? `Como hoje: segue o tom ${hoje.tom.rotulo}` : undefined}
+          />
           <Escolha id="p-tratamento" rotulo="Como tratar o cliente" opcoes={TRATAMENTO} valor={draft.tratamento} onChange={(v) => set({ tratamento: v })} />
           <Escolha
             id="p-nome"
@@ -305,7 +338,14 @@ export function PersonalidadeTab({ companyId, agentId, onDirtyChange }: Props) {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-5">
-          <Escolha id="p-tamanho" rotulo="Tamanho das respostas" opcoes={TAMANHO} valor={draft.tamanho} onChange={(v) => set({ tamanho: v })} />
+          <Escolha
+            id="p-tamanho"
+            rotulo="Tamanho das respostas"
+            opcoes={TAMANHO}
+            valor={draft.tamanho}
+            onChange={(v) => set({ tamanho: v })}
+            semEscolha={hoje ? `Como hoje: ${hoje.resposta.rotulo} (${hoje.resposta.dica.toLowerCase()})` : undefined}
+          />
           <Escolha
             id="p-mensagens"
             rotulo="Mensagens por resposta"
@@ -454,6 +494,38 @@ export function PersonalidadeTab({ companyId, agentId, onDirtyChange }: Props) {
               Adicionar exemplo
             </Button>
           )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <NotebookPen className="h-5 w-5 text-primary" />
+            Observações (opcional)
+          </CardTitle>
+          <CardDescription>
+            Algo do jeito de falar que não está nas opções acima. Preço, horário, regras e informações da casa ficam na
+            base de conhecimento.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <Textarea
+            id="p-observacoes"
+            aria-label="Observações sobre o jeito de falar"
+            rows={4}
+            maxLength={LIMITES.observacoes}
+            placeholder={'Ex.: Fale "a gente" em vez de "nós". Ao agradecer, use "Imagina!".'}
+            value={draft.observacoes}
+            onChange={(e) => set({ observacoes: e.target.value })}
+          />
+          <div className="flex justify-end text-xs text-muted-foreground">
+            {draft.observacoes.length > LIMITES.observacoes * 0.8 && (
+              <span className="tabular-nums">
+                {draft.observacoes.length}/{LIMITES.observacoes}
+              </span>
+            )}
+          </div>
+          <AvisoDeDataNoTexto texto={draft.observacoes} oculto={comercial} />
         </CardContent>
       </Card>
 

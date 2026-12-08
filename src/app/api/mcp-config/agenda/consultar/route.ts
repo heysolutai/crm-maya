@@ -2,10 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { consultarAgendaParaIA } from '@/lib/agenda/servico'
 import { autorizar, dadosInvalidos, responderErro, semAgendaNoComercial } from '@/lib/mcp-crm/rota'
+import { restauranteDaEmpresa } from '@/lib/reserve-maya/calendario'
 
 /**
  * O que a IA recebe de consultar_agenda numa data (auditoria do Hermes).
- *   GET ?data=AAAA-MM-DD  ou  ?inicio=&fim= (ate 7 dias)
+ *   GET ?data=AAAA-MM-DD  ou  ?inicio=&fim= (ate 60 dias, como o Maestro)
+ *
+ * v1.105: com o calendario do Reserve Maya do restaurante, igual a IA: dia
+ * fechado la vence a programacao do Chat e o evento especial entra no dia.
  */
 
 const data = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use AAAA-MM-DD').optional()
@@ -25,8 +29,20 @@ export async function GET(req: NextRequest) {
     })
     if (!parsed.success) return dadosInvalidos(parsed.error)
     const q = parsed.data
-    const resposta = await consultarAgendaParaIA(r.companyId, { data: q.data, data_inicio: q.inicio, data_fim: q.fim })
-    return NextResponse.json({ ok: resposta.ok, paraIA: resposta.result, dias: resposta.dias ?? [] })
+    const restaurante = await restauranteDaEmpresa(r.companyId)
+    const resposta = await consultarAgendaParaIA(
+      r.companyId,
+      { data: q.data, data_inicio: q.inicio, data_fim: q.fim },
+      new Date(),
+      'maestro',
+      restaurante
+    )
+    return NextResponse.json({
+      ok: resposta.ok,
+      paraIA: resposta.result,
+      dias: resposta.dias ?? [],
+      reserveMaya: resposta.reserveMaya ?? { fechados: {}, eventos: {} },
+    })
   } catch (error) {
     return responderErro(error, 'Erro ao consultar a agenda')
   }

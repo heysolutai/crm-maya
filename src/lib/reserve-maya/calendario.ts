@@ -381,6 +381,34 @@ export async function diaFechadoNoReserveMaya(
   }
 }
 
+// ─── Para o MCP (Hermes) ────────────────────────────────────────────────
+
+/**
+ * v1.105: a mesma conferência para várias datas de uma vez (o MCP altera até
+ * 50 regras numa chamada): uma consulta por mês, não por data. Devolve as
+ * fechadas, com o motivo. Vazio = nenhuma fechada, sem informação ou desligado.
+ */
+export async function datasFechadasNoReserveMaya(
+  companyId: string,
+  datas: string[],
+  opcoes: { fresco?: boolean } = { fresco: true }
+): Promise<Map<string, string | null>> {
+  const fechadas = new Map<string, string | null>()
+  const quero = new Set(datas)
+  if (!quero.size) return fechadas
+  try {
+    if (!(await configuracaoDoCalendario())) return fechadas
+    const restaurante = await restauranteDaEmpresa(companyId)
+    if (!restaurante) return fechadas
+    const meses = [...new Set([...quero].map((d) => d.slice(0, 7)))].sort()
+    const respostas = await Promise.all(meses.map((m) => diasDoMes(restaurante, m, opcoes)))
+    for (const r of respostas) for (const d of r?.dias ?? []) if (quero.has(d.data) && !d.aberto) fechadas.set(d.data, d.motivo)
+  } catch (err) {
+    console.warn('[reserve-maya/calendario] conferência de datas sem o calendário:', (err as Error)?.message)
+  }
+  return fechadas
+}
+
 // ─── Diagnóstico (Super-admin > Sistema > Testar Reserve Maya) ──────────
 
 const CHAVE_ULTIMO_AVISO = 'rm-aviso:ultimo'

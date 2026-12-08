@@ -187,13 +187,24 @@ function fonteDoCampo(campo: CampoEditavel, tipo: PerfilAgente): FonteDoCampo {
   return 'prompt'
 }
 
-function camposDoAgente(prompts: Record<string, unknown>, tipo: PerfilAgente) {
+/**
+ * v1.105: no Maestro, tom e "como a IA responde" saíram da aba Prompt e ficam
+ * na Personalidade. O valor salvo continua no texto como está ("como hoje").
+ * Agente no n8n: a Personalidade não chega lá, então continuam aqui.
+ */
+const TOM_NA_PERSONALIDADE =
+  'Na IA da plataforma (Maestro) o jeito de falar fica na Personalidade: use ver_personalidade e alterar_personalidade (formalidade, energia, tamanho). Este valor continua no texto como está e aparece lá como "como hoje".'
+
+function camposDoAgente(prompts: Record<string, unknown>, tipo: PerfilAgente, motor: string) {
   const form = normalizeSimpleForm(prompts.simple)
   return CAMPOS_MCP.map(({ nome, campo }) => {
     const fonte = fonteDoCampo(campo, tipo)
     const info = campo !== 'tone' && campo !== 'verbosity' ? CAMPOS_TEXTO[campo] : null
     // Campo saindo (precos): o aviso vale para todo restaurante.
-    const nota = info?.saindo ?? (tipo === 'reserve_maya' ? info?.notaReserveMaya ?? null : null)
+    const nota =
+      !info && motor === 'maestro'
+        ? TOM_NA_PERSONALIDADE
+        : info?.saindo ?? (tipo === 'reserve_maya' ? info?.notaReserveMaya ?? null : null)
     return {
       nome,
       ...infoDoCampo(campo),
@@ -287,7 +298,7 @@ export async function GET(req: NextRequest) {
       temperatura: config.temperatura,
       // O texto que a IA recebe: no modo simples, montado pelos campos com o texto fixo atual.
       prompt: config.promptBase,
-      campos: camposDoAgente(prompts, tipo),
+      campos: camposDoAgente(prompts, tipo, agente.engine),
       historico: historico.map((v, i) => ({
         numero: i + 1,
         trocadoEm: v.trocadoEm,
@@ -396,6 +407,9 @@ export async function PATCH(req: NextRequest) {
       for (const { nome, campo } of CAMPOS_MCP) {
         const valor = (d.campos as Record<string, string | undefined>)[nome]
         if (valor === undefined) continue
+        if ((campo === 'tone' || campo === 'verbosity') && agente.engine === 'maestro') {
+          return NextResponse.json({ error: `${infoDoCampo(campo).rotulo}: ${TOM_NA_PERSONALIDADE}` }, { status: 409 })
+        }
         if (fonteDoCampo(campo, tipo) === 'reserve_maya' && valor.trim()) {
           return NextResponse.json(
             {

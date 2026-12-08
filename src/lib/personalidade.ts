@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { normalizeSimpleForm, TONES, VERBOSITY } from './agentSimpleConfig'
+import { modoDoPrompt } from './promptModo'
 
 /**
  * Painel de Personalidade da IA (v1.93). Arquivo puro: a tela, a API e o
@@ -159,6 +161,7 @@ export const LIMITES = {
   expressoes: { itens: 15, caracteres: 80 },
   exemplos: { itens: 6, cliente: 400, resposta: 1000 },
   emojisDaMarca: 30,
+  observacoes: 1000,
 } as const
 
 const valores = <T extends string | number>(o: Opcao<T>[]) => o.map((x) => x.value)
@@ -189,6 +192,8 @@ export const personalidadeSchema = z
       .optional(),
     postura: umDe(POSTURA).optional(),
     insistencia: umDe(INSISTENCIA).optional(),
+    /** v1.105: o que a empresa quiser somar ao jeito de falar, em texto livre (opcional). */
+    observacoes: z.string().trim().max(LIMITES.observacoes).optional(),
   })
   .strict()
 
@@ -232,6 +237,34 @@ export function limparPersonalidade(p: Personalidade): Personalidade {
   return saida as Personalidade
 }
 
+// ─── O jeito de falar de antes (v1.105) ─────────────────────────────────────
+
+/**
+ * Tom de voz e "Como a IA responde" saíram da aba Prompt (v1.105): o jeito de
+ * falar fica todo na Personalidade. O valor que cada agente já tinha continua
+ * no texto da IA exatamente como estava (nada muda sozinho) e aparece na
+ * Personalidade como "Como hoje". Escolher lá vale por cima, como sempre.
+ * null = o texto não é o do modo simples (avançado ou nada salvo): o jeito de
+ * falar está escrito no próprio texto.
+ */
+export interface JeitoDeHoje {
+  tom: { valor: string; rotulo: string; dica: string }
+  resposta: { valor: string; rotulo: string; dica: string }
+}
+
+export function jeitoDeHoje(prompts: unknown): JeitoDeHoje | null {
+  if (modoDoPrompt(prompts) !== 'simples') return null
+  const simple = prompts && typeof prompts === 'object' ? (prompts as Record<string, unknown>).simple : null
+  const s = normalizeSimpleForm(simple)
+  const tom = TONES.find((t) => t.value === s.tone)
+  const resposta = VERBOSITY.find((v) => v.value === s.verbosity)
+  if (!tom || !resposta) return null
+  return {
+    tom: { valor: tom.value, rotulo: tom.label, dica: tom.hint },
+    resposta: { valor: resposta.value, rotulo: resposta.label, dica: resposta.hint },
+  }
+}
+
 // ─── Prompt ─────────────────────────────────────────────────────────────────
 
 function promptDe<T extends string | number>(o: Opcao<T>[], v: T | undefined): string | null {
@@ -270,13 +303,22 @@ export function secaoPersonalidade(p: Personalidade | null | undefined, opcoes: 
   }
 
   const exemplos = p.exemplos?.filter((e) => e.cliente.trim() && e.resposta.trim()) ?? []
-  if (!linhas.length && !exemplos.length) return ''
+  const observacoes = p.observacoes?.trim() ?? ''
+  if (!linhas.length && !exemplos.length && !observacoes) return ''
 
   const partes = [
     '## Personalidade',
     'Escolhida pela empresa no painel de Personalidade: vale por cima de qualquer instrução de tom ou de estilo do texto acima.',
     ...linhas,
   ]
+  if (observacoes) {
+    partes.push(
+      '',
+      '### Observações da empresa sobre o jeito de falar',
+      'Siga como as escolhas acima. Não valem como informação: preço, horário, prazo e condição vêm sempre da base de conhecimento e das ferramentas.',
+      observacoes
+    )
+  }
   if (exemplos.length) {
     partes.push(
       '',

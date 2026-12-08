@@ -12,6 +12,25 @@ import { desfazerDaAgenda } from '@/lib/agenda/servico'
 import { funisDoTipo } from '@/lib/solicitacoes/funis'
 import { rotuloDoTipo, tipoNegocio, type TipoNegocio } from '@/lib/tipoNegocio'
 import { lerQualificacao, qualificacaoSchema, type QualificacaoComercial } from '@/lib/comercial/qualificacao'
+import {
+  EMOJIS,
+  ENERGIA,
+  FECHAR_COM_PERGUNTA,
+  FORMALIDADE,
+  INSISTENCIA,
+  LIMITES,
+  MENSAGENS,
+  NOME_DO_CLIENTE,
+  POSTURA,
+  TAMANHO,
+  TRATAMENTO,
+  jeitoDeHoje,
+  lerPersonalidade,
+  limparPersonalidade,
+  personalidadeSchema,
+  type Opcao,
+  type Personalidade,
+} from '@/lib/personalidade'
 
 /**
  * Configuracao do restaurante que o MCP do Hermes altera: base de
@@ -40,7 +59,7 @@ export class ErroConfig extends Error {
 
 export interface ResultadoAlteracao {
   simulado: boolean
-  entidade: 'faq' | 'regra' | 'ferramentas' | 'agenda' | 'agenda_categoria' | 'qualificacao'
+  entidade: 'faq' | 'regra' | 'ferramentas' | 'agenda' | 'agenda_categoria' | 'qualificacao' | 'personalidade'
   acao: string
   id: string | null
   antes: Record<string, unknown> | null
@@ -842,7 +861,240 @@ export async function desfazerAlteracao(companyId: string, e: EntradaDesfazer): 
     }
   }
 
+  if (c.entity === 'personalidade') {
+    const agente = c.entityId ? await agenteDaEmpresa(companyId, c.entityId) : null
+    if (!agente) throw new ErroConfig('O agente desta alteração já não existe. Nada a desfazer.', 409)
+    const atual = fotoPersonalidade(agente.behaviorSettings)
+    if (!depois || !iguais(atual, depois)) throw new ErroConfig(MUDOU_DEPOIS, 409)
+    const volta = lerFotoPersonalidade(antes)
+    if (!volta) throw new ErroConfig('Sem o conteúdo anterior para voltar.', 409)
+    if (e.simular) return { simulado: true, entidade: 'personalidade', acao: 'desfazer', id: agente.id, antes: { ...atual }, depois: { ...volta } }
+    const mudanca = await gravarPersonalidade(companyId, agente, atual, volta, 'desfazer', e.motivo, async (tx, nova) => {
+      await marcar(tx, nova)
+    })
+    return {
+      simulado: false,
+      entidade: 'personalidade',
+      acao: 'desfazer',
+      id: agente.id,
+      antes: { ...atual },
+      depois: { ...volta },
+      alteracaoId: mudanca.id,
+      versao: versaoDaPersonalidade(volta),
+    }
+  }
+
   throw new ErroConfig('Tipo de alteração desconhecido.', 409)
+}
+
+// ─── Personalidade do agente (v1.105) ───────────────────────────────────
+
+/**
+ * O que a alteração da Personalidade guarda (antes/depois): as escolhas do
+ * painel e o "Usar emojis" antigo, que anda junto quando o emoji é escolhido
+ * (o n8n e as telas antigas leem dele). null = nunca foi definido.
+ */
+export interface FotoPersonalidade {
+  personalidade: Personalidade
+  usarEmojis: boolean | null
+}
+
+export function fotoPersonalidade(behaviorSettings: unknown): FotoPersonalidade {
+  const b = comoRecord(behaviorSettings)
+  return {
+    personalidade: limparPersonalidade(lerPersonalidade(b.personalidade) ?? {}),
+    usarEmojis: typeof b.use_emojis === 'boolean' ? b.use_emojis : null,
+  }
+}
+
+function lerFotoPersonalidade(v: Record<string, unknown> | null): FotoPersonalidade | null {
+  if (!v) return null
+  const p = personalidadeSchema.safeParse(comoRecord(v.personalidade))
+  if (!p.success) return null
+  return { personalidade: limparPersonalidade(p.data), usarEmojis: typeof v.usarEmojis === 'boolean' ? v.usarEmojis : null }
+}
+
+/** Marca de versão da Personalidade (o JSON não tem updatedAt próprio). */
+export function versaoDaPersonalidade(f: FotoPersonalidade): string {
+  return createHash('sha256').update(estavel(f)).digest('hex').slice(0, 16)
+}
+
+const selectAgentePersonalidade = { id: true, name: true, engine: true, behaviorSettings: true } satisfies Prisma.AiAgentSelect
+type AgentePersonalidade = Prisma.AiAgentGetPayload<{ select: typeof selectAgentePersonalidade }>
+
+async function agenteDaEmpresa(companyId: string, id: string): Promise<AgentePersonalidade | null> {
+  return prisma.aiAgent.findFirst({ where: { id, companyId }, select: selectAgentePersonalidade })
+}
+
+/** Grava a foto nova se o behaviorSettings ainda está como foi lido, com a ConfigChange. */
+async function gravarPersonalidade(
+  companyId: string,
+  agente: AgentePersonalidade,
+  antes: FotoPersonalidade,
+  depois: FotoPersonalidade,
+  acao: string,
+  motivo: string,
+  depoisDeGravar?: (tx: Prisma.TransactionClient, nova: { id: string }) => Promise<void>
+) {
+  return prisma.$transaction(async (tx) => {
+    const { personalidade: _antiga, use_emojis: _emojis, ...resto } = comoRecord(agente.behaviorSettings)
+    void _antiga
+    void _emojis
+    const behaviorSettings = {
+      ...resto,
+      // Sem escolha nenhuma a chave sai, como na tela: o prompt volta a ser exatamente o de antes.
+      ...(Object.keys(depois.personalidade).length ? { personalidade: depois.personalidade } : {}),
+      ...(depois.usarEmojis !== null ? { use_emojis: depois.usarEmojis } : {}),
+    }
+    const n = await tx.aiAgent.updateMany({
+      where: { id: agente.id, companyId, behaviorSettings: settingsIguais(agente.behaviorSettings) },
+      data: { behaviorSettings: json(behaviorSettings) },
+    })
+    if (n.count === 0) throw new ErroConfig('A configuração do agente mudou enquanto a alteração era gravada. Leia de novo (ver_personalidade).', 409)
+    const nova = await tx.configChange.create({
+      data: { companyId, entity: 'personalidade', entityId: agente.id, action: acao, before: json(antes), after: json(depois), reason: motivo, origin: 'mcp' },
+    })
+    if (depoisDeGravar) await depoisDeGravar(tx, nova)
+    return nova
+  })
+}
+
+/** Campos que o MCP muda (nome do MCP -> chave da Personalidade). null = volta a "Não definir". */
+const opcaoOuNada = <T extends string | number>(o: Opcao<T>[]) =>
+  z.custom<T>((v) => o.some((x) => x.value === v), { message: `use um destes: ${o.map((x) => JSON.stringify(x.value)).join(', ')}` }).nullable().optional()
+
+export const mudancasPersonalidadeSchema = z
+  .object({
+    formalidade: opcaoOuNada(FORMALIDADE),
+    energia: opcaoOuNada(ENERGIA),
+    tratamento: opcaoOuNada(TRATAMENTO),
+    nome_do_cliente: opcaoOuNada(NOME_DO_CLIENTE),
+    tamanho: opcaoOuNada(TAMANHO),
+    mensagens: opcaoOuNada(MENSAGENS),
+    fechar_com_pergunta: opcaoOuNada(FECHAR_COM_PERGUNTA),
+    emojis: opcaoOuNada(EMOJIS),
+    emojis_da_marca: z.string().trim().max(LIMITES.emojisDaMarca).nullable().optional(),
+    proibidas: z.array(z.string().trim().min(1).max(LIMITES.proibidas.caracteres)).max(LIMITES.proibidas.itens).nullable().optional(),
+    expressoes: z.array(z.string().trim().min(1).max(LIMITES.expressoes.caracteres)).max(LIMITES.expressoes.itens).nullable().optional(),
+    exemplos: z
+      .array(
+        z.object({
+          cliente: z.string().trim().min(1).max(LIMITES.exemplos.cliente),
+          resposta: z.string().trim().min(1).max(LIMITES.exemplos.resposta),
+        })
+      )
+      .max(LIMITES.exemplos.itens)
+      .nullable()
+      .optional(),
+    postura: opcaoOuNada(POSTURA),
+    insistencia: opcaoOuNada(INSISTENCIA),
+    observacoes: z.string().trim().max(LIMITES.observacoes).nullable().optional(),
+  })
+  .strict()
+  .refine((o) => Object.values(o).some((v) => v !== undefined), { message: 'Informe ao menos um campo' })
+
+export const alterarPersonalidadeSchema = z.object({
+  agente_id: z.string().uuid(),
+  versao: z.string().trim().min(6).max(64),
+  motivo: z.string().trim().min(3).max(300),
+  simular: z.boolean().default(true),
+  mudancas: mudancasPersonalidadeSchema,
+})
+export type EntradaPersonalidade = z.infer<typeof alterarPersonalidadeSchema>
+
+const CHAVE_DO_MCP: Record<string, keyof Personalidade> = {
+  formalidade: 'formalidade',
+  energia: 'energia',
+  tratamento: 'tratamento',
+  nome_do_cliente: 'nomeDoCliente',
+  tamanho: 'tamanho',
+  mensagens: 'mensagens',
+  fechar_com_pergunta: 'fecharComPergunta',
+  emojis: 'emojis',
+  emojis_da_marca: 'emojisDaMarca',
+  proibidas: 'proibidas',
+  expressoes: 'expressoes',
+  exemplos: 'exemplos',
+  postura: 'postura',
+  insistencia: 'insistencia',
+  observacoes: 'observacoes',
+}
+
+/** A Personalidade do agente para o MCP: as escolhas, o "como hoje" do modo simples e as opções. */
+export async function verPersonalidade(companyId: string, agenteId: string) {
+  const agente = await prisma.aiAgent.findFirst({
+    where: { id: agenteId, companyId },
+    select: { ...selectAgentePersonalidade, prompts: true },
+  })
+  if (!agente) throw new ErroConfig('Agente não encontrado neste restaurante (listar_agentes).', 404)
+  const foto = fotoPersonalidade(agente.behaviorSettings)
+  const opcoes = (o: Opcao<string | number>[]) => o.map((x) => ({ valor: x.value, rotulo: x.label, ...(x.dica ? { dica: x.dica } : {}) }))
+  return {
+    agente: { id: agente.id, nome: agente.name || 'Agente sem nome', motor: agente.engine },
+    versao: versaoDaPersonalidade(foto),
+    personalidade: foto.personalidade,
+    usarEmojis: foto.usarEmojis,
+    comoHoje: jeitoDeHoje(agente.prompts),
+    opcoes: {
+      formalidade: opcoes(FORMALIDADE),
+      energia: opcoes(ENERGIA),
+      tratamento: opcoes(TRATAMENTO),
+      nome_do_cliente: opcoes(NOME_DO_CLIENTE),
+      tamanho: opcoes(TAMANHO),
+      mensagens: opcoes(MENSAGENS),
+      fechar_com_pergunta: opcoes(FECHAR_COM_PERGUNTA),
+      emojis: opcoes(EMOJIS),
+      postura: opcoes(POSTURA),
+      insistencia: opcoes(INSISTENCIA),
+    },
+    limites: LIMITES,
+  }
+}
+
+/**
+ * Muda só o que veio (null = volta a "Não definir"); o resto fica. Validação
+ * igual à da tela (personalidadeSchema). Postura e insistência só no Comercial.
+ */
+export async function alterarPersonalidade(companyId: string, e: EntradaPersonalidade, negocio: TipoNegocio): Promise<ResultadoAlteracao> {
+  const agente = await agenteDaEmpresa(companyId, e.agente_id)
+  if (!agente) throw new ErroConfig('Agente não encontrado neste restaurante (listar_agentes).', 404)
+  const antes = fotoPersonalidade(agente.behaviorSettings)
+  if (e.versao !== versaoDaPersonalidade(antes)) {
+    throw new ErroConfig('A Personalidade mudou depois da sua leitura. Leia de novo (ver_personalidade) e refaça.', 409)
+  }
+  if (negocio !== 'comercial' && (e.mudancas.postura != null || e.mudancas.insistencia != null)) {
+    throw new ErroConfig('Postura e insistência são só para empresa Comercial (SDR).')
+  }
+
+  const nova: Record<string, unknown> = { ...antes.personalidade }
+  for (const [nome, valor] of Object.entries(e.mudancas)) {
+    if (valor === undefined) continue
+    const chave = CHAVE_DO_MCP[nome]
+    if (valor === null) delete nova[chave]
+    else nova[chave] = valor
+  }
+  const validada = personalidadeSchema.safeParse(limparPersonalidade(nova as Personalidade))
+  if (!validada.success) throw new ErroConfig(`Personalidade inválida: ${validada.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(' | ')}`)
+  const personalidade = limparPersonalidade(validada.data)
+  // Como na tela: o emoji escolhido aqui leva junto o "Usar emojis" antigo (n8n e telas antigas).
+  const depois: FotoPersonalidade = {
+    personalidade,
+    usarEmojis: personalidade.emojis ? personalidade.emojis !== 'nunca' : antes.usarEmojis,
+  }
+  if (iguais(antes, depois)) throw new ErroConfig('Os valores enviados são iguais aos atuais. Nada foi alterado.')
+  if (e.simular) return { simulado: true, entidade: 'personalidade', acao: 'editar', id: agente.id, antes: { ...antes }, depois: { ...depois } }
+
+  const mudanca = await gravarPersonalidade(companyId, agente, antes, depois, 'editar', e.motivo)
+  return {
+    simulado: false,
+    entidade: 'personalidade',
+    acao: 'editar',
+    id: agente.id,
+    antes: { ...antes },
+    depois: { ...depois },
+    alteracaoId: mudanca.id,
+    versao: versaoDaPersonalidade(depois),
+  }
 }
 
 // ─── Qualificacao do lead (Comercial) ───────────────────────────────────

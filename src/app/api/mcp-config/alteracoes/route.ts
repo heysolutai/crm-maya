@@ -6,12 +6,12 @@ import { autorizar, dadosInvalidos, responderErro } from '@/lib/mcp-crm/rota'
 /**
  * Historico das alteracoes feitas pelo MCP (base de conhecimento, regras,
  * ferramentas) e o desfazer. O prompt tem historico proprio (ver_prompt).
- *   GET ?entidade=faq|regra|ferramentas|agenda|agenda_categoria|qualificacao&limite= -> mais recentes primeiro
+ *   GET ?entidade=faq|regra|ferramentas|agenda|agenda_categoria|qualificacao|personalidade&limite= -> mais recentes primeiro
  *   POST { id, motivo, simular? }                -> desfaz (padrao: so simula)
  */
 
 const listarSchema = z.object({
-  entidade: z.enum(['faq', 'regra', 'ferramentas', 'agenda', 'agenda_categoria', 'qualificacao']).optional(),
+  entidade: z.enum(['faq', 'regra', 'ferramentas', 'agenda', 'agenda_categoria', 'qualificacao', 'personalidade']).optional(),
   limite: z.coerce.number().int().min(1).max(100).default(30),
 })
 

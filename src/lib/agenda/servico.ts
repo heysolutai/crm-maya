@@ -19,9 +19,12 @@ import {
   resolverDia,
   respostaDaConsulta,
   comInstrucaoExtra,
+  dataBR,
   itemDoEventoReserveMaya,
   LINHA_EVENTO_RESERVE_MAYA,
+  LINK_RESERVE_MAYA,
   somarDias,
+  sugerirAssunto,
   type Categoria,
   type DiaDaAgenda,
   type DiaDoCalendario,
@@ -29,7 +32,7 @@ import {
   type TipoRegra,
 } from './regras'
 import { respostaDaConsultaN8n } from './texto-n8n'
-import { diasDoPeriodo, type EventoReserveMaya } from '@/lib/reserve-maya/calendario'
+import { datasFechadasNoReserveMaya, diasDoPeriodo, type EventoReserveMaya } from '@/lib/reserve-maya/calendario'
 
 /**
  * Agenda da casa com banco: ler, consultar por data e alterar (em lote, com
@@ -180,7 +183,14 @@ export async function consultarAgendaParaIA(
   agora: Date = new Date(),
   formato: FormatoDaConsulta = 'maestro',
   restaurantId?: string | null
-): Promise<{ ok: boolean; result: string; error?: string; dias?: DiaDaAgenda[] }> {
+): Promise<{
+  ok: boolean
+  result: string
+  error?: string
+  dias?: DiaDaAgenda[]
+  /** v1.105 (auditoria do MCP): o que veio do Reserve Maya e entrou na resposta da IA. */
+  reserveMaya?: { fechados: Record<string, string | null>; eventos: Record<string, EventoReserveMaya[]> }
+}> {
   const hoje = hojeNaCasa(agora)
   const data = typeof args.data === 'string' ? args.data.trim() : ''
   const ini = typeof args.data_inicio === 'string' ? args.data_inicio.trim() : ''
@@ -230,7 +240,12 @@ export async function consultarAgendaParaIA(
     ? dias.map((d) => (eventos.has(d.data) ? { ...d, itens: [...d.itens, ...eventos.get(d.data)!.map(itemDoEventoReserveMaya)] } : d))
     : dias
   const resposta = respostaDaConsulta(diasParaIA, fechados)
-  return { ok: true, result: eventos.size ? comInstrucaoExtra(resposta, LINHA_EVENTO_RESERVE_MAYA) : resposta, dias }
+  return {
+    ok: true,
+    result: eventos.size ? comInstrucaoExtra(resposta, LINHA_EVENTO_RESERVE_MAYA) : resposta,
+    dias,
+    reserveMaya: { fechados: Object.fromEntries(fechados), eventos: Object.fromEntries(eventos) },
+  }
 }
 
 /**
@@ -414,11 +429,51 @@ export function dataDeProgramacaoNova(acao: string, antes: FotoRegra | null, dep
   return mudou ? depois.inicio : null
 }
 
+/**
+ * v1.105: a mesma trava da tela para um lote (MCP): as operações que põem
+ * programação numa data fechada no Reserve Maya. Devolve a frase da recusa, ou
+ * null (nenhuma fechada; Reserve Maya desligado ou fora do ar também é null).
+ */
+export async function recusaPorDiaFechado(companyId: string, passos: PassoAgenda[]): Promise<string | null> {
+  const conferir = passos
+    .map((p, i) => ({ i, data: dataDeProgramacaoNova(p.acao, p.antes, p.depois) }))
+    .filter((c): c is { i: number; data: string } => !!c.data)
+  if (!conferir.length) return null
+  const fechadas = await datasFechadasNoReserveMaya(companyId, conferir.map((c) => c.data))
+  const recusadas = conferir
+    .filter((c) => fechadas.has(c.data))
+    .map((c) => {
+      const motivo = fechadas.get(c.data)
+      return `operação ${c.i + 1}: ${dataBR(c.data)} está fechado no Reserve Maya${motivo ? ` (${motivo})` : ''}`
+    })
+  if (!recusadas.length) return null
+  return (
+    `Nada foi gravado. ${recusadas.join(' | ')}. Dia fechado no Reserve Maya fica só para consulta na Agenda: ` +
+    `para cadastrar programação, o dia precisa ser aberto lá primeiro (${LINK_RESERVE_MAYA}). As outras operações podem ir sem essas.`
+  )
+}
+
 /** "Valor de Entrada, toda sexta: R$ 30" (para citar a regra que conflita). */
 function citarRegra(r: RegraAgenda, categorias: Categoria[]): string {
   const nome = categorias.find((c) => c.chave === r.categoria)?.nome ?? r.categoria
   const id = r.id.startsWith('nova-') ? `nova regra do pedido (${r.id.slice(5)})` : `id ${r.id}`
   return `"${nome}, ${descreverQuando(r)}: ${r.textoCliente}" (${id})`
+}
+
+/**
+ * v1.105: o choque de assunto já diz a saída (a mesma da tela na v1.104):
+ * outro assunto -> um assunto próprio (nome sugerido pelo começo do texto);
+ * o mesmo assunto -> editar a regra que já existe.
+ */
+function fraseDoChoque(existente: RegraAgenda, nova: FotoRegra, categorias: Categoria[], origem: OrigemAlteracao): string {
+  const base = `já existe ${citarRegra(existente, categorias)} no mesmo assunto e no mesmo tipo de data (cada assunto tem uma resposta por dia).`
+  if (origem === 'tela') return `${base} Se for outro assunto, salve num assunto próprio; se for o mesmo, edite a regra existente.`
+  const sugestao = sugerirAssunto(nova.textoCliente)
+  const livre = sugestao.length >= 2 && !categorias.some((c) => nomeComparavel(c.nome) === nomeComparavel(sugestao))
+  return (
+    `${base} Se for OUTRO assunto, crie um assunto próprio com alterar_categoria_agenda (acao criar` +
+    `${livre ? `, sugestão de nome: "${sugestao}"` : ''}) e salve a regra nele; se for o MESMO assunto, edite ou desative a regra existente.`
+  )
 }
 
 /**
@@ -461,9 +516,7 @@ export async function alterarAgenda(companyId: string, e: EntradaAgenda, origem:
     if (op.nao_vale && depois.tipo !== 'data') problemas.push(`${rotulo}: "não vale neste dia" é só para data específica (tipo data)`)
     if (antes && mesmaFoto(antes, depois)) problemas.push(`${rotulo}: os valores são iguais aos atuais (nada a alterar)`)
     const id = linha?.id ?? `nova-${i + 1}`
-    for (const c of regrasEmConflito({ ...depois, id }, estado)) {
-      problemas.push(`${rotulo}: já existe ${citarRegra(c, categorias)} na mesma categoria e no mesmo tipo de data. Edite ou desative essa antes.`)
-    }
+    for (const c of regrasEmConflito({ ...depois, id }, estado)) problemas.push(`${rotulo}: ${fraseDoChoque(c, depois, categorias, origem)}`)
     estado = [...estado.filter((r) => r.id !== id), { ...depois, id, atualizadaEm: new Date().toISOString() }]
     // Na edicao, so quando o conteudo muda (ligar/desligar ou mexer na nota interna nao avisa de novo).
     const conteudo = (f: FotoRegra) => JSON.stringify([f.categoria, f.tipo, f.inicio, f.fim, f.diasSemana, f.textoCliente])

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AlertTriangle, Bot, FileText, Info, Loader2, Save } from 'lucide-react';
+import { AlertTriangle, Bot, FileText, Info, Loader2, Save, Sparkles } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -247,6 +247,9 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange, tipo: tip
   // completa). Preços gerais da casa ficam na base de conhecimento; o que muda
   // numa data, na Agenda da casa.
   const reserveMaya = perfilDoAgente(existingConfig?.id, inboxes) === 'reserve_maya';
+  // v1.105: tom e tamanho das respostas ficam na Personalidade, que só a IA da
+  // plataforma (Maestro) lê. Agente no n8n continua escolhendo aqui.
+  const tomNoPrompt = existingConfig?.engine !== 'maestro';
   const mostrarCampo = (campo: 'hours' | 'reservationHours') =>
     !reserveMaya || !!server[campo].trim() || !!form[campo].trim();
   const dicaReserveMaya = (texto: string) =>
@@ -372,6 +375,19 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange, tipo: tip
               </div>
             </div>
 
+            {/* v1.105: o jeito de falar fica todo na aba Personalidade. O tom e o
+                tamanho que já estavam salvos continuam no texto da IA como estão
+                (a Personalidade mostra como "Como hoje"). Agente no n8n: a
+                Personalidade não chega lá, então os dois continuam aqui. */}
+            {!tomNoPrompt && (
+              <p className="flex items-start gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
+                <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                Tom de voz e tamanho das respostas agora ficam na aba Personalidade, junto com o resto do jeito de falar.
+              </p>
+            )}
+
+            {tomNoPrompt && (
+            <>
             <div className="space-y-2">
               <Label>Tom de voz</Label>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -415,6 +431,8 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange, tipo: tip
                 ))}
               </div>
             </div>
+            </>
+            )}
 
             <CampoTexto
               id="greeting"
