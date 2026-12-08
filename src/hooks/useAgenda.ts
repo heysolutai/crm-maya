@@ -1,10 +1,14 @@
 'use client';
 
+import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api/client';
+import { useEffectiveCompanyId } from '@/hooks/useEffectiveCompanyId';
+import { assinarTempoReal } from '@/lib/realtime-client';
+import type { CalendarioNaTela, DiaReserveMayaNaTela } from '@/lib/reserve-maya/calendario';
 import type { Categoria, DiaDaAgenda, DiaDoCalendario, ExcecaoDoDia, TipoRegra } from '@/lib/agenda/regras';
 
-export type { Categoria, DiaDaAgenda, DiaDoCalendario, ExcecaoDoDia, TipoRegra };
+export type { Categoria, DiaDaAgenda, DiaDoCalendario, ExcecaoDoDia, TipoRegra, CalendarioNaTela, DiaReserveMayaNaTela };
 
 /** Regra como a tela recebe (GET /api/agenda). */
 export interface RegraDaTela {
@@ -34,6 +38,8 @@ export interface AgendaDoMes {
   categorias: Categoria[];
   /** A IA já consulta a agenda (consultar_agenda ligada). */
   iaConsulta: boolean;
+  /** v1.99: o calendário oficial do Reserve Maya no mês (dias fechados, horários). */
+  reserveMaya?: CalendarioNaTela;
 }
 
 /** Campos de uma regra no formulário (os nomes da API). */
@@ -83,6 +89,19 @@ async function json<T>(res: Response, padrao: string): Promise<T> {
 const CHAVE = 'agenda-da-casa';
 
 export function useAgendaDoMes(mes: string) {
+  const queryClient = useQueryClient();
+  const { effectiveCompanyId } = useEffectiveCompanyId();
+
+  // v1.99: o Reserve Maya avisou que o calendário mudou -> a tela aberta recarrega sozinha.
+  useEffect(() => {
+    if (!effectiveCompanyId) return;
+    return assinarTempoReal(effectiveCompanyId, {
+      evento: (e) => {
+        if (e.type === 'agenda:atualizada') queryClient.invalidateQueries({ queryKey: [CHAVE] });
+      },
+    });
+  }, [effectiveCompanyId, queryClient]);
+
   return useQuery({
     queryKey: [CHAVE, mes],
     queryFn: async () => json<AgendaDoMes>(await apiFetch(`/api/agenda?mes=${encodeURIComponent(mes)}`), 'Não foi possível carregar a agenda.'),

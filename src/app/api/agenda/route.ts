@@ -6,6 +6,7 @@ import { handleApiError } from '@/lib/api/errors'
 import { prisma } from '@/lib/db'
 import { enabledNativeNames } from '@/lib/ai-tools/native'
 import { alterarAgenda, ErroAgenda, listarAgenda, mesDaAgenda, operacaoAgendaSchema } from '@/lib/agenda/servico'
+import { calendarioNaTela, diaFechadoNoReserveMaya } from '@/lib/reserve-maya/calendario'
 
 /**
  * Agenda da casa (tela do restaurante).
@@ -30,13 +31,16 @@ export async function GET(req: NextRequest) {
     if (!auth.companyId) return NextResponse.json({ error: 'Empresa nao encontrada' }, { status: 403 })
     const mes = mesSchema.safeParse(req.nextUrl.searchParams.get('mes') ?? '')
     if (!mes.success) return NextResponse.json({ error: 'Mês inválido (use AAAA-MM).' }, { status: 400 })
-    const [calendario, lista, empresa] = await Promise.all([
+    const [calendario, lista, empresa, reserveMaya] = await Promise.all([
       mesDaAgenda(auth.companyId, mes.data),
       listarAgenda(auth.companyId, { incluirVencidas: true }),
       prisma.company.findFirst({ where: { id: auth.companyId }, select: { settings: true } }),
+      // v1.99: o calendario oficial (dias fechados, horarios), lido do Reserve Maya.
+      calendarioNaTela(auth.companyId, mes.data),
     ])
     return NextResponse.json({
       ...calendario,
+      reserveMaya,
       regras: lista.regras,
       categorias: lista.categorias,
       // A IA so usa a agenda com consultar_agenda ligada (Agente de IA > Ferramentas).
@@ -65,7 +69,17 @@ export async function POST(req: NextRequest) {
       { motivo: 'Alterado na tela Agenda da Casa', simular: false, confirmar_avisos: true, operacoes: [parsed.data.operacao] },
       'tela'
     )
-    return NextResponse.json(r.passos[0] ?? null, { status: parsed.data.operacao.acao === 'criar' ? 201 : 200 })
+    // v1.99: programacao num dia fechado no Reserve Maya grava, mas avisa (a IA nao a informa).
+    const passo = r.passos[0] ?? null
+    const depois = passo?.depois
+    const fechado =
+      depois?.tipo === 'data' && depois.inicio && depois.textoCliente.trim() ? await diaFechadoNoReserveMaya(auth.companyId, depois.inicio) : null
+    const avisoReserveMaya = fechado
+      ? `Este dia está fechado no Reserve Maya${fechado.motivo ? ` (${fechado.motivo})` : ''}. A IA não vai informar esta programação enquanto ele estiver fechado.`
+      : null
+    return NextResponse.json(passo ? { ...passo, ...(avisoReserveMaya ? { avisoReserveMaya } : {}) } : null, {
+      status: parsed.data.operacao.acao === 'criar' ? 201 : 200,
+    })
   } catch (error) {
     if (error instanceof ErroAgenda) return NextResponse.json({ error: fraseDaRecusa(error.message) }, { status: error.status })
     return handleApiError(error, 'Erro ao alterar a agenda')

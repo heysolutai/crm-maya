@@ -159,6 +159,30 @@ export const KNOWN_SETTINGS = [
     isSecret: true,
     placeholder: 'Cole a chave do MCP do Reserve Maya',
   },
+  // ===== Calendário oficial do Reserve Maya (v1.99): o Chat só lê =====
+  {
+    key: 'reserve_maya_calendar_url',
+    label: 'Reserve Maya: consulta do calendário',
+    description:
+      'Endereço da Edge Function calendar-query do Reserve Maya. Com ele e a chave abaixo, a Agenda da Casa mostra os dias fechados e a IA nunca anuncia programação num dia fechado. Vazio = desligado.',
+    isSecret: false,
+    placeholder: 'https://<projeto>.supabase.co/functions/v1/calendar-query',
+  },
+  {
+    key: 'reserve_maya_calendar_token',
+    label: 'Reserve Maya: chave da consulta do calendário',
+    description: 'Chave para ler o calendário (no Reserve Maya: MAYA_CHAT_TOKEN). Vai como Authorization: Bearer.',
+    isSecret: true,
+    placeholder: 'Cole a chave MAYA_CHAT_TOKEN',
+  },
+  {
+    key: 'reserve_maya_webhook_secret',
+    label: 'Reserve Maya: segredo do aviso de mudança',
+    description:
+      'Segredo que assina o aviso de mudança do calendário (no Reserve Maya: MAYA_CHAT_WEBHOOK_SECRET). Sem ele, o Chat recusa os avisos. Endereço do aviso: https://<domínio do Chat>/api/webhooks/calendar-sync',
+    isSecret: true,
+    placeholder: 'Cole o mesmo segredo cadastrado no Reserve Maya',
+  },
   // ===== Storage de midia/arquivos (Backblaze B2 / S3) =====
   {
     key: 'b2_endpoint',

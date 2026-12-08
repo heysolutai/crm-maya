@@ -1,10 +1,10 @@
 'use client';
 
-import { Asterisk, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { Asterisk, ChevronLeft, ChevronRight, Lock, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
-import type { Categoria, DiaDoCalendario } from '@/hooks/useAgenda';
+import type { CalendarioNaTela, Categoria, DiaDoCalendario } from '@/hooks/useAgenda';
 import { corDaCategoria, DIAS_CURTOS, nomeDoMes, somarMeses } from './visual';
 
 interface Props {
@@ -15,6 +15,8 @@ interface Props {
   categorias: Categoria[];
   onMes: (mes: string) => void;
   onDia: (dia: DiaDoCalendario) => void;
+  /** v1.99: calendário oficial do Reserve Maya (dias fechados). */
+  reserveMaya?: CalendarioNaTela;
 }
 
 /** Itens que cabem na célula antes do "+N". */
@@ -27,7 +29,7 @@ const MESES_A_FRENTE = 18;
  * resolvido (a regra que vale). Dias passados ficam apagados e sem conteúdo.
  * Dia com mudança "só neste dia" ganha a marca ✱ (v1.98).
  */
-export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, onDia }: Props) {
+export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, onDia, reserveMaya }: Props) {
   const primeiroDiaDaSemana = new Date(`${mes}-01T12:00:00Z`).getUTCDay();
   const podeVoltar = mes > mesAtual;
   const podeAvancar = mes < somarMeses(mesAtual, MESES_A_FRENTE);
@@ -35,6 +37,8 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
   const legenda = categorias.filter((c) => usadas.has(c.chave));
   const comProgramacao = (dias ?? []).filter((d) => d.data >= hoje && d.itens.length > 0).length;
   const temMudanca = (dias ?? []).some((d) => d.data >= hoje && d.excecoes.length > 0);
+  const fechadoNoRM = (data: string) => reserveMaya?.dias[data]?.aberto === false;
+  const temFechado = (dias ?? []).some((d) => d.data >= hoje && fechadoNoRM(d.data));
 
   return (
     <div className="space-y-3">
@@ -107,13 +111,15 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
                 const numero = Number(dia.data.slice(8));
                 const extras = dia.itens.length - MAX_NA_CELULA;
                 const mudou = !passado && dia.excecoes.length > 0;
+                const fechado = !passado && fechadoNoRM(dia.data);
+                const motivo = reserveMaya?.dias[dia.data]?.motivo ?? null;
                 return (
                   <button
                     key={dia.data}
                     type="button"
                     disabled={passado}
                     onClick={() => onDia(dia)}
-                    aria-label={`${dia.rotulo}${dia.itens.length ? `: ${dia.itens.map((i) => i.texto).join(', ')}` : ', sem programação'}${mudou ? ' (com mudança só neste dia)' : ''}`}
+                    aria-label={`${dia.rotulo}${dia.itens.length ? `: ${dia.itens.map((i) => i.texto).join(', ')}` : ', sem programação'}${mudou ? ' (com mudança só neste dia)' : ''}${fechado ? ' (fechado no Reserve Maya)' : ''}`}
                     className={cn(
                       'group relative flex min-h-[64px] flex-col gap-1.5 p-1.5 text-left transition-colors sm:min-h-[112px] sm:p-2',
                       'focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
@@ -150,8 +156,17 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
                       )}
                     </span>
 
+                    {fechado && (
+                      <span
+                        title={motivo ? `Fechado no Reserve Maya: ${motivo}` : 'Fechado no Reserve Maya'}
+                        className="inline-flex w-fit max-w-full items-center gap-1 truncate rounded-[5px] bg-muted px-1.5 py-[3px] text-[11px] font-medium leading-tight text-muted-foreground"
+                      >
+                        <Lock className="h-3 w-3 shrink-0" aria-hidden />
+                        <span className="hidden truncate sm:inline">{motivo || 'Fechado'}</span>
+                      </span>
+                    )}
                     {!passado && dia.itens.length > 0 && (
-                      <>
+                      <span className={cn('contents', fechado && '[&>*]:opacity-40')}>
                         {/* Celular: só as bolinhas das categorias. */}
                         <span className="flex flex-wrap gap-1 px-0.5 sm:hidden">
                           {dia.itens.map((i) => (
@@ -173,7 +188,7 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
                           ))}
                           {extras > 0 && <span className="px-1 text-[11px] font-medium text-muted-foreground">+{extras} mais</span>}
                         </span>
-                      </>
+                      </span>
                     )}
                   </button>
                 );
@@ -187,7 +202,7 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
         </div>
       </div>
 
-      {(legenda.length > 0 || temMudanca) && (
+      {(legenda.length > 0 || temMudanca || temFechado) && (
         <div className="flex flex-wrap items-center gap-1.5">
           {legenda.map((c) => (
             <span
@@ -198,6 +213,12 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
               {c.nome}
             </span>
           ))}
+          {temFechado && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground ring-1 ring-inset ring-border">
+              <Lock className="h-3 w-3" aria-hidden />
+              Fechado no Reserve Maya
+            </span>
+          )}
           {temMudanca && (
             <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-medium text-amber-900 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/15 dark:text-amber-200">
               <Asterisk className="h-3 w-3" aria-hidden />

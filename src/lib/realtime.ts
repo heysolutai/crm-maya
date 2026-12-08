@@ -161,6 +161,8 @@ export type RealtimeEvent =
   // Nova execucao (ou status novo) do fluxo de IA: aba "Logs da IA" recarrega.
   | { type: 'execution:log'; conversationId: string; executionUrl?: string | null }
   | { type: 'note:new'; conversationId: string; note: unknown }
+  // Calendario do Reserve Maya mudou (aviso calendar-sync, v1.99): a Agenda da Casa recarrega.
+  | { type: 'agenda:atualizada' }
   // Transferencia de conversa. targetUserId = agente alvo (null = foi pra fila
   // do departamento). O cliente decide a quem notificar: status 'pending'
   // (fila) -> todos; alvo direto -> so o agente cujo id bate com targetUserId.

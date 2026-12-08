@@ -35,8 +35,11 @@ export const consultarAgenda: NativeTool = {
   },
   isWrite: false,
   async run(ctx, args) {
-    // O n8n recebe o texto congelado da v1.77; o Maestro, o atual.
-    const r = await consultarAgendaParaIA(ctx.empresa.id, args, new Date(), ctx.n8n ? 'n8n' : 'maestro')
+    // O n8n recebe o texto congelado da v1.77; o Maestro, o atual, e (v1.99) com
+    // os dias fechados do calendario do Reserve Maya deste restaurante.
+    const r = ctx.n8n
+      ? await consultarAgendaParaIA(ctx.empresa.id, args, new Date(), 'n8n')
+      : await consultarAgendaParaIA(ctx.empresa.id, args, new Date(), 'maestro', ctx.inbox?.restaurant_id || null)
     return { ok: r.ok, result: r.result, ...(r.error ? { error: r.error } : {}) }
   },
 }

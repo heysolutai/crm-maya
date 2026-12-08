@@ -123,13 +123,19 @@ export default function Agenda() {
 
       <div className="flex gap-2.5 rounded-xl border border-sky-500/20 bg-sky-50/70 px-4 py-3 text-sm text-sky-900 dark:bg-sky-500/[0.07] dark:text-sky-200">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-300" />
-        <p>
-          Aqui vai só o que a IA informa em cada data. Horários, vagas, dias fechados e reservas, com ou sem pagamento antecipado, ficam no{' '}
-          <a href={LINK_RESERVE_MAYA} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-2 hover:no-underline">
-            Reserve Maya
-          </a>
-          .
-        </p>
+        <div className="space-y-1">
+          <p>
+            <span className="font-medium">Aqui:</span> o que tem em cada dia, como atração, DJ, promoções e valores do dia.
+          </p>
+          <p>
+            <span className="font-medium">No{' '}
+            <a href={LINK_RESERVE_MAYA} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:no-underline">
+              Reserve Maya
+            </a>
+            :</span> funcionamento, faixas de horário, dias fechados, reservas e eventos com pagamento antecipado.
+            {data?.reserveMaya?.situacao === 'ok' && ' Os dias fechados de lá aparecem neste calendário.'}
+          </p>
+        </div>
       </div>
 
       {data && !data.iaConsulta && (
@@ -182,6 +188,17 @@ export default function Agenda() {
             })}
           </div>
 
+          {/* v1.99: o calendário do Reserve Maya não pôde ser lido (ou falta o ID na conexão). */}
+          {aba === 'calendario' && data?.reserveMaya && data.reserveMaya.situacao !== 'desligado' && (data.reserveMaya.situacao !== 'ok' || data.reserveMaya.origem === 'ultima_boa') && (
+            <p className="text-xs text-muted-foreground">
+              {data.reserveMaya.situacao === 'sem_id'
+                ? 'Preencha o ID do restaurante (Reserve Maya) na conexão do WhatsApp para ver aqui os dias fechados.'
+                : data.reserveMaya.situacao === 'indisponivel'
+                  ? 'Não consegui ler o calendário do Reserve Maya agora. Os dias fechados de lá não aparecem até ele responder.'
+                  : 'O Reserve Maya não respondeu agora: os dias fechados mostrados são da última leitura.'}
+            </p>
+          )}
+
           {aba === 'calendario' ? (
             <div className={cn('transition-opacity', isFetching && !isLoading && 'opacity-70')}>
               <CalendarioMes
@@ -192,6 +209,7 @@ export default function Agenda() {
                 categorias={categorias}
                 onMes={setMes}
                 onDia={(d) => setDiaAberto(d.data)}
+                reserveMaya={data && data.mes === mes ? data.reserveMaya : undefined}
               />
             </div>
           ) : isLoading ? null : (
@@ -223,6 +241,7 @@ export default function Agenda() {
         onNaoVale={naoValeNoDia}
         onVoltarAoNormal={voltarAoNormal}
         onAdicionar={(d) => abrir('criar', null, d)}
+        reserveMaya={dia ? data?.reserveMaya?.dias[dia.data] ?? null : null}
       />
 
       {data && (

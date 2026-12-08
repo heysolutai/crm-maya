@@ -26,6 +26,7 @@ import {
   type TipoRegra,
 } from './regras'
 import { respostaDaConsultaN8n } from './texto-n8n'
+import { diasDoPeriodo } from '@/lib/reserve-maya/calendario'
 
 /**
  * Agenda da casa com banco: ler, consultar por data e alterar (em lote, com
@@ -141,12 +142,17 @@ export type FormatoDaConsulta = 'maestro' | 'n8n'
  * consultar_agenda (IA e MCP): uma data (sem limite de distancia), ou um
  * periodo de ate 60 dias no Maestro (7 no n8n, como na v1.77). Nunca devolve
  * data passada (periodo que comeca no passado comeca hoje).
+ *
+ * v1.99 (so Maestro, com `restaurantId`): o dia fechado no calendario do
+ * Reserve Maya vence a programacao do Chat (a IA diz que a casa estara
+ * fechada). Calendario desligado ou fora do ar: a resposta de sempre.
  */
 export async function consultarAgendaParaIA(
   companyId: string,
   args: { data?: unknown; data_inicio?: unknown; data_fim?: unknown },
   agora: Date = new Date(),
-  formato: FormatoDaConsulta = 'maestro'
+  formato: FormatoDaConsulta = 'maestro',
+  restaurantId?: string | null
 ): Promise<{ ok: boolean; result: string; error?: string; dias?: DiaDaAgenda[] }> {
   const hoje = hojeNaCasa(agora)
   const data = typeof args.data === 'string' ? args.data.trim() : ''
@@ -177,7 +183,18 @@ export async function consultarAgendaParaIA(
   const [regras, categorias] = await Promise.all([regrasDaCasa(companyId, { ativas: true }), categoriasDaCasa(companyId)])
   const dias: DiaDaAgenda[] = []
   for (let d = inicio; d <= fim; d = somarDias(d, 1)) dias.push(resolverDia(regras, d, categorias))
-  return { ok: true, result: formato === 'n8n' ? respostaDaConsultaN8n(dias) : respostaDaConsulta(dias), dias }
+  if (formato === 'n8n') return { ok: true, result: respostaDaConsultaN8n(dias), dias }
+
+  // Dias fechados no Reserve Maya: nunca derruba a consulta (sem resposta = como sempre).
+  const fechados = new Map<string, string | null>()
+  if (restaurantId) {
+    try {
+      for (const d of (await diasDoPeriodo(restaurantId, inicio, fim)).values()) if (!d.aberto) fechados.set(d.data, d.motivo)
+    } catch (err) {
+      console.warn('[agenda] calendario do Reserve Maya indisponivel:', (err as Error)?.message)
+    }
+  }
+  return { ok: true, result: respostaDaConsulta(dias, fechados), dias }
 }
 
 /**

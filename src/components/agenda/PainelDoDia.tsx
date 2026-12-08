@@ -1,11 +1,11 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { CalendarDays, CalendarX2, ChevronRight, Loader2, Lock, MessageSquareQuote, PenLine, Pencil, Plus, Undo2 } from 'lucide-react';
+import { CalendarDays, CalendarX2, ChevronRight, Clock, Loader2, Lock, MessageSquareQuote, PenLine, Pencil, Plus, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
-import type { Categoria, DiaDaAgenda, DiaDoCalendario, ExcecaoDoDia, RegraDaTela } from '@/hooks/useAgenda';
+import type { Categoria, DiaDaAgenda, DiaDoCalendario, DiaReserveMayaNaTela, ExcecaoDoDia, RegraDaTela } from '@/hooks/useAgenda';
 import { corDaCategoria } from './visual';
 
 interface Props {
@@ -25,6 +25,8 @@ interface Props {
   /** Apaga a mudança deste dia: a regra de sempre volta a valer. */
   onVoltarAoNormal: (mudanca: RegraDaTela) => void;
   onAdicionar: (data: string) => void;
+  /** v1.99: o dia no calendário oficial do Reserve Maya (null = sem informação). */
+  reserveMaya?: DiaReserveMayaNaTela | null;
 }
 
 /** "terça-feira, 15/12" -> "15/12" */
@@ -59,7 +61,7 @@ function Selo({ children, tom }: { children: ReactNode; tom: 'mudanca' | 'nao_va
  * daquele dia (v1.98): a regra de sempre pode mudar ou deixar de valer só aqui,
  * sem mexer nas outras datas; a mudança volta ao normal num clique.
  */
-export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFechar, onEditar, onMudarDia, onNaoVale, onVoltarAoNormal, onAdicionar }: Props) {
+export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFechar, onEditar, onMudarDia, onNaoVale, onVoltarAoNormal, onAdicionar, reserveMaya }: Props) {
   const titulo = dia ? dia.rotulo.charAt(0).toUpperCase() + dia.rotulo.slice(1) : '';
   const temNota = !!dia?.itens.some((i) => i.notaInterna);
   const regra = (id: string) => regras.find((r) => r.id === id);
@@ -90,6 +92,33 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFe
         </SheetHeader>
 
         <div className="flex-1 space-y-3 overflow-y-auto px-6 py-5">
+          {/* v1.99: o funcionamento oficial do dia, lido do Reserve Maya. */}
+          {dia && reserveMaya && !reserveMaya.aberto && (
+            <div role="status" className="flex gap-2.5 rounded-xl border bg-muted/40 px-4 py-3 text-sm">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+              <div className="min-w-0 space-y-1">
+                <p className="font-medium">
+                  Fechado no Reserve Maya{reserveMaya.motivo ? ` · ${reserveMaya.motivo}` : ''}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  A IA diz que a casa estará fechada e não informa a programação deste dia. Para mudar, use o Reserve Maya.
+                </p>
+              </div>
+            </div>
+          )}
+          {dia && reserveMaya?.aberto && (reserveMaya.horarioPortas || reserveMaya.faixas.length > 0) && (
+            <div className="space-y-1.5 rounded-xl border px-4 py-3 text-sm">
+              <p className="flex items-center gap-2 font-medium">
+                <Clock className="h-4 w-4 text-muted-foreground" />
+                Reserve Maya{reserveMaya.horarioPortas ? `: ${reserveMaya.horarioPortas}` : ''}
+              </p>
+              {reserveMaya.faixas.map((f) => (
+                <p key={`${f.inicio}-${f.fim}`} className="pl-6 text-xs text-muted-foreground">
+                  Faixa de horário {f.inicio} às {f.fim} · {f.aceitaReservas ? 'aceita reserva' : 'sem reserva'}
+                </p>
+              ))}
+            </div>
+          )}
           {dia && entradas.length === 0 && (
             <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed bg-muted/20 px-4 py-10 text-center">
               <span className="grid h-10 w-10 place-items-center rounded-full bg-muted text-muted-foreground">

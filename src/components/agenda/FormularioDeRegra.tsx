@@ -207,7 +207,10 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, ca
     if (bloqueio) return setErro(bloqueio);
     if (semMudanca) return onFechar();
     salvar.mutate(operacao(e, modo, regra), {
-      onSuccess: () => {
+      onSuccess: (res) => {
+        // v1.99: o dia está fechado no Reserve Maya (salva, mas a IA não informa).
+        const aviso = res && typeof res === 'object' ? (res as { avisoReserveMaya?: unknown }).avisoReserveMaya : null;
+        if (typeof aviso === 'string' && aviso) toast.warning(aviso, { duration: 9000 });
         toast.success(deSempre ? `Mudança salva só para ${rotuloDoDiaEscolhido.split(', ')[1] ?? 'este dia'}` : modo === 'editar' ? 'Regra atualizada' : 'Regra criada');
         onFechar();
       },

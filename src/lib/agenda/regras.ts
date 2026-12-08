@@ -448,7 +448,42 @@ function semProgramacao(quando: string, nesse: string): string {
  * interna vai num campo separado, com o nome marcando que nao se diz.
  * O n8n recebe o texto congelado da v1.77 (texto-n8n.ts).
  */
-export function respostaDaConsulta(dias: DiaDaAgenda[]): string {
+/**
+ * Dias fechados no Reserve Maya (data -> motivo que pode ser dito ao cliente).
+ * v1.99: o Reserve Maya manda no funcionamento; a programação do Chat nesses
+ * dias não chega à IA.
+ */
+export type FechadosNoReserveMaya = Map<string, string | null>
+
+/**
+ * Com dia fechado no Reserve Maya no período: esses dias saem da programação e
+ * a instrução manda dizer que a casa estará fechada. Os outros dias seguem a
+ * resposta de sempre (dias_fechados vem à parte, para a IA não misturar).
+ */
+function respostaComFechados(dias: DiaDaAgenda[], fechados: FechadosNoReserveMaya): string {
+  const fechadosAqui = dias.filter((d) => fechados.has(d.data))
+  const abertos = dias.filter((d) => !fechados.has(d.data))
+  const lista = fechadosAqui.map((d) => {
+    const motivo = fechados.get(d.data)
+    return motivo ? `${d.rotulo} (${motivo})` : d.rotulo
+  })
+  const linha =
+    `A casa estará fechada em ${lista.join(', ')}, segundo o sistema de reservas. ` +
+    'Diga isso ao cliente e não informe programação, atração nem valores desses dias.'
+  const diasFechados = fechadosAqui.map((d) => ({ date: d.data, date_label: d.rotulo, fechado: true, motivo_fechamento: fechados.get(d.data) ?? null }))
+  if (!abertos.length) return JSON.stringify({ dias_fechados: diasFechados, instruction: `${linha} ${SEM_BASTIDORES}` })
+  const resto = respostaDaConsulta(abertos)
+  try {
+    const obj = JSON.parse(resto) as { instruction?: string } & Record<string, unknown>
+    return JSON.stringify({ ...obj, dias_fechados: diasFechados, instruction: `${linha} Nos outros dias: ${obj.instruction ?? ''}`.trim() })
+  } catch {
+    // Período longo sem programação: a resposta é texto simples.
+    return JSON.stringify({ dias_fechados: diasFechados, instruction: `${linha} Nos outros dias: ${resto}` })
+  }
+}
+
+export function respostaDaConsulta(dias: DiaDaAgenda[], fechados?: FechadosNoReserveMaya): string {
+  if (fechados?.size && dias.some((d) => fechados.has(d.data))) return respostaComFechados(dias, fechados)
   if (dias.length > DIAS_LISTA_COMPLETA) return respostaDoPeriodoLongo(dias)
   const comAlgo = dias.filter((d) => d.itens.length)
   const vazios = dias.filter((d) => !d.itens.length)
