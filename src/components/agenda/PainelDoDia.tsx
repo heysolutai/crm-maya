@@ -98,6 +98,11 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFe
   // v1.101: dia fechado no Reserve Maya fica só para consulta (nada para adicionar ou mudar aqui).
   const fechadoRM = !!reserveMaya && !reserveMaya.aberto;
   const podeMexer = podeEditar && !fechadoRM;
+  // v1.103: dia aberto com evento do Reserve Maya. Se o evento não permite
+  // reservas normais e nenhuma faixa aceita reserva, o painel resume numa linha.
+  const eventosRM = reserveMaya?.aberto ? reserveMaya.eventos ?? [] : [];
+  const soOEvento =
+    eventosRM.some((ev) => !ev.aceitaReservasNormais) && !!reserveMaya?.faixas.length && reserveMaya.faixas.every((f) => !f.aceitaReservas);
   const temNota = !!dia?.itens.some((i) => i.notaInterna);
   const regra = (id: string) => regras.find((r) => r.id === id);
   const nomeDe = (chave: string) => categorias.find((c) => c.chave === chave)?.nome ?? chave;
@@ -168,17 +173,21 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFe
                   {ev.mensagem && <p className="text-xs">{ev.mensagem}</p>}
                 </div>
               ))}
-              {reserveMaya.faixas.map((f) => (
-                <div key={`${f.inicio}-${f.fim}`} className="space-y-0.5 pl-6 text-xs text-muted-foreground">
-                  <p>
-                    <span className="font-medium text-foreground/80">
-                      Faixa de horário {f.inicio} às {f.fim}
-                    </span>{' '}
-                    · {regrasDaFaixa(f)}
-                  </p>
-                  {f.observacoes && <p>{f.observacoes}</p>}
-                </div>
-              ))}
+              {soOEvento ? (
+                <p className="pl-6 text-xs font-medium text-foreground/80">Sem reservas normais neste dia: dia exclusivo para o evento.</p>
+              ) : (
+                reserveMaya.faixas.map((f) => (
+                  <div key={`${f.inicio}-${f.fim}`} className="space-y-0.5 pl-6 text-xs text-muted-foreground">
+                    <p>
+                      <span className="font-medium text-foreground/80">
+                        Faixa de horário {f.inicio} às {f.fim}
+                      </span>{' '}
+                      · {regrasDaFaixa(f)}
+                    </p>
+                    {f.observacoes && <p>{f.observacoes}</p>}
+                  </div>
+                ))
+              )}
               <p className="pl-6 text-[11px] text-muted-foreground">
                 Valor, vagas e reserva são do Reserve Maya. Aqui você completa com a programação do dia (atração, promoção).
               </p>
@@ -189,8 +198,20 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFe
               <span className="grid h-10 w-10 place-items-center rounded-full bg-muted text-muted-foreground">
                 <CalendarDays className="h-5 w-5" />
               </span>
-              <p className="text-sm font-medium">Nada cadastrado para este dia</p>
-              <p className="text-xs text-muted-foreground">Sem programação, a IA informa só os dados de sempre da casa.</p>
+              {eventosRM.length > 0 ? (
+                <>
+                  <p className="text-sm font-medium">Nada da Agenda neste dia</p>
+                  <p className="text-xs text-muted-foreground">
+                    A IA já informa o evento do Reserve Maya ({eventosRM.map((ev) => ev.nome).join(', ')}). Aqui você só completa, se quiser, com a
+                    atração ou a promoção do dia.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-medium">Nada cadastrado para este dia</p>
+                  <p className="text-xs text-muted-foreground">Sem programação, a IA informa só os dados de sempre da casa.</p>
+                </>
+              )}
             </div>
           )}
 
