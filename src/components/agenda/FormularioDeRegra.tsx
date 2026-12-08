@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, AlertTriangle, CalendarDays, Check, ExternalLink, Info, Loader2, Lock, MessageSquareQuote, Plus, X } from 'lucide-react';
+import { apiFetch } from '@/lib/api/client';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { DateInputBR } from '@/components/ui/date-input-br';
@@ -160,7 +162,29 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, ca
   const criando = modo !== 'editar';
   const mudarDia = modo === 'mudar-dia' && !!regra;
   const deSempre = mudarDia ? regra : null;
-  const bloqueio = problema(e, hoje, criando, deSempre);
+
+  // v1.101: dia fechado no Reserve Maya só para consulta. Avisa assim que a
+  // data é escolhida; o servidor confere de novo ao salvar (e recusa).
+  const dataParaConferir = aberto && e.tipo === 'data' && dataValida(e.data) ? e.data : null;
+  const { data: diaRM } = useQuery({
+    queryKey: ['agenda-dia-reserve-maya', dataParaConferir],
+    queryFn: async (): Promise<{ fechado: boolean; motivo: string | null }> => {
+      const res = await apiFetch(`/api/agenda/dia-reserve-maya?data=${encodeURIComponent(dataParaConferir ?? '')}`);
+      if (!res.ok) return { fechado: false, motivo: null };
+      return res.json();
+    },
+    enabled: !!dataParaConferir,
+    staleTime: 60_000,
+  });
+  const fechadoNoRM = !!dataParaConferir && !!diaRM?.fechado;
+  // Desativar ou mexer só na nota de uma regra antiga continua livre (o mesmo critério do servidor).
+  const programacaoNova =
+    e.tipo === 'data' &&
+    e.ativa &&
+    !!e.texto.trim() &&
+    (modo !== 'editar' || !regra || regra.tipo !== 'data' || e.data !== (regra.inicio ?? '') || e.texto.trim() !== regra.textoCliente.trim() || !regra.ativa);
+  const fraseFechado = `Este dia está fechado no Reserve Maya${diaRM?.motivo ? ` (${diaRM.motivo})` : ''}. Para cadastrar programação, abra o dia lá primeiro.`;
+  const bloqueio = problema(e, hoje, criando, deSempre) ?? (fechadoNoRM && programacaoNova ? fraseFechado : null);
   const original = useMemo(() => JSON.stringify(estadoInicial(regra, dataInicial, modo)), [regra, dataInicial, modo]);
   const semMudanca = modo === 'editar' && JSON.stringify(e) === original;
   const texto = e.texto.trim();
@@ -207,10 +231,7 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, ca
     if (bloqueio) return setErro(bloqueio);
     if (semMudanca) return onFechar();
     salvar.mutate(operacao(e, modo, regra), {
-      onSuccess: (res) => {
-        // v1.99: o dia está fechado no Reserve Maya (salva, mas a IA não informa).
-        const aviso = res && typeof res === 'object' ? (res as { avisoReserveMaya?: unknown }).avisoReserveMaya : null;
-        if (typeof aviso === 'string' && aviso) toast.warning(aviso, { duration: 9000 });
+      onSuccess: () => {
         toast.success(deSempre ? `Mudança salva só para ${rotuloDoDiaEscolhido.split(', ')[1] ?? 'este dia'}` : modo === 'editar' ? 'Regra atualizada' : 'Regra criada');
         onFechar();
       },
@@ -257,6 +278,26 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, ca
         </DialogHeader>
 
         <div className="space-y-6 px-6 py-5">
+          {/* v1.101: a data escolhida está fechada no Reserve Maya. */}
+          {fechadoNoRM && (
+            <div role="alert" className="flex gap-3 rounded-lg border border-l-4 border-amber-500/40 border-l-amber-500 bg-amber-50 px-3.5 py-3 text-amber-950 dark:bg-amber-500/10 dark:text-amber-100">
+              <Lock className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <div className="min-w-0 space-y-1 text-sm">
+                <p className="font-semibold leading-snug">Dia fechado no Reserve Maya{diaRM?.motivo ? ` · ${diaRM.motivo}` : ''}</p>
+                <p className="leading-snug">A IA diz que a casa estará fechada nesse dia. Para cadastrar programação, abra o dia no Reserve Maya primeiro.</p>
+                <a
+                  href={LINK_RESERVE_MAYA}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 pt-0.5 font-medium underline underline-offset-2 hover:no-underline"
+                >
+                  Abrir o Reserve Maya
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                </a>
+              </div>
+            </div>
+          )}
+
           {/* Mudar só neste dia: categoria e dia já escolhidos (só o texto muda). */}
           {deSempre && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/30 px-4 py-3 text-sm">
@@ -592,7 +633,7 @@ export function FormularioDeRegra({ aberto, modo, regra, dataInicial, regras, ca
           <Button variant="ghost" onClick={onFechar} disabled={salvar.isPending}>
             Cancelar
           </Button>
-          <Button onClick={enviar} disabled={salvar.isPending}>
+          <Button onClick={enviar} disabled={salvar.isPending || (fechadoNoRM && programacaoNova)}>
             {salvar.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {conflito
               ? modo === 'editar'

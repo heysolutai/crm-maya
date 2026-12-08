@@ -332,12 +332,16 @@ export async function calendarioNaTela(companyId: string, mes: string): Promise<
  * Conferência ao salvar na Agenda: o dia está fechado no Reserve Maya? Consulta
  * direta (sem o guardado). null = aberto, sem informação ou desligado.
  */
-export async function diaFechadoNoReserveMaya(companyId: string, data: string): Promise<{ motivo: string | null } | null> {
+export async function diaFechadoNoReserveMaya(
+  companyId: string,
+  data: string,
+  opcoes: { fresco?: boolean } = { fresco: true }
+): Promise<{ motivo: string | null } | null> {
   try {
     if (!(await configuracaoDoCalendario())) return null
     const restaurante = await restauranteDaEmpresa(companyId)
     if (!restaurante) return null
-    const dia = (await diasDoPeriodo(restaurante, data, data, { fresco: true })).get(data)
+    const dia = (await diasDoPeriodo(restaurante, data, data, opcoes)).get(data)
     return dia && !dia.aberto ? { motivo: dia.motivo } : null
   } catch {
     return null

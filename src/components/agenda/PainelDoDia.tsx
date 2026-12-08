@@ -1,11 +1,12 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { CalendarDays, CalendarX2, ChevronRight, Clock, Loader2, Lock, MessageSquareQuote, PenLine, Pencil, Plus, Undo2 } from 'lucide-react';
+import { CalendarDays, CalendarX2, ChevronRight, Clock, ExternalLink, Loader2, Lock, MessageSquareQuote, PenLine, Pencil, Plus, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import type { Categoria, DiaDaAgenda, DiaDoCalendario, DiaReserveMayaNaTela, ExcecaoDoDia, RegraDaTela } from '@/hooks/useAgenda';
+import { LINK_RESERVE_MAYA } from '@/lib/agenda/regras';
 import { corDaCategoria } from './visual';
 
 interface Props {
@@ -63,6 +64,9 @@ function Selo({ children, tom }: { children: ReactNode; tom: 'mudanca' | 'nao_va
  */
 export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFechar, onEditar, onMudarDia, onNaoVale, onVoltarAoNormal, onAdicionar, reserveMaya }: Props) {
   const titulo = dia ? dia.rotulo.charAt(0).toUpperCase() + dia.rotulo.slice(1) : '';
+  // v1.101: dia fechado no Reserve Maya fica só para consulta (nada para adicionar ou mudar aqui).
+  const fechadoRM = !!reserveMaya && !reserveMaya.aberto;
+  const podeMexer = podeEditar && !fechadoRM;
   const temNota = !!dia?.itens.some((i) => i.notaInterna);
   const regra = (id: string) => regras.find((r) => r.id === id);
   const nomeDe = (chave: string) => categorias.find((c) => c.chave === chave)?.nome ?? chave;
@@ -101,8 +105,17 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFe
                   Fechado no Reserve Maya{reserveMaya.motivo ? ` · ${reserveMaya.motivo}` : ''}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  A IA diz que a casa estará fechada e não informa a programação deste dia. Para mudar, use o Reserve Maya.
+                  A IA diz que a casa estará fechada e não informa a programação deste dia.
                 </p>
+                <a
+                  href={LINK_RESERVE_MAYA}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium underline underline-offset-2 hover:no-underline"
+                >
+                  Para abrir este dia, altere no Reserve Maya
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                </a>
               </div>
             </div>
           )}
@@ -119,7 +132,7 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFe
               ))}
             </div>
           )}
-          {dia && entradas.length === 0 && (
+          {dia && entradas.length === 0 && !fechadoRM && (
             <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed bg-muted/20 px-4 py-10 text-center">
               <span className="grid h-10 w-10 place-items-center rounded-full bg-muted text-muted-foreground">
                 <CalendarDays className="h-5 w-5" />
@@ -153,7 +166,7 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFe
                     ) : (
                       <p className="text-xs text-muted-foreground">A regra de sempre desta categoria não existe mais. Pode voltar ao normal.</p>
                     )}
-                    {podeEditar && mudanca && (
+                    {podeMexer && mudanca && (
                       <Button variant="outline" size="sm" className="h-8" disabled={girando(mudanca.id)} onClick={() => onVoltarAoNormal(mudanca)}>
                         {girando(mudanca.id) ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Undo2 className="mr-1.5 h-3.5 w-3.5" />}
                         Voltar ao normal
@@ -170,7 +183,7 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFe
               const deSempre = item.tipo !== 'data';
 
               return (
-                <div key={item.categoria} className={cn('space-y-3 rounded-xl border border-l-[3px] p-4 shadow-sm', cor.cartao)}>
+                <div key={item.categoria} className={cn('space-y-3 rounded-xl border border-l-[3px] p-4 shadow-sm', cor.cartao, fechadoRM && 'opacity-60')}>
                   <div className="flex flex-wrap items-center gap-2">
                     <Etiqueta categoria={item.categoria} nome={item.nomeCategoria} categorias={categorias} />
                     {item.tipo === 'data' && <Selo tom="mudanca">Só neste dia</Selo>}
@@ -183,7 +196,9 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFe
                     </p>
                   )}
                   <p className="text-xs text-muted-foreground">
-                    {mudancaDoDia?.substitui ? (
+                    {fechadoRM ? (
+                      <>Não vale: dia fechado no Reserve Maya</>
+                    ) : mudancaDoDia?.substitui ? (
                       <>
                         No lugar de “{mudancaDoDia.substitui.texto}” <span className="text-foreground/70">({mudancaDoDia.substitui.quando})</span>
                       </>
@@ -194,7 +209,7 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFe
                     )}
                   </p>
 
-                  {podeEditar && origem && deSempre && (
+                  {podeMexer && origem && deSempre && (
                     <div className="space-y-2 border-t border-border/60 pt-3">
                       <div className="flex flex-wrap gap-2">
                         <Button variant="outline" size="sm" className="h-8" disabled={girando(origem.id)} onClick={() => onMudarDia(origem, dia.data)}>
@@ -217,7 +232,7 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFe
                     </div>
                   )}
 
-                  {podeEditar && origem && !deSempre && (
+                  {podeMexer && origem && !deSempre && (
                     <div className="flex flex-wrap gap-2 border-t border-border/60 pt-3">
                       <Button variant="outline" size="sm" className="h-8" onClick={() => onEditar(origem)}>
                         <Pencil className="mr-1.5 h-3.5 w-3.5" />
@@ -235,7 +250,7 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFe
               );
             })}
 
-          {dia && dia.itens.length > 0 && (
+          {dia && dia.itens.length > 0 && !fechadoRM && (
             <div className="rounded-xl border border-primary/15 bg-primary/[0.04] p-4">
               <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-primary">
                 <MessageSquareQuote className="h-3.5 w-3.5" />
@@ -249,7 +264,7 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFe
           )}
         </div>
 
-        {podeEditar && dia && (
+        {podeMexer && dia && (
           <div className="border-t px-6 py-4">
             <Button className="w-full" variant="outline" onClick={() => onAdicionar(dia.data)}>
               <Plus className="mr-2 h-4 w-4" />

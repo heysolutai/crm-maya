@@ -364,6 +364,20 @@ function montarRegra(op: Exclude<Operacao, { acao: 'remover' }>, atual: FotoRegr
   }
 }
 
+/**
+ * v1.101: a alteração põe programação numa data específica? Devolve a data a
+ * conferir no Reserve Maya (dia fechado lá não recebe programação aqui), ou
+ * null. Só conta regra de data, ativa e com texto, e só quando algo que pesa
+ * mudou (criar, outra data, outro texto, reativar): desativar ou mexer só na
+ * nota interna de uma regra antiga continua livre.
+ */
+export function dataDeProgramacaoNova(acao: string, antes: FotoRegra | null, depois: FotoRegra | null): string | null {
+  if (!depois || depois.tipo !== 'data' || !depois.inicio || !depois.ativa || !depois.textoCliente.trim()) return null
+  if (acao === 'criar' || !antes || antes.tipo !== 'data') return depois.inicio
+  const mudou = antes.inicio !== depois.inicio || antes.textoCliente.trim() !== depois.textoCliente.trim() || !antes.ativa
+  return mudou ? depois.inicio : null
+}
+
 /** "Valor de Entrada, toda sexta: R$ 30" (para citar a regra que conflita). */
 function citarRegra(r: RegraAgenda, categorias: Categoria[]): string {
   const nome = categorias.find((c) => c.chave === r.categoria)?.nome ?? r.categoria

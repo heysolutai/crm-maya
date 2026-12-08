@@ -5,7 +5,7 @@ import { podeConfigurarIA } from '@/lib/api/company-admin'
 import { handleApiError } from '@/lib/api/errors'
 import { prisma } from '@/lib/db'
 import { enabledNativeNames } from '@/lib/ai-tools/native'
-import { alterarAgenda, ErroAgenda, listarAgenda, mesDaAgenda, operacaoAgendaSchema } from '@/lib/agenda/servico'
+import { alterarAgenda, dataDeProgramacaoNova, ErroAgenda, listarAgenda, mesDaAgenda, operacaoAgendaSchema } from '@/lib/agenda/servico'
 import { calendarioNaTela, diaFechadoNoReserveMaya } from '@/lib/reserve-maya/calendario'
 
 /**
@@ -64,22 +64,26 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Dados inválidos', details: parsed.error.flatten().fieldErrors }, { status: 400 })
     }
     // A tela mostra os avisos (horário, fechado, vaga...) enquanto o dono digita: salvar já é a confirmação.
-    const r = await alterarAgenda(
-      auth.companyId,
-      { motivo: 'Alterado na tela Agenda da Casa', simular: false, confirmar_avisos: true, operacoes: [parsed.data.operacao] },
-      'tela'
-    )
-    // v1.99: programacao num dia fechado no Reserve Maya grava, mas avisa (a IA nao a informa).
-    const passo = r.passos[0] ?? null
-    const depois = passo?.depois
-    const fechado =
-      depois?.tipo === 'data' && depois.inicio && depois.textoCliente.trim() ? await diaFechadoNoReserveMaya(auth.companyId, depois.inicio) : null
-    const avisoReserveMaya = fechado
-      ? `Este dia está fechado no Reserve Maya${fechado.motivo ? ` (${fechado.motivo})` : ''}. A IA não vai informar esta programação enquanto ele estiver fechado.`
-      : null
-    return NextResponse.json(passo ? { ...passo, ...(avisoReserveMaya ? { avisoReserveMaya } : {}) } : null, {
-      status: parsed.data.operacao.acao === 'criar' ? 201 : 200,
-    })
+    const entrada = { motivo: 'Alterado na tela Agenda da Casa', confirmar_avisos: true, operacoes: [parsed.data.operacao] }
+
+    // v1.101: dia fechado no Reserve Maya só para consulta. Antes de gravar, a
+    // prévia diz se a alteração põe programação numa data; se ela estiver
+    // fechada lá (consulta direta), recusa. Reserve Maya fora do ar: grava.
+    const previa = await alterarAgenda(auth.companyId, { ...entrada, simular: true }, 'tela')
+    const p0 = previa.passos[0]
+    const dataConferir = p0 ? dataDeProgramacaoNova(p0.acao, p0.antes, p0.depois) : null
+    const fechado = dataConferir ? await diaFechadoNoReserveMaya(auth.companyId, dataConferir) : null
+    if (fechado) {
+      return NextResponse.json(
+        {
+          error: `Este dia está fechado no Reserve Maya${fechado.motivo ? ` (${fechado.motivo})` : ''}. Para cadastrar programação, abra o dia lá primeiro.`,
+        },
+        { status: 409 }
+      )
+    }
+
+    const r = await alterarAgenda(auth.companyId, { ...entrada, simular: false }, 'tela')
+    return NextResponse.json(r.passos[0] ?? null, { status: parsed.data.operacao.acao === 'criar' ? 201 : 200 })
   } catch (error) {
     if (error instanceof ErroAgenda) return NextResponse.json({ error: fraseDaRecusa(error.message) }, { status: error.status })
     return handleApiError(error, 'Erro ao alterar a agenda')
