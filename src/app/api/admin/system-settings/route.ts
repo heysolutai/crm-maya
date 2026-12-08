@@ -40,6 +40,7 @@ export async function GET(req: NextRequest) {
       const row = byKey.get(meta.key)
       return {
         key: meta.key,
+        grupo: meta.grupo,
         label: meta.label,
         description: meta.description,
         is_secret: meta.isSecret,

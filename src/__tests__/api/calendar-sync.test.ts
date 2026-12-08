@@ -20,6 +20,7 @@ const mockDiasDoPeriodo = jest.fn()
 jest.mock('@/lib/reserve-maya/calendario', () => ({
   ...jest.requireActual('@/lib/reserve-maya/calendario'),
   esquecerCalendario: (...a: unknown[]) => mockEsquecer(...a),
+  registrarAviso: async () => {},
   diasDoPeriodo: (...a: unknown[]) => mockDiasDoPeriodo(...a),
 }))
 

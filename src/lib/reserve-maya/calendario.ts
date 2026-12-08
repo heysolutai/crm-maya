@@ -343,3 +343,73 @@ export async function diaFechadoNoReserveMaya(companyId: string, data: string): 
     return null
   }
 }
+
+// ─── Diagnóstico (Super-admin > Sistema > Testar Reserve Maya) ──────────
+
+const CHAVE_ULTIMO_AVISO = 'rm-aviso:ultimo'
+const CHAVE_ULTIMA_RECUSA = 'rm-aviso:ultima-recusa'
+const AVISO_GUARDA_SEGUNDOS = 30 * 24 * 60 * 60
+
+export interface RegistroDeAviso {
+  em: string
+  restaurante?: string | null
+  nome?: string | null
+  evento?: string | null
+}
+
+/** Promessa com prazo: o aviso nunca fica preso esperando o Redis. */
+export async function comPrazo<T>(promessa: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([promessa, new Promise<undefined>((ok) => (timer = setTimeout(() => ok(undefined), ms)))])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/** Anota o último aviso aceito ou recusado (o teste do Sistema mostra). Nunca lança. */
+export async function registrarAviso(resultado: 'aceito' | 'recusado', dados: Omit<RegistroDeAviso, 'em'> = {}): Promise<void> {
+  try {
+    await getRedisConnection().set(
+      resultado === 'aceito' ? CHAVE_ULTIMO_AVISO : CHAVE_ULTIMA_RECUSA,
+      JSON.stringify({ em: new Date().toISOString(), ...dados }),
+      'EX',
+      AVISO_GUARDA_SEGUNDOS
+    )
+  } catch {
+    // Só diagnóstico: sem Redis, o aviso segue.
+  }
+}
+
+export async function ultimosAvisos(): Promise<{ aceito: RegistroDeAviso | null; recusado: RegistroDeAviso | null }> {
+  const ler = async (chave: string) => {
+    try {
+      const bruto = await getRedisConnection().get(chave)
+      return bruto ? (JSON.parse(bruto) as RegistroDeAviso) : null
+    } catch {
+      return null
+    }
+  }
+  const [aceito, recusado] = await Promise.all([ler(CHAVE_ULTIMO_AVISO), ler(CHAVE_ULTIMA_RECUSA)])
+  return { aceito, recusado }
+}
+
+/** Consulta direta, sem guardar nada, devolvendo o código HTTP (teste do Sistema). */
+export async function testarConsultaDoCalendario(restaurante: string, mes: string): Promise<{ status: number; dias: DiaReserveMaya[] }> {
+  const cfg = await configuracaoDoCalendario()
+  if (!cfg) return { status: 0, dias: [] }
+  const params = new URLSearchParams({ restaurant_id: restaurante, data_inicio: `${mes}-01`, data_fim: ultimoDiaDoMes(mes) })
+  const controle = new AbortController()
+  const limite = setTimeout(() => controle.abort(), LIMITE_MS)
+  try {
+    const res = await fetch(`${cfg.url}?${params}`, {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${cfg.token}` },
+      signal: controle.signal,
+      cache: 'no-store',
+    })
+    const dias = res.ok ? lerRespostaDoCalendario(await res.json().catch(() => null)) : []
+    return { status: res.status, dias }
+  } finally {
+    clearTimeout(limite)
+  }
+}
