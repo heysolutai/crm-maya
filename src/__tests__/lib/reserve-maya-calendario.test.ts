@@ -73,6 +73,26 @@ describe('leitura da resposta do Reserve Maya', () => {
     expect(dias[1]).toMatchObject({ aberto: false, motivo: 'Recesso de Natal da equipe.', faixas: [] })
   })
 
+  it('v1.102: evento especial completo (caso real: Noite Italiana, 18/02/2027)', () => {
+    const [dia] = lerRespostaDoCalendario({
+      dias: [
+        {
+          data: '2027-02-18',
+          aberto: true,
+          horario_portas: null,
+          faixas: [{ horario_inicio: '18:00', horario_fim: '20:30', aceita_reservas: true, tamanho_maximo_grupo: 16 }],
+          eventos_especiais: [
+            { nome: 'Noite Italiana', horario_inicio: '20:00', horario_fim: '20:00', exige_pagamento_antecipado: false, valor_por_pessoa: null, tamanho_maximo_grupo: 15, esgotado: false, aceita_reservas_normais: false, mensagem: null },
+          ],
+        },
+      ],
+    })
+    expect(dia.eventos).toEqual([
+      { nome: 'Noite Italiana', inicio: '20:00', fim: '20:00', exigePagamento: false, valorPorPessoa: null, maxGrupo: 15, esgotado: false, aceitaReservasNormais: false, mensagem: null },
+    ])
+    expect(dia.faixas[0]).toMatchObject({ inicio: '18:00', fim: '20:30', maxGrupo: 16 })
+  })
+
   it('meses do período e último dia do mês', () => {
     expect(mesesDoPeriodo('2026-12-20', '2027-02-03')).toEqual(['2026-12', '2027-01', '2027-02'])
     expect(ultimoDiaDoMes('2027-02')).toBe('2027-02-28')
@@ -138,8 +158,8 @@ describe('consulta com memória (performance)', () => {
     await diasDoMes('rm-1', '2027-01')
     await diasDoMes('rm-2', '2026-12')
     expect(await esquecerCalendario('rm-1', [])).toBe(2)
-    expect(loja.has('rm-cal:rm-2:2026-12')).toBe(true)
-    expect(loja.has('rm-cal-ultima:rm-1:2026-12')).toBe(true)
+    expect(loja.has('rm-cal2:rm-2:2026-12')).toBe(true)
+    expect(loja.has('rm-cal2-ultima:rm-1:2026-12')).toBe(true)
   })
 })
 

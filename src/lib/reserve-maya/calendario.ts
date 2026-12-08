@@ -30,6 +30,20 @@ export interface FaixaReserveMaya {
   observacoes: string | null
 }
 
+/** Evento especial do dia no Reserve Maya (v1.102). */
+export interface EventoReserveMaya {
+  nome: string
+  inicio: string | null
+  fim: string | null
+  exigePagamento: boolean
+  valorPorPessoa: number | null
+  maxGrupo: number | null
+  esgotado: boolean
+  /** false = nesse evento o restaurante não aceita as reservas normais. */
+  aceitaReservasNormais: boolean
+  mensagem: string | null
+}
+
 export interface DiaReserveMaya {
   data: string
   aberto: boolean
@@ -38,7 +52,7 @@ export interface DiaReserveMaya {
   /** "12:00 às 16:00 e 19:00 às 23:30" */
   horarioPortas: string | null
   faixas: FaixaReserveMaya[]
-  eventos: string[]
+  eventos: EventoReserveMaya[]
 }
 
 export type DiasReserveMaya = Map<string, DiaReserveMaya>
@@ -53,8 +67,9 @@ const LIMITE_MS = 3000
 const FALHAS_PARA_PAUSAR = 5
 const PAUSA_MS = 60_000
 
-const chaveMes = (restaurante: string, mes: string) => `rm-cal:${restaurante}:${mes}`
-const chaveUltimaBoa = (restaurante: string, mes: string) => `rm-cal-ultima:${restaurante}:${mes}`
+// v1.102: "rm-cal2" (os eventos passaram a vir completos; o formato antigo guardado é ignorado e vence sozinho).
+const chaveMes = (restaurante: string, mes: string) => `rm-cal2:${restaurante}:${mes}`
+const chaveUltimaBoa = (restaurante: string, mes: string) => `rm-cal2-ultima:${restaurante}:${mes}`
 
 // ─── Leitura da resposta (formato do Lovable, em português) ─────────────
 
@@ -78,11 +93,28 @@ function lerFaixa(raw: unknown): FaixaReserveMaya | null {
   }
 }
 
-function nomeDoEvento(raw: unknown): string | null {
-  if (typeof raw === 'string') return texto(raw)
+function lerEvento(raw: unknown): EventoReserveMaya | null {
+  if (typeof raw === 'string') {
+    const nome = texto(raw)
+    return nome
+      ? { nome, inicio: null, fim: null, exigePagamento: false, valorPorPessoa: null, maxGrupo: null, esgotado: false, aceitaReservasNormais: true, mensagem: null }
+      : null
+  }
   if (!raw || typeof raw !== 'object') return null
   const e = raw as Record<string, unknown>
-  return texto(e.nome) ?? texto(e.titulo) ?? texto(e.name)
+  const nome = texto(e.nome) ?? texto(e.titulo) ?? texto(e.name)
+  if (!nome) return null
+  return {
+    nome,
+    inicio: texto(e.horario_inicio),
+    fim: texto(e.horario_fim),
+    exigePagamento: e.exige_pagamento_antecipado === true,
+    valorPorPessoa: numero(e.valor_por_pessoa),
+    maxGrupo: numero(e.tamanho_maximo_grupo),
+    esgotado: e.esgotado === true,
+    aceitaReservasNormais: e.aceita_reservas_normais !== false,
+    mensagem: texto(e.mensagem),
+  }
 }
 
 /** Um dia da resposta; null se não der para entender (o dia fica sem informação, nunca vira fechado). */
@@ -97,7 +129,7 @@ export function lerDiaReserveMaya(raw: unknown): DiaReserveMaya | null {
     motivo: d.aberto ? null : texto(d.motivo_fechamento),
     horarioPortas: texto(d.horario_portas),
     faixas: Array.isArray(d.faixas) ? d.faixas.map(lerFaixa).filter((f): f is FaixaReserveMaya => !!f) : [],
-    eventos: Array.isArray(d.eventos_especiais) ? d.eventos_especiais.map(nomeDoEvento).filter((n): n is string => !!n) : [],
+    eventos: Array.isArray(d.eventos_especiais) ? d.eventos_especiais.map(lerEvento).filter((e): e is EventoReserveMaya => !!e) : [],
   }
 }
 
@@ -289,12 +321,13 @@ export async function restauranteDaEmpresa(companyId: string): Promise<string | 
   return null
 }
 
-/** Um dia do Reserve Maya como a tela mostra. */
+/** Um dia do Reserve Maya como a tela mostra (v1.102: faixas com as regras e os eventos). */
 export interface DiaReserveMayaNaTela {
   aberto: boolean
   motivo: string | null
   horarioPortas: string | null
-  faixas: { inicio: string; fim: string; aceitaReservas: boolean }[]
+  faixas: FaixaReserveMaya[]
+  eventos: EventoReserveMaya[]
 }
 
 export interface CalendarioNaTela {
@@ -318,7 +351,7 @@ export async function calendarioNaTela(companyId: string, mes: string): Promise<
       dias: Object.fromEntries(
         r.dias.map((d) => [
           d.data,
-          { aberto: d.aberto, motivo: d.motivo, horarioPortas: d.horarioPortas, faixas: d.faixas.map((f) => ({ inicio: f.inicio, fim: f.fim, aceitaReservas: f.aceitaReservas })) },
+          { aberto: d.aberto, motivo: d.motivo, horarioPortas: d.horarioPortas, faixas: d.faixas, eventos: d.eventos ?? [] },
         ])
       ),
     }

@@ -448,6 +448,35 @@ function semProgramacao(quando: string, nesse: string): string {
  * interna vai num campo separado, com o nome marcando que nao se diz.
  * O n8n recebe o texto congelado da v1.77 (texto-n8n.ts).
  */
+/** v1.102: evento especial do Reserve Maya num dia aberto vira um item do dia para a IA. */
+export const CATEGORIA_EVENTO_RESERVE_MAYA = 'evento_reserve_maya'
+
+export function itemDoEventoReserveMaya(ev: { nome: string; inicio: string | null; fim: string | null; esgotado: boolean }): DiaDaAgenda['itens'][number] {
+  const hora = ev.inicio && ev.fim && ev.inicio !== ev.fim ? ` das ${ev.inicio} às ${ev.fim}` : ev.inicio ? ` às ${ev.inicio}` : ''
+  return {
+    categoria: CATEGORIA_EVENTO_RESERVE_MAYA,
+    nomeCategoria: 'Evento (sistema de reservas)',
+    texto: `${ev.nome}${hora}${ev.esgotado ? ' (esgotado)' : ''}`,
+    notaInterna: null,
+    regraId: 'reserve-maya',
+    tipo: 'data',
+  }
+}
+
+export const LINHA_EVENTO_RESERVE_MAYA =
+  'Itens da categoria "Evento (sistema de reservas)" vêm do sistema de reservas: valor, vagas e reserva desse evento só por ele. Não invente.'
+
+/** Junta uma linha à instrução da resposta (JSON ou texto simples). */
+export function comInstrucaoExtra(resposta: string, linha: string): string {
+  try {
+    const obj = JSON.parse(resposta) as { instruction?: string } & Record<string, unknown>
+    if (obj && typeof obj === 'object') return JSON.stringify({ ...obj, instruction: `${obj.instruction ?? ''} ${linha}`.trim() })
+  } catch {
+    // texto simples
+  }
+  return `${resposta} ${linha}`
+}
+
 /**
  * Dias fechados no Reserve Maya (data -> motivo que pode ser dito ao cliente).
  * v1.99: o Reserve Maya manda no funcionamento; a programação do Chat nesses

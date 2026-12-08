@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { CalendarDays, CalendarX2, ChevronRight, Clock, ExternalLink, Loader2, Lock, MessageSquareQuote, PenLine, Pencil, Plus, Undo2 } from 'lucide-react';
+import { CalendarDays, CalendarX2, ChevronRight, Clock, ExternalLink, Loader2, Lock, MessageSquareQuote, PenLine, Pencil, Plus, Star, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
@@ -32,6 +32,37 @@ interface Props {
 
 /** "terça-feira, 15/12" -> "15/12" */
 const diaMes = (dia: DiaDaAgenda) => dia.rotulo.split(', ')[1] ?? dia.rotulo;
+
+type FaixaRM = DiaReserveMayaNaTela['faixas'][number];
+type EventoRM = DiaReserveMayaNaTela['eventos'][number];
+
+const reais = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+/** Pagamento antecipado, com o valor quando houver. */
+const pagamento = (exige: boolean, valor: number | null) =>
+  exige ? (valor !== null ? `pagamento antecipado de ${reais(valor)} por pessoa` : 'pagamento antecipado') : null;
+
+/** "aceita reserva · até 16 pessoas · pagamento antecipado de R$ 50,00 por pessoa" */
+function regrasDaFaixa(f: FaixaRM): string {
+  return [f.aceitaReservas ? 'aceita reserva' : 'sem reserva', f.maxGrupo ? `até ${f.maxGrupo} pessoas` : null, pagamento(f.exigePagamento, f.valorPorPessoa)]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** "esgotado · até 15 pessoas · não aceita as reservas normais" */
+function regrasDoEvento(ev: EventoRM): string {
+  return [
+    ev.esgotado ? 'esgotado' : null,
+    ev.maxGrupo ? `até ${ev.maxGrupo} pessoas` : null,
+    pagamento(ev.exigePagamento, ev.valorPorPessoa),
+    ev.aceitaReservasNormais ? null : 'não aceita as reservas normais',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** " · 20:00" ou " · 20:00 às 23:00" */
+const horaDoEvento = (ev: EventoRM) => (ev.inicio ? (ev.fim && ev.fim !== ev.inicio ? ` · ${ev.inicio} às ${ev.fim}` : ` · ${ev.inicio}`) : '');
 
 /** Etiqueta da categoria (a mesma cor do calendário). */
 function Etiqueta({ categoria, nome, categorias, apagada }: { categoria: string; nome: string; categorias: Categoria[]; apagada?: boolean }) {
@@ -119,17 +150,38 @@ export function PainelDoDia({ dia, regras, categorias, podeEditar, ocupado, onFe
               </div>
             </div>
           )}
-          {dia && reserveMaya?.aberto && (reserveMaya.horarioPortas || reserveMaya.faixas.length > 0) && (
-            <div className="space-y-1.5 rounded-xl border px-4 py-3 text-sm">
+          {/* v1.102: o dia aberto no Reserve Maya, com os eventos especiais e as regras de cada faixa. */}
+          {dia && reserveMaya?.aberto && (reserveMaya.horarioPortas || reserveMaya.faixas.length > 0 || (reserveMaya.eventos ?? []).length > 0) && (
+            <div className="space-y-2.5 rounded-xl border px-4 py-3 text-sm">
               <p className="flex items-center gap-2 font-medium">
                 <Clock className="h-4 w-4 text-muted-foreground" />
-                Reserve Maya{reserveMaya.horarioPortas ? `: ${reserveMaya.horarioPortas}` : ''}
+                No Reserve Maya{reserveMaya.horarioPortas ? ` · portas ${reserveMaya.horarioPortas}` : ''}
               </p>
-              {reserveMaya.faixas.map((f) => (
-                <p key={`${f.inicio}-${f.fim}`} className="pl-6 text-xs text-muted-foreground">
-                  Faixa de horário {f.inicio} às {f.fim} · {f.aceitaReservas ? 'aceita reserva' : 'sem reserva'}
-                </p>
+              {(reserveMaya.eventos ?? []).map((ev) => (
+                <div key={`${ev.nome}-${ev.inicio ?? ''}`} className="ml-6 space-y-0.5 rounded-lg bg-sky-50 px-3 py-2 dark:bg-sky-500/10">
+                  <p className="flex items-center gap-1.5 font-medium">
+                    <Star className="h-3.5 w-3.5 shrink-0 text-sky-700 dark:text-sky-300" />
+                    {ev.nome}
+                    {horaDoEvento(ev)}
+                  </p>
+                  {regrasDoEvento(ev) && <p className="text-xs text-muted-foreground">{regrasDoEvento(ev)}</p>}
+                  {ev.mensagem && <p className="text-xs">{ev.mensagem}</p>}
+                </div>
               ))}
+              {reserveMaya.faixas.map((f) => (
+                <div key={`${f.inicio}-${f.fim}`} className="space-y-0.5 pl-6 text-xs text-muted-foreground">
+                  <p>
+                    <span className="font-medium text-foreground/80">
+                      Faixa de horário {f.inicio} às {f.fim}
+                    </span>{' '}
+                    · {regrasDaFaixa(f)}
+                  </p>
+                  {f.observacoes && <p>{f.observacoes}</p>}
+                </div>
+              ))}
+              <p className="pl-6 text-[11px] text-muted-foreground">
+                Valor, vagas e reserva são do Reserve Maya. Aqui você completa com a programação do dia (atração, promoção).
+              </p>
             </div>
           )}
           {dia && entradas.length === 0 && !fechadoRM && (

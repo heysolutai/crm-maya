@@ -18,6 +18,9 @@ import {
   regrasEmConflito,
   resolverDia,
   respostaDaConsulta,
+  comInstrucaoExtra,
+  itemDoEventoReserveMaya,
+  LINHA_EVENTO_RESERVE_MAYA,
   somarDias,
   type Categoria,
   type DiaDaAgenda,
@@ -26,7 +29,7 @@ import {
   type TipoRegra,
 } from './regras'
 import { respostaDaConsultaN8n } from './texto-n8n'
-import { diasDoPeriodo } from '@/lib/reserve-maya/calendario'
+import { diasDoPeriodo, type EventoReserveMaya } from '@/lib/reserve-maya/calendario'
 
 /**
  * Agenda da casa com banco: ler, consultar por data e alterar (em lote, com
@@ -185,16 +188,25 @@ export async function consultarAgendaParaIA(
   for (let d = inicio; d <= fim; d = somarDias(d, 1)) dias.push(resolverDia(regras, d, categorias))
   if (formato === 'n8n') return { ok: true, result: respostaDaConsultaN8n(dias), dias }
 
-  // Dias fechados no Reserve Maya: nunca derruba a consulta (sem resposta = como sempre).
+  // Reserve Maya: dia fechado vence a programacao; evento especial de dia aberto
+  // entra como item do dia (v1.102). Nunca derruba a consulta (sem resposta = como sempre).
   const fechados = new Map<string, string | null>()
+  const eventos = new Map<string, EventoReserveMaya[]>()
   if (restaurantId) {
     try {
-      for (const d of (await diasDoPeriodo(restaurantId, inicio, fim)).values()) if (!d.aberto) fechados.set(d.data, d.motivo)
+      for (const d of (await diasDoPeriodo(restaurantId, inicio, fim)).values()) {
+        if (!d.aberto) fechados.set(d.data, d.motivo)
+        else if (d.eventos?.length) eventos.set(d.data, d.eventos)
+      }
     } catch (err) {
       console.warn('[agenda] calendario do Reserve Maya indisponivel:', (err as Error)?.message)
     }
   }
-  return { ok: true, result: respostaDaConsulta(dias, fechados), dias }
+  const diasParaIA = eventos.size
+    ? dias.map((d) => (eventos.has(d.data) ? { ...d, itens: [...d.itens, ...eventos.get(d.data)!.map(itemDoEventoReserveMaya)] } : d))
+    : dias
+  const resposta = respostaDaConsulta(diasParaIA, fechados)
+  return { ok: true, result: eventos.size ? comInstrucaoExtra(resposta, LINHA_EVENTO_RESERVE_MAYA) : resposta, dias }
 }
 
 /**

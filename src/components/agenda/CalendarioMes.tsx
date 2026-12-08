@@ -1,6 +1,6 @@
 'use client';
 
-import { Asterisk, ChevronLeft, ChevronRight, Lock, Plus } from 'lucide-react';
+import { Asterisk, ChevronLeft, ChevronRight, Lock, Plus, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
@@ -39,6 +39,9 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
   const temMudanca = (dias ?? []).some((d) => d.data >= hoje && d.excecoes.length > 0);
   const fechadoNoRM = (data: string) => reserveMaya?.dias[data]?.aberto === false;
   const temFechado = (dias ?? []).some((d) => d.data >= hoje && fechadoNoRM(d.data));
+  // v1.102: eventos especiais do Reserve Maya nos dias abertos.
+  const eventosNoRM = (data: string) => (reserveMaya?.dias[data]?.aberto ? reserveMaya.dias[data].eventos ?? [] : []);
+  const temEvento = (dias ?? []).some((d) => d.data >= hoje && eventosNoRM(d.data).length > 0);
 
   return (
     <div className="space-y-3">
@@ -113,13 +116,14 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
                 const mudou = !passado && dia.excecoes.length > 0;
                 const fechado = !passado && fechadoNoRM(dia.data);
                 const motivo = reserveMaya?.dias[dia.data]?.motivo ?? null;
+                const eventos = passado ? [] : eventosNoRM(dia.data);
                 return (
                   <button
                     key={dia.data}
                     type="button"
                     disabled={passado}
                     onClick={() => onDia(dia)}
-                    aria-label={`${dia.rotulo}${dia.itens.length ? `: ${dia.itens.map((i) => i.texto).join(', ')}` : ', sem programação'}${mudou ? ' (com mudança só neste dia)' : ''}${fechado ? ' (fechado no Reserve Maya)' : ''}`}
+                    aria-label={`${dia.rotulo}${dia.itens.length ? `: ${dia.itens.map((i) => i.texto).join(', ')}` : ', sem programação'}${mudou ? ' (com mudança só neste dia)' : ''}${fechado ? ' (fechado no Reserve Maya)' : ''}${eventos.length ? ` (evento no Reserve Maya: ${eventos.map((e) => e.nome).join(', ')})` : ''}`}
                     className={cn(
                       'group relative flex min-h-[64px] flex-col gap-1.5 p-1.5 text-left transition-colors sm:min-h-[112px] sm:p-2',
                       'focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
@@ -165,6 +169,18 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
                         <span className="hidden truncate sm:inline">{motivo || 'Fechado'}</span>
                       </span>
                     )}
+                    {eventos.length > 0 && (
+                      <span
+                        title={`Evento no Reserve Maya: ${eventos.map((e) => `${e.nome}${e.inicio ? ` (${e.inicio})` : ''}`).join(', ')}`}
+                        className="inline-flex w-fit max-w-full items-center gap-1 truncate rounded-[5px] bg-sky-100 px-1.5 py-[3px] text-[11px] font-medium leading-tight text-sky-900 dark:bg-sky-500/15 dark:text-sky-200"
+                      >
+                        <Star className="h-3 w-3 shrink-0" aria-hidden />
+                        <span className="hidden truncate sm:inline">
+                          {eventos[0].nome}
+                          {eventos.length > 1 ? ` +${eventos.length - 1}` : ''}
+                        </span>
+                      </span>
+                    )}
                     {!passado && dia.itens.length > 0 && (
                       <span className={cn('contents', fechado && '[&>*]:opacity-40')}>
                         {/* Celular: só as bolinhas das categorias. */}
@@ -202,7 +218,7 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
         </div>
       </div>
 
-      {(legenda.length > 0 || temMudanca || temFechado) && (
+      {(legenda.length > 0 || temMudanca || temFechado || temEvento) && (
         <div className="flex flex-wrap items-center gap-1.5">
           {legenda.map((c) => (
             <span
@@ -213,6 +229,12 @@ export function CalendarioMes({ mes, mesAtual, hoje, dias, categorias, onMes, on
               {c.nome}
             </span>
           ))}
+          {temEvento && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-medium text-sky-900 ring-1 ring-inset ring-sky-500/20 dark:bg-sky-500/15 dark:text-sky-200">
+              <Star className="h-3 w-3" aria-hidden />
+              Evento no Reserve Maya
+            </span>
+          )}
           {temFechado && (
             <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground ring-1 ring-inset ring-border">
               <Lock className="h-3 w-3" aria-hidden />

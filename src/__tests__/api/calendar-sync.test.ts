@@ -116,6 +116,26 @@ describe('a IA com o calendário do Reserve Maya', () => {
     expect(r.result).not.toContain('DJ Fulano')
   })
 
+  it('v1.102: evento especial num dia aberto entra para a IA (e não "sem programação")', async () => {
+    mockRegras.mockResolvedValue([])
+    mockDiasDoPeriodo.mockResolvedValue(
+      new Map([
+        [
+          '2027-02-18',
+          {
+            data: '2027-02-18', aberto: true, motivo: null, horarioPortas: null, faixas: [],
+            eventos: [{ nome: 'Noite Italiana', inicio: '20:00', fim: '20:00', exigePagamento: false, valorPorPessoa: null, maxGrupo: 15, esgotado: false, aceitaReservasNormais: false, mensagem: null }],
+          },
+        ],
+      ])
+    )
+    const r = await consultarAgendaParaIA('emp-1', { data: '2027-02-18' }, AGORA, 'maestro', 'rm-1')
+    const json = JSON.parse(r.result)
+    expect(json.dias[0].itens).toEqual([{ categoria: 'evento_reserve_maya', nome_categoria: 'Evento (sistema de reservas)', texto: 'Noite Italiana às 20:00' }])
+    expect(json.instruction).toContain('valor, vagas e reserva desse evento só por ele')
+    expect(r.result).not.toContain('Não há programação especial')
+  })
+
   it('sem o ID do Reserve Maya: não consulta e responde como sempre', async () => {
     const r = await consultarAgendaParaIA('emp-1', { data: '2026-12-24' }, AGORA, 'maestro')
     expect(mockDiasDoPeriodo).not.toHaveBeenCalled()
