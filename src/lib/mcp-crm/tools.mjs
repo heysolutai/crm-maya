@@ -102,6 +102,13 @@ AGENDA DA CASA (o que vale em cada data)
 - Calendário do Reserve Maya (o oficial, no MCP do Reserve Maya): dia FECHADO lá fica só para consulta na Agenda, e programação nova nessa data é recusada já na prévia (abrir o dia é no Reserve Maya). Num dia fechado a IA diz que a casa estará fechada; num dia com evento especial, a IA informa o evento junto com a Agenda (consultar_agenda mostra os dois, como a IA recebe).
 - Para a IA usar, ligue consultar_agenda em ligar_ferramentas. Para migrar uma tabela do NicoChat: todas as regras numa chamada de alterar_agenda (até 50), prévia, aprovação e aplicar. Confira com consultar_agenda o que a IA recebe numa data (já com o Reserve Maya, igual à IA).
 
+MÓDULO DE AVALIAÇÃO (pós-visita)
+- É outro fluxo (n8n), separado do atendimento: uma vez por dia, na hora do envio, ele procura quem visitou a casa, pede a nota e, se o cliente gostou, convida a avaliar no Google (quem e quando avaliar é decidido pelo fluxo). O prompt do agente, a Personalidade e a base de conhecimento NÃO valem nele.
+- Os textos dele: saudação inicial, prompt de feedback, prompt de critério de resposta e resposta final, mais os links do Google e do TripAdvisor (ver_avaliacao / alterar_avaliacao).
+- Ligar ou desligar o módulo é do super-admin, e hora do envio, conexão, espera e e-mails do resumo mudam na plataforma: não passam por aqui.
+- Antes de propor mudança, veja o resultado: listar_avaliacoes (notas, comentários, elogios e reclamações) e ler_conversa numa avaliação.
+- O critério precisa dizer que o link do Google/TripAdvisor NÃO vai para quem deu nota baixa; a prévia avisa quando isso falta.
+
 EMPRESA DO TIPO COMERCIAL (SDR)
 - ver_agente e listar_agentes mostram o tipo de negócio. Tudo o que está acima sobre Reserve Maya, cardápio e Agenda da casa vale só para restaurante: no Comercial a Agenda não existe (as ferramentas de agenda são recusadas).
 - Prompt: só o texto livre (alterar_prompt; prompt_novo para o primeiro texto). alterar_campos é recusado. O prompt cuida de quem a IA é e do que ela oferece (persona, oferta, argumentos, objeções); tom, tamanho, postura e insistência ficam na Personalidade; quando registrar, qualificar, encaminhar e transferir o sistema escreve sozinho no roteiro.
@@ -2164,6 +2171,173 @@ registrar(
   { escreve: true, soAdmin: true }
 );
 
+// ─── Módulo de avaliação (pós-visita) ────────────────────────
+
+/** Nome do MCP, rótulo da tela e o campo da resposta de /api/mcp-config/avaliacao. */
+const CAMPOS_AVALIACAO = [
+  ['saudacao_inicial', 'Saudação inicial (a primeira mensagem, que pede a avaliação)', 'saudacao'],
+  ['prompt_feedback', 'Prompt de feedback (como a IA pede a nota e o comentário)', 'promptFeedback'],
+  ['prompt_criterio', 'Prompt de critério de resposta (o que fazer conforme a nota)', 'promptCriterio'],
+  ['resposta_final', 'Resposta final ao cliente (encerramento, com o link quando couber)', 'respostaFinal'],
+  ['link_google', 'Link do Google', 'linkGoogle'],
+  ['link_tripadvisor', 'Link do TripAdvisor', 'linkTripadvisor'],
+];
+
+registrar(
+  'ver_avaliacao',
+  {
+    title: 'Ver a configuração do módulo de avaliação',
+    description:
+      'Módulo de avaliação pós-visita (o fluxo do n8n que pede a nota ao cliente e, se ele gostou, o convida a ' +
+      'avaliar no Google): os 4 textos que a IA da avaliação usa (saudação inicial, prompt de feedback, prompt de ' +
+      'critério de resposta, resposta final) e os links do Google e do TripAdvisor, com a "versao" que ' +
+      'alterar_avaliacao exige. Mostra também, só para leitura, se o módulo está ligado (decisão do super-admin), ' +
+      'a hora do envio, a conexão, a espera e o resumo semanal (mudam na plataforma). Resultado: listar_avaliacoes.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  async () => {
+    const r = await api('/api/mcp-config/avaliacao');
+    const campos = CAMPOS_AVALIACAO.map(([nome, rotulo, chave]) => `- ${nome} — ${rotulo} [até ${r.limites?.[nome]} caracteres]\n  valor atual: ${valor(r[chave], 4000)}`);
+    return texto(
+      [
+        `Módulo de avaliação: ${r.moduloLigado ? 'LIGADO' : 'DESLIGADO (ligar é do super-admin, na plataforma)'} | envio diário às ${r.horaDoEnvio}h | conexão: ${r.conexao || 'todas as conexões ativas com Reserve Maya'} | espera para juntar mensagens: ${r.esperaSegundos}s | resumo semanal por e-mail: ${r.resumoSemanal ? 'ligado' : 'desligado'}`,
+        r.salva ? null : 'A configuração ainda não foi salva: o fluxo recebe os campos em branco.',
+        `Versão (para alterar_avaliacao): ${r.versao}`,
+        `Textos e links (nome para alterar_avaliacao):\n${campos.join('\n')}`,
+        r.promptCriterio && !r.criterioProtegeNotaBaixa
+          ? '⚠ O critério não diz que o link do Google/TripAdvisor NÃO vai para quem deu nota baixa. Sem isso, a IA pode pedir avaliação pública a um cliente insatisfeito.'
+          : null,
+        'Antes de propor mudança, veja o resultado em listar_avaliacoes (e ler_conversa numa avaliação para ver como o fluxo conversou).',
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+    );
+  }
+);
+
+registrar(
+  'alterar_avaliacao',
+  {
+    title: 'Alterar os textos e links do módulo de avaliação',
+    description:
+      'Altera só o que vier: saudacao_inicial, prompt_feedback, prompt_criterio, resposta_final, link_google, ' +
+      'link_tripadvisor ("" ou null limpa). Mesmos limites da tela. O fluxo do n8n passa a usar o texto novo na ' +
+      'próxima avaliação. Não liga nem desliga o módulo e não mexe em hora, conexão, espera ou e-mails (isso é na ' +
+      'plataforma). Exige a versao de ver_avaliacao. Sem aplicar=true devolve a prévia, com avisos (texto que ficaria ' +
+      'vazio, critério sem a proteção do link para nota baixa, link que não parece do Google/TripAdvisor); gravar com ' +
+      'aviso exige confirmar_avisos=true (mostre ao André antes). Fica no histórico; desfazer_alteracao volta.',
+    inputSchema: {
+      versao: z.string().describe('Versão lida em ver_avaliacao.'),
+      motivo: MOTIVO,
+      mudancas: z
+        .object({
+          saudacao_inicial: z.string().nullable().optional().describe('A primeira mensagem, que pede a avaliação.'),
+          prompt_feedback: z.string().nullable().optional().describe('Como a IA pede a nota e o comentário.'),
+          prompt_criterio: z.string().nullable().optional().describe('O que fazer conforme a nota (promotor, neutro, detrator).'),
+          resposta_final: z.string().nullable().optional().describe('Encerramento, com o link quando couber.'),
+          link_google: z.string().nullable().optional().describe('Link de avaliação do perfil no Google (https://...).'),
+          link_tripadvisor: z.string().nullable().optional().describe('Link do TripAdvisor (https://...).'),
+        })
+        .describe('Só o que muda.'),
+      aplicar: APLICAR,
+      confirmar_avisos: z.boolean().optional().describe('true = grava mesmo com avisos. Só depois de mostrar os avisos ao André.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  },
+  async ({ versao, motivo, mudancas, aplicar, confirmar_avisos }) => {
+    const r = await api('/api/mcp-config/avaliacao', {}, {
+      metodo: 'POST',
+      corpo: { versao, motivo, mudancas, simular: !aplicar, confirmar_avisos: !!confirmar_avisos },
+    });
+    const avisos = (r.avisos || []).map((a) => `⚠ aviso: ${a}`);
+    if (r.simulado) {
+      return texto(
+        [
+          'PRÉVIA — nada foi gravado. Módulo de avaliação:',
+          linhasDaMudanca(r).join('\n'),
+          ...avisos,
+          avisos.length
+            ? 'Há avisos. Mostre a prévia e os avisos para aprovação. Se estiver certo assim, repita a mesma chamada com aplicar=true e confirmar_avisos=true.'
+            : 'Mostre esta prévia para aprovação. Para gravar, repita a mesma chamada com aplicar=true.',
+        ].join('\n\n')
+      );
+    }
+    return texto(
+      [
+        `Aplicado. Módulo de avaliação (versão nova ${r.versao}): vale na próxima avaliação.`,
+        linhasDaMudanca(r).join('\n'),
+        `Para desfazer: desfazer_alteracao com alteracao_id=${r.alteracaoId}.`,
+      ].join('\n\n')
+    );
+  },
+  { escreve: true, soAdmin: true }
+);
+
+registrar(
+  'listar_avaliacoes',
+  {
+    title: 'Listar as avaliações recebidas',
+    description:
+      'As avaliações que os clientes deram (nota de 1 a 5, sentimento, comentário, cliente, data da reserva, código ' +
+      'e a conversa), das mais recentes para as mais antigas, com a média e o total do restaurante e os principais ' +
+      'elogios e reclamações do período. Use para ver se os textos do módulo de avaliação estão funcionando antes ' +
+      'de propor mudança; ler_conversa com o id da conversa mostra como o fluxo conversou.',
+    inputSchema: {
+      limite: z.number().int().min(1).max(100).optional().describe('Quantas trazer (padrão 30, máximo 100).'),
+      nota: z.number().int().min(1).max(5).optional().describe('Só esta nota (1 a 5).'),
+      sentimento: z.enum(['positivo', 'neutro', 'negativo']).optional(),
+      busca: z.string().optional().describe('Texto no comentário, no nome do cliente ou no código da reserva.'),
+      de: z.string().optional().describe('Data da RESERVA avaliada a partir de (AAAA-MM-DD), como o filtro da tela.'),
+      ate: z.string().optional().describe('Data da reserva até (AAAA-MM-DD).'),
+      periodo_dos_temas: z.enum(['dia', 'semana', 'mes']).optional().describe('Elogios e reclamações de qual período (padrão: mês).'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  async ({ limite, nota, sentimento, busca, de, ate, periodo_dos_temas }) => {
+    const [r, temas] = await Promise.all([
+      api('/api/reviews', { limit: limite ?? 30, rating: nota, sentiment: sentimento, search: busca, dateFrom: de, dateTo: ate }),
+      api('/api/reviews/temas', { periodo: periodo_dos_temas ?? 'mes' }),
+    ]);
+    const s = r.summary || {};
+    const itens = r.data || [];
+    const nome = (a) => a.customerName || a.client?.fullName || [a.client?.firstName, a.client?.lastName].filter(Boolean).join(' ') || 'cliente sem nome';
+    const linhas = itens.map((a) => {
+      const reserva = a.reservation?.reservedFor || a.reservationDate;
+      return [
+        `- ${data(a.createdAt)} | nota ${a.rating}/5 (${a.sentiment}) | ${nome(a)}${reserva ? ` | reserva ${data(reserva).slice(0, 10)}` : ''}${a.reservationCode ? ` | código ${a.reservationCode}` : ''}${a.source && a.source !== 'ai' ? ` | registrada por ${a.source === 'agent' ? 'atendente' : 'manual'}` : ''}`,
+        `  comentário: ${a.comment ? valor(a.comment, 600) : '(sem comentário)'}`,
+        a.conversationId ? `  conversa: ${a.conversationId}` : null,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    });
+    const tema = (t) => `${t.tema} (${t.total})${t.exemplos?.length ? `: ${t.exemplos.map((x) => `"${x}"`).join(' / ')}` : ''}`;
+    const rotuloPeriodo = { dia: 'de hoje', semana: 'dos últimos 7 dias', mes: 'dos últimos 30 dias' }[temas.periodo] || '';
+    return texto(
+      [
+        s.total
+          ? `Restaurante: média ${String(s.average ?? '—').replace('.', ',')} de 5 em ${s.total} avaliação(ões) | positivas ${s.positivo} | neutras ${s.neutro} | negativas ${s.negativo}.`
+          : 'Nenhuma avaliação recebida ainda.',
+        itens.length
+          ? `${r.pagination?.total ?? itens.length} encontrada(s) com esse filtro; mostrando ${itens.length}:\n\n${linhas.join('\n\n')}`
+          : s.total
+            ? 'Nenhuma avaliação com esse filtro.'
+            : null,
+        temas.totalAvaliacoes
+          ? [
+              `Temas ${rotuloPeriodo} (${temas.totalAvaliacoes} avaliação(ões), ${temas.totalComComentario} com comentário):`,
+              `  Elogios: ${(temas.elogios || []).map(tema).join(' | ') || 'nenhum'}`,
+              `  Reclamações: ${(temas.reclamacoes || []).map(tema).join(' | ') || 'nenhuma'}`,
+            ].join('\n')
+          : null,
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+    );
+  }
+);
+
 // ─── Historico das alteracoes ────────────────────────────────
 
 registrar(
@@ -2171,11 +2345,11 @@ registrar(
   {
     title: 'Listar alterações feitas pelo MCP',
     description:
-      'Histórico das alterações na base de conhecimento, nas regras, nas ferramentas, na Agenda, na Personalidade (pelo MCP) e ' +
+      'Histórico das alterações na base de conhecimento, nas regras, nas ferramentas, na Agenda, na Personalidade e no módulo de avaliação (pelo MCP) e ' +
       'na qualificação do Comercial (esta também quando salva pela tela), com o antes, o depois e o motivo. O id de cada uma é o que ' +
       'desfazer_alteracao recebe. O prompt tem histórico próprio (ver_prompt).',
     inputSchema: {
-      entidade: z.enum(['faq', 'regra', 'ferramentas', 'agenda', 'agenda_categoria', 'qualificacao', 'personalidade']).optional(),
+      entidade: z.enum(['faq', 'regra', 'ferramentas', 'agenda', 'agenda_categoria', 'qualificacao', 'personalidade', 'avaliacao']).optional(),
       limite: z.number().int().min(1).max(100).optional().describe('Padrão 30.'),
     },
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -2200,7 +2374,7 @@ registrar(
   {
     title: 'Desfazer alteração',
     description:
-      'Volta uma alteração da base de conhecimento, de uma regra, das ferramentas, da Agenda, da Personalidade ou da qualificação ' +
+      'Volta uma alteração da base de conhecimento, de uma regra, das ferramentas, da Agenda, da Personalidade, do módulo de avaliação ou da qualificação ' +
       '(listar_alteracoes). Só funciona se o registro ainda está como a alteração deixou; se ' +
       'mudou depois, é recusado para não apagar a mudança nova. Sem aplicar=true devolve a prévia.',
     inputSchema: {

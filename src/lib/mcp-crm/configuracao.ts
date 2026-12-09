@@ -59,7 +59,7 @@ export class ErroConfig extends Error {
 
 export interface ResultadoAlteracao {
   simulado: boolean
-  entidade: 'faq' | 'regra' | 'ferramentas' | 'agenda' | 'agenda_categoria' | 'qualificacao' | 'personalidade'
+  entidade: 'faq' | 'regra' | 'ferramentas' | 'agenda' | 'agenda_categoria' | 'qualificacao' | 'personalidade' | 'avaliacao'
   acao: string
   id: string | null
   antes: Record<string, unknown> | null
@@ -861,6 +861,19 @@ export async function desfazerAlteracao(companyId: string, e: EntradaDesfazer): 
     }
   }
 
+  if (c.entity === 'avaliacao') {
+    const lido = await prisma.reviewSettings.findUnique({ where: { companyId } })
+    const atual = fotoAvaliacao(lido)
+    if (!depois || !iguais(atual, depois)) throw new ErroConfig(MUDOU_DEPOIS, 409)
+    const volta = lerFotoAvaliacao(antes)
+    if (!volta) throw new ErroConfig('Sem o conteúdo anterior para voltar.', 409)
+    if (e.simular) return { simulado: true, entidade: 'avaliacao', acao: 'desfazer', id: null, antes: { ...atual }, depois: { ...volta } }
+    const mudanca = await gravarAvaliacao(companyId, lido, atual, volta, 'desfazer', e.motivo, async (tx, nova) => {
+      await marcar(tx, nova)
+    })
+    return { simulado: false, entidade: 'avaliacao', acao: 'desfazer', id: null, antes: { ...atual }, depois: { ...volta }, alteracaoId: mudanca.id, versao: versaoDaAvaliacao(volta) }
+  }
+
   if (c.entity === 'personalidade') {
     const agente = c.entityId ? await agenteDaEmpresa(companyId, c.entityId) : null
     if (!agente) throw new ErroConfig('O agente desta alteração já não existe. Nada a desfazer.', 409)
@@ -1178,5 +1191,231 @@ export async function alterarQualificacao(
     depois: { ...nova },
     alteracaoId: mudanca.id,
     versao: versaoDaQualificacao(nova),
+  }
+}
+
+// ─── Módulo de avaliação (v1.106) ───────────────────────────────────────
+
+/**
+ * Os textos e os links do fluxo de avaliação (ReviewSettings), os mesmos da
+ * tela Avaliações › Configurações e que o n8n lê em /api/evaluation-config.
+ * O MCP muda só isso: ligar o módulo é do super-admin; hora do disparo,
+ * conexão, espera e e-mails do resumo ficam na tela (operação).
+ */
+export interface FotoAvaliacao {
+  saudacao: string | null
+  promptFeedback: string | null
+  promptCriterio: string | null
+  respostaFinal: string | null
+  linkGoogle: string | null
+  linkTripadvisor: string | null
+}
+
+type ConfigDaAvaliacao = Prisma.ReviewSettingsGetPayload<Record<string, never>>
+
+export function fotoAvaliacao(s: ConfigDaAvaliacao | null): FotoAvaliacao {
+  return {
+    saudacao: s?.greeting ?? null,
+    promptFeedback: s?.prompt1 ?? null,
+    promptCriterio: s?.prompt2 ?? null,
+    respostaFinal: s?.promptFinal ?? null,
+    linkGoogle: s?.googleUrl ?? null,
+    linkTripadvisor: s?.tripadvisorUrl ?? null,
+  }
+}
+
+const CAMPOS_FOTO_AVALIACAO: (keyof FotoAvaliacao)[] = ['saudacao', 'promptFeedback', 'promptCriterio', 'respostaFinal', 'linkGoogle', 'linkTripadvisor']
+
+function lerFotoAvaliacao(v: Record<string, unknown> | null): FotoAvaliacao | null {
+  if (!v) return null
+  const foto = {} as FotoAvaliacao
+  for (const k of CAMPOS_FOTO_AVALIACAO) foto[k] = typeof v[k] === 'string' ? (v[k] as string) : null
+  return foto
+}
+
+export function versaoDaAvaliacao(f: FotoAvaliacao): string {
+  return createHash('sha256').update(estavel(f)).digest('hex').slice(0, 16)
+}
+
+/** Nome do MCP -> campo da foto, com rótulo da tela e limite (os mesmos de /api/reviews/settings). */
+export const CAMPOS_AVALIACAO_MCP = {
+  saudacao_inicial: { foto: 'saudacao', rotulo: 'Saudação inicial', max: 2000 },
+  prompt_feedback: { foto: 'promptFeedback', rotulo: 'Prompt de feedback', max: 4000 },
+  prompt_criterio: { foto: 'promptCriterio', rotulo: 'Prompt de critério de resposta', max: 4000 },
+  resposta_final: { foto: 'respostaFinal', rotulo: 'Resposta final ao cliente', max: 4000 },
+  link_google: { foto: 'linkGoogle', rotulo: 'Link do Google', max: 2000 },
+  link_tripadvisor: { foto: 'linkTripadvisor', rotulo: 'Link do TripAdvisor', max: 2000 },
+} as const satisfies Record<string, { foto: keyof FotoAvaliacao; rotulo: string; max: number }>
+
+const textoOuNada = (max: number) => z.string().max(max, `no máximo ${max} caracteres`).nullable().optional()
+const linkOuNada = z
+  .string()
+  .max(2000)
+  .refine((v) => v.trim() === '' || /^https?:\/\/\S+$/i.test(v.trim()), 'use um link completo (https://...)')
+  .nullable()
+  .optional()
+
+export const alterarAvaliacaoSchema = z.object({
+  versao: z.string().trim().min(6).max(64),
+  motivo: z.string().trim().min(3).max(300),
+  simular: z.boolean().default(true),
+  confirmar_avisos: z.boolean().default(false),
+  mudancas: z
+    .object({
+      saudacao_inicial: textoOuNada(2000),
+      prompt_feedback: textoOuNada(4000),
+      prompt_criterio: textoOuNada(4000),
+      resposta_final: textoOuNada(4000),
+      link_google: linkOuNada,
+      link_tripadvisor: linkOuNada,
+    })
+    .strict()
+    .refine((o) => Object.values(o).some((v) => v !== undefined), { message: 'Informe ao menos um campo' }),
+})
+export type EntradaAvaliacao = z.infer<typeof alterarAvaliacaoSchema>
+
+const semAcento = (t: string) =>
+  t
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+
+/**
+ * O critério diz que o link de avaliação pública não vai para quem deu nota
+ * baixa? (o texto sugerido diz: "Nunca envie o link de avaliação externa para
+ * detratores"). Sem isso, a IA pode pedir avaliação no Google a um cliente
+ * insatisfeito.
+ */
+export function criterioProtegeNotaBaixa(texto: string | null): boolean {
+  if (!texto) return false
+  return semAcento(texto)
+    .split(/[.\n;]+/)
+    .some(
+      (frase) =>
+        /\b(nunca|nao|jamais|so)\b/.test(frase) &&
+        /(link|google|tripadvisor|avaliacao (externa|publica))/.test(frase) &&
+        /(detrator|insatisfeit|nota baixa|notas baixas|negativ|0 a 6|1 a 6|abaixo de|ate 6|promotor)/.test(frase)
+    )
+}
+
+/** Avisos da alteração (não bloqueiam a prévia; gravar com aviso exige confirmar_avisos). */
+export function avisosDaAvaliacao(antes: FotoAvaliacao, depois: FotoAvaliacao): string[] {
+  const avisos: string[] = []
+  for (const { foto, rotulo } of Object.values(CAMPOS_AVALIACAO_MCP)) {
+    if (antes[foto] && !depois[foto]) avisos.push(`${rotulo} fica vazio: o fluxo da avaliação vai receber esse campo em branco.`)
+  }
+  if (depois.promptCriterio !== antes.promptCriterio && depois.promptCriterio && !criterioProtegeNotaBaixa(depois.promptCriterio)) {
+    avisos.push(
+      'O critério não diz que o link do Google/TripAdvisor NÃO vai para quem deu nota baixa (ex.: "Nunca envie o link de avaliação externa para detratores"). Sem isso, a IA pode pedir avaliação pública a um cliente insatisfeito.'
+    )
+  }
+  const host = (url: string | null) => {
+    try {
+      return url ? new URL(url).hostname.toLowerCase() : ''
+    } catch {
+      return ''
+    }
+  }
+  if (depois.linkGoogle && depois.linkGoogle !== antes.linkGoogle && !/(google\.|g\.page|goo\.gl)/.test(host(depois.linkGoogle))) {
+    avisos.push('O link do Google não parece ser do Google (confira se é o link de avaliação do perfil da casa).')
+  }
+  if (depois.linkTripadvisor && depois.linkTripadvisor !== antes.linkTripadvisor && !host(depois.linkTripadvisor).includes('tripadvisor')) {
+    avisos.push('O link do TripAdvisor não parece ser do TripAdvisor.')
+  }
+  return avisos
+}
+
+/** Configuração da avaliação para o MCP: os textos e links (com versão) e o resto só para leitura. */
+export async function verAvaliacao(companyId: string) {
+  const s = await prisma.reviewSettings.findUnique({ where: { companyId } })
+  const foto = fotoAvaliacao(s)
+  const conexao = s?.inboxId
+    ? await prisma.inbox.findFirst({ where: { id: s.inboxId, companyId }, select: { displayName: true, instanceName: true } })
+    : null
+  return {
+    versao: versaoDaAvaliacao(foto),
+    salva: !!s,
+    ...foto,
+    criterioProtegeNotaBaixa: criterioProtegeNotaBaixa(foto.promptCriterio),
+    /** Só leitura (mudam na plataforma). */
+    moduloLigado: s?.enabled ?? false,
+    horaDoEnvio: s?.dispatchHour ?? 9,
+    conexao: conexao ? conexao.displayName?.trim() || conexao.instanceName : null,
+    esperaSegundos: s?.agruparSegundos ?? 10,
+    resumoSemanal: s?.relatorioSemanal ?? false,
+    limites: Object.fromEntries(Object.entries(CAMPOS_AVALIACAO_MCP).map(([nome, c]) => [nome, c.max])),
+  }
+}
+
+/** Grava os textos e links se a configuração ainda está como foi lida, com a ConfigChange. */
+async function gravarAvaliacao(
+  companyId: string,
+  lido: ConfigDaAvaliacao | null,
+  antes: FotoAvaliacao,
+  depois: FotoAvaliacao,
+  acao: string,
+  motivo: string,
+  depoisDeGravar?: (tx: Prisma.TransactionClient, nova: { id: string }) => Promise<void>
+) {
+  const dados = {
+    greeting: depois.saudacao,
+    prompt1: depois.promptFeedback,
+    prompt2: depois.promptCriterio,
+    promptFinal: depois.respostaFinal,
+    googleUrl: depois.linkGoogle,
+    tripadvisorUrl: depois.linkTripadvisor,
+  }
+  return prisma.$transaction(async (tx) => {
+    if (lido) {
+      const n = await tx.reviewSettings.updateMany({ where: { id: lido.id, companyId, updatedAt: lido.updatedAt }, data: dados })
+      if (n.count === 0) throw new ErroConfig('A configuração da avaliação mudou enquanto a alteração era gravada. Leia de novo (ver_avaliacao).', 409)
+    } else {
+      // Primeira vez: nasce com o módulo desligado (ligar é do super-admin).
+      await tx.reviewSettings.create({ data: { companyId, ...dados } })
+    }
+    const nova = await tx.configChange.create({
+      data: { companyId, entity: 'avaliacao', action: acao, before: json(antes), after: json(depois), reason: motivo, origin: 'mcp' },
+    })
+    if (depoisDeGravar) await depoisDeGravar(tx, nova)
+    return nova
+  })
+}
+
+/** Muda só o que veio ("" ou null limpa). Mesmos limites da tela. */
+export async function alterarAvaliacao(
+  companyId: string,
+  e: EntradaAvaliacao
+): Promise<ResultadoAlteracao & { avisos: string[] }> {
+  const lido = await prisma.reviewSettings.findUnique({ where: { companyId } })
+  const antes = fotoAvaliacao(lido)
+  if (e.versao !== versaoDaAvaliacao(antes)) {
+    throw new ErroConfig('A configuração da avaliação mudou depois da sua leitura. Leia de novo (ver_avaliacao) e refaça.', 409)
+  }
+  const depois: FotoAvaliacao = { ...antes }
+  for (const [nome, valor] of Object.entries(e.mudancas)) {
+    if (valor === undefined) continue
+    const campo = CAMPOS_AVALIACAO_MCP[nome as keyof typeof CAMPOS_AVALIACAO_MCP].foto
+    // Como na tela: texto em branco vira vazio (null); link sem espaço nas pontas.
+    depois[campo] = valor === null || valor.trim() === '' ? null : campo.startsWith('link') ? valor.trim() : valor
+  }
+  if (iguais(antes, depois)) throw new ErroConfig('Os valores enviados são iguais aos atuais. Nada foi alterado.')
+  const avisos = avisosDaAvaliacao(antes, depois)
+  if (e.simular) return { simulado: true, entidade: 'avaliacao', acao: 'editar', id: null, antes: { ...antes }, depois: { ...depois }, avisos }
+  if (avisos.length && !e.confirmar_avisos) {
+    throw new ErroConfig(
+      `Nada foi gravado. Avisos: ${avisos.join(' | ')} Mostre os avisos ao André; se estiver certo assim, repita com confirmar_avisos=true.`
+    )
+  }
+  const mudanca = await gravarAvaliacao(companyId, lido, antes, depois, 'editar', e.motivo)
+  return {
+    simulado: false,
+    entidade: 'avaliacao',
+    acao: 'editar',
+    id: null,
+    antes: { ...antes },
+    depois: { ...depois },
+    alteracaoId: mudanca.id,
+    versao: versaoDaAvaliacao(depois),
+    avisos,
   }
 }
