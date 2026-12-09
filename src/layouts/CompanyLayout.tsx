@@ -412,9 +412,9 @@ export default function CompanyLayout({ children }: { children: ReactNode }) {
                     Hoje
                   </span>
                 </div>
-                <div className="grid grid-cols-3 gap-1">
+                <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
                   {unreadCount > 0 && (
-                    <Link href="/app/conversations" className="text-center group/stat rounded-lg py-1 hover:bg-sidebar-accent/40 transition-colors">
+                    <Link href="/app/conversations" className="group/stat -mx-1 rounded-lg px-1 py-1 text-left hover:bg-sidebar-accent/40 transition-colors">
                       <p className="text-xl font-bold text-sidebar-foreground leading-none group-hover/stat:text-sidebar-primary transition-colors tabular-nums">
                         {unreadCount > 99 ? '99+' : unreadCount}
                       </p>
@@ -422,7 +422,7 @@ export default function CompanyLayout({ children }: { children: ReactNode }) {
                     </Link>
                   )}
                   {pendingFollowUps > 0 && (
-                    <Link href="/app/follow-ups" className="text-center group/stat rounded-lg py-1 hover:bg-sidebar-accent/40 transition-colors">
+                    <Link href="/app/follow-ups" className="group/stat -mx-1 rounded-lg px-1 py-1 text-left hover:bg-sidebar-accent/40 transition-colors">
                       <p className="text-xl font-bold text-sidebar-foreground leading-none group-hover/stat:text-sidebar-primary transition-colors tabular-nums">
                         {pendingFollowUps}
                       </p>

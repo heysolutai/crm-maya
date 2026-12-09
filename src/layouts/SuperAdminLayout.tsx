@@ -86,7 +86,7 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
           ) : null
         }
       >
-        <p className={`truncate text-center text-[10.5px] tracking-wide ${TEXTO_FRACO_NA_FAIXA}`}>
+        <p className={`truncate text-[10.5px] tracking-wide ${TEXTO_FRACO_NA_FAIXA}`}>
           {carregandoMarca ? '\u00a0' : `${branding.systemName} · Management Console`}
         </p>
       </FaixaDaMarca>

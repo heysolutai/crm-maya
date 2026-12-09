@@ -19,7 +19,8 @@ interface Props {
 
 /**
  * Topo das barras laterais (v1.109): um cartão de cantos arredondados com a
- * logo centralizada e o brilho da cor da marca atrás dela.
+ * logo e o brilho da cor da marca atrás dela. v1.110: logo à esquerda, na
+ * mesma linha dos ícones da busca e do menu (um eixo só na barra inteira).
  *
  *   modo claro:  cartão branco com sombra suave e a logo em preto (a arte
  *                original), com o brilho bem leve;
@@ -37,14 +38,14 @@ export function FaixaDaMarca({ logoUrl, nome, carregando, acao, children, classN
           'dark:border-white/[0.07] dark:bg-gradient-to-br dark:from-[hsl(20_8%_22%)] dark:to-[hsl(20_8%_16%)] dark:shadow-none'
         )}
       >
-        {/* Brilho da cor da marca, centrado atrás da logo (bem leve no claro). */}
+        {/* Brilho da cor da marca, atrás da logo no canto (bem leve no claro). */}
         <div
           aria-hidden
-          className="pointer-events-none absolute -top-20 left-1/2 h-44 w-64 -translate-x-1/2 blur-md opacity-[0.36] dark:opacity-70"
+          className="pointer-events-none absolute -left-12 -top-20 h-44 w-64 blur-md opacity-[0.36] dark:opacity-70"
           style={{ background: 'radial-gradient(closest-side, hsl(var(--brand-primary) / 0.45), transparent)' }}
         />
-        {/* Logo centralizada; a ação (o X do celular) fica no canto, sem empurrar a logo. */}
-        <div className="relative flex min-h-6 items-center justify-center px-9">
+        {/* Logo à esquerda; a ação (o X do celular) fica no canto direito. */}
+        <div className="relative flex min-h-6 items-center justify-start pr-9">
           {logoUrl ? (
             // Preta no claro (a arte original); LogoDaMarca deixa branca no escuro.
             <LogoDaMarca src={logoUrl} alt={nome} altura="h-6" larguraMaxima="max-w-[160px]" />

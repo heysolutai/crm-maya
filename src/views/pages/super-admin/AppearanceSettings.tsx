@@ -404,7 +404,7 @@ export default function AppearanceSettings() {
                 // v1.109: como no topo das barras laterais.
                 <div className="w-64 overflow-hidden rounded-xl border bg-sidebar pb-3">
                   <FaixaDaMarca logoUrl={form.logoUrl} nome={form.systemName}>
-                    <p className={`truncate text-center text-[10.5px] tracking-wide ${TEXTO_FRACO_NA_FAIXA}`}>{form.systemName} · Management Console</p>
+                    <p className={`truncate text-[10.5px] tracking-wide ${TEXTO_FRACO_NA_FAIXA}`}>{form.systemName} · Management Console</p>
                   </FaixaDaMarca>
                 </div>
               ) : (
