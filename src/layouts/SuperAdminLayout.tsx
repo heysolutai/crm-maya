@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { useBranding } from '@/hooks/useBranding';
-import { FaixaDaMarca } from '@/components/branding/FaixaDaMarca';
+import { BOTAO_NA_FAIXA, FaixaDaMarca, TEXTO_FRACO_NA_FAIXA } from '@/components/branding/FaixaDaMarca';
 
 const navigation = [
   { name: 'Dashboard', href: '/super-admin/dashboard', icon: LayoutDashboard },
@@ -68,7 +68,7 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
 
   const sidebarContent = (
     <>
-      {/* Topo: Faixa noturna (v1.108), a mesma das barras dos restaurantes. */}
+      {/* Topo (v1.109): o mesmo cartão das barras dos restaurantes. */}
       <FaixaDaMarca
         logoUrl={branding.logoUrl}
         nome={branding.systemName}
@@ -78,7 +78,7 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 rounded-xl text-white/80 hover:bg-white/10 hover:text-white"
+              className={`h-8 w-8 rounded-xl ${BOTAO_NA_FAIXA}`}
               onClick={() => setSidebarOpen(false)}
             >
               <X className="h-4 w-4" />
@@ -86,7 +86,7 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
           ) : null
         }
       >
-        <p className="truncate text-[10.5px] tracking-wide text-white/55">
+        <p className={`truncate text-center text-[10.5px] tracking-wide ${TEXTO_FRACO_NA_FAIXA}`}>
           {carregandoMarca ? '\u00a0' : `${branding.systemName} · Management Console`}
         </p>
       </FaixaDaMarca>

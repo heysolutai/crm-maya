@@ -84,7 +84,14 @@ import { PushNotificationsToggle } from '@/components/PushNotificationsToggle';
 import { PwaInstallPrompt } from '@/components/PwaInstallPrompt';
 import { cn } from '@/lib/utils';
 import { useBranding } from '@/hooks/useBranding';
-import { BORDA_NA_FAIXA, FaixaDaMarca } from '@/components/branding/FaixaDaMarca';
+import {
+  BORDA_NA_FAIXA,
+  BOTAO_NA_FAIXA,
+  CARTAO_NA_FAIXA,
+  FaixaDaMarca,
+  TEXTO_FRACO_NA_FAIXA,
+  TEXTO_NA_FAIXA,
+} from '@/components/branding/FaixaDaMarca';
 import { apiFetch } from '@/lib/api/client';
 import { useQuery } from '@tanstack/react-query';
 
@@ -328,9 +335,9 @@ export default function CompanyLayout({ children }: { children: ReactNode }) {
             ? `fixed inset-y-0 left-0 z-50 w-64 transform transition-transform duration-200 ease-in-out ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`
             : 'w-64'
         )}>
-          {/* ── Topo: Faixa noturna (v1.108) — logo em branco e a casa dentro do painel ── */}
+          {/* ── Topo (v1.109): cartão arredondado com a logo centralizada e a casa dentro ── */}
           <FaixaDaMarca logoUrl={branding.logoUrl} nome={branding.systemName} carregando={carregandoMarca}>
-            <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.06] p-2.5 backdrop-blur-sm">
+            <div className={cn('flex items-center gap-2.5 p-2.5 backdrop-blur-sm', CARTAO_NA_FAIXA)}>
               <div className="relative shrink-0">
                 {branding.faviconUrl ? (
                   <Image src={branding.faviconUrl} alt="" width={36} height={36} className="h-9 w-9 rounded-[10px] bg-white object-contain p-1" />
@@ -347,7 +354,7 @@ export default function CompanyLayout({ children }: { children: ReactNode }) {
                   </div>
                 ) : (
                   // Espaco neutro enquanto o nome carrega (sem letra piscando).
-                  <div className="h-9 w-9 rounded-[10px] bg-white/10" aria-hidden />
+                  <div className="h-9 w-9 rounded-[10px] bg-sidebar-accent dark:bg-white/10" aria-hidden />
                 )}
                 <span className={cn(
                   'absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2',
@@ -358,10 +365,10 @@ export default function CompanyLayout({ children }: { children: ReactNode }) {
                 )} />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-[13px] font-semibold text-white truncate tracking-tight">
+                <p className={cn('text-[13px] font-semibold truncate tracking-tight', TEXTO_NA_FAIXA)}>
                   {effectiveCompanyName || '\u00a0'}
                 </p>
-                <p className="text-[10.5px] text-white/55 truncate mt-0.5">
+                <p className={cn('text-[10.5px] truncate mt-0.5', TEXTO_FRACO_NA_FAIXA)}>
                   {whatsAppStatus === 'connected' ? '● WhatsApp conectado' :
                    whatsAppStatus === 'connecting' ? '● Conectando...' :
                    whatsAppStatus === 'no_instance' ? '○ Não configurado' :
@@ -372,7 +379,7 @@ export default function CompanyLayout({ children }: { children: ReactNode }) {
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8 shrink-0 text-white/80 hover:bg-white/10 hover:text-white"
+                  className={cn('h-8 w-8 shrink-0', BOTAO_NA_FAIXA)}
                   onClick={() => setSidebarOpen(false)}
                 >
                   <X className="h-4 w-4" />
