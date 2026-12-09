@@ -18,7 +18,7 @@ import { perfilDoAgente } from '@/lib/agentProfile';
 import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 import { AvisoDeDataNoTexto } from '@/components/agenda/AvisoDeDataNoTexto';
 import type { TipoNegocio } from '@/lib/tipoNegocio';
-import { GuiaSDR } from '@/components/agente-ia/GuiaSDR';
+import { ComercialAgentConfig } from '@/components/ai/ComercialAgentConfig';
 import {
   TONES,
   VERBOSITY,
@@ -120,7 +120,7 @@ function CampoTexto({
 }
 
 export function SimpleAgentConfig({ companyId, agentId, onDirtyChange, tipo: tipoInformado }: Props) {
-  const { configurations, isLoading, updateConfiguration, updateConfigurationAsync, isUpdating } = useAIConfigurations(
+  const { configurations, isLoading, updateConfiguration, isUpdating } = useAIConfigurations(
     agentId ? { companyId, agentId } : companyId
   );
   // Comercial (SDR): sem o formulário de restaurante; o texto é o prompt avançado.
@@ -146,8 +146,9 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange, tipo: tip
   const [form, setForm, alterado] = useSyncedDraft<SimpleForm>(server);
 
   useEffect(() => {
-    onDirtyChange?.(alterado);
-  }, [alterado, onDirtyChange]);
+    // Comercial: quem avisa é a tela dele (ComercialAgentConfig).
+    if (!comercial) onDirtyChange?.(alterado);
+  }, [alterado, onDirtyChange, comercial]);
 
   const set = (patch: Partial<SimpleForm>) => setForm((p) => ({ ...p, ...patch }));
 
@@ -198,38 +199,9 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange, tipo: tip
     );
   }
 
+  // v1.111: o Comercial tem a tela própria (modo simples com campos de SDR + prompt avançado).
   if (comercial) {
-    return (
-      <div className="space-y-4">
-        <Alert>
-          <Info className="h-4 w-4" />
-          <AlertDescription>
-            Empresa Comercial: aqui você escreve o texto da IA (quem ela é, a oferta, o jeito de conversar, de qualificar e de
-            responder objeções). O sistema soma sozinho as regras do WhatsApp, o roteiro de qualificação e encaminhamento (CRM ›
-            Oportunidades › &quot;Qualificação e especialistas&quot;) e a data de hoje.
-          </AlertDescription>
-        </Alert>
-        {existingConfig ? (
-          <>
-            <GuiaSDR
-              textoAtual={existingConfig.prompts.prompt_completo ?? ''}
-              salvando={isUpdating}
-              onUsar={async (texto) => {
-                await updateConfigurationAsync({ id: existingConfig.id, updates: { prompts: { prompt_completo: texto } } });
-              }}
-            />
-            <AIPromptsEditor
-              key={`${existingConfig.id}:${existingConfig.updated_at}`}
-              companyId={companyId}
-              agentId={agentId}
-              comercial={comercial}
-              variant="simple"
-              showVariablesCard
-            />
-          </>
-        ) : null}
-      </div>
-    );
+    return <ComercialAgentConfig companyId={companyId} agentId={agentId} onDirtyChange={onDirtyChange} />;
   }
 
   // Texto escrito no prompt avançado (ou pelo suporte) abre no avançado; o

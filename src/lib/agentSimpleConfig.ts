@@ -321,7 +321,7 @@ export function buildPromptCompleto(s: SimpleForm, versao: VersaoDoTexto = 'atua
  * "Primeira resposta" quem decide no Maestro e o sistema (linha no Contexto),
  * nao a memoria do modelo: assim ela nao se repete.
  */
-function instrucaoDaSaudacao(saudacao: string): string {
+export function instrucaoDaSaudacao(saudacao: string): string {
   const temResposta = saudacao.includes('{resposta}')
   return [
     'Na sua primeira resposta da conversa, use a saudação abaixo do jeito que está escrita, sem resumir nem reescrever.',

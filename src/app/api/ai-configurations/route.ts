@@ -44,6 +44,10 @@ function normalizePrompts(raw: any): Record<string, unknown> {
   if (p.simple && typeof p.simple === 'object') {
     out.simple = p.simple
   }
+  // v1.111: formulario do modo simples do Comercial (so existe em empresa Comercial).
+  if (p.simple_comercial && typeof p.simple_comercial === 'object') {
+    out.simple_comercial = p.simple_comercial
+  }
   return out
 }
 

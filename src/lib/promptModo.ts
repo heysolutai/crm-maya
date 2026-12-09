@@ -1,4 +1,5 @@
 import { normalizeSimpleForm, textoDoFormulario } from './agentSimpleConfig'
+import { normalizarFormComercial, textoDoFormularioComercial } from './agentComercialConfig'
 import { consolidatePrompt } from './promptConsolidation'
 
 /**
@@ -21,15 +22,30 @@ function limpar(texto: string): string {
   return texto.replace(/\r\n/g, '\n').trim()
 }
 
+/** Qual formulario do modo simples gerou o texto (null = escrito a mao). */
+export type FormularioDoPrompt = 'restaurante' | 'comercial'
+
 /**
- * O texto e exatamente o que o formulario do modo simples (gravado em
- * `prompts.simple`) gera? Vale a versao atual do texto fixo ou a anterior
- * (agentes salvos antes da troca continuam no modo simples).
+ * Qual formulario gerou exatamente este texto: o do restaurante
+ * (`prompts.simple`, versao atual do texto fixo ou a anterior) ou, desde a
+ * v1.111, o do Comercial (`prompts.simple_comercial`). null = texto livre.
  */
+export function formularioQueGerou(prompts: unknown, texto: string): FormularioDoPrompt | null {
+  const p = comoRecord(prompts)
+  if (p.simple && typeof p.simple === 'object' && textoDoFormulario(normalizeSimpleForm(p.simple), texto)) return 'restaurante'
+  if (
+    p.simple_comercial &&
+    typeof p.simple_comercial === 'object' &&
+    textoDoFormularioComercial(normalizarFormComercial(p.simple_comercial), texto)
+  ) {
+    return 'comercial'
+  }
+  return null
+}
+
+/** O texto e exatamente o que um formulario do modo simples gera? */
 export function geradoPeloModoSimples(prompts: unknown, texto: string): boolean {
-  const simple = comoRecord(prompts).simple
-  if (!simple || typeof simple !== 'object') return false
-  return textoDoFormulario(normalizeSimpleForm(simple), texto)
+  return formularioQueGerou(prompts, texto) !== null
 }
 
 export function modoDoPrompt(prompts: unknown): ModoPrompt {

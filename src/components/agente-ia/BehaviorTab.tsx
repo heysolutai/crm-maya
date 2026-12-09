@@ -121,9 +121,9 @@ export function BehaviorTab({ companyId, agentId, showTechnical, onDirtyChange }
       response_delay_seconds: draft.digitacao,
       use_emojis: draft.emojis,
       max_messages_before_transfer: maxNumero,
-      ...(showTechnical
-        ? { temperature: draft.criatividade, audio_response_percentage: draft.audio }
-        : {}),
+      // v1.111: criatividade e áudio são ajustes do administrador (antes, só com a permissão técnica).
+      temperature: draft.criatividade,
+      audio_response_percentage: draft.audio,
     };
 
     const updates: Partial<AIConfiguration> = { behavior_settings };
@@ -235,7 +235,52 @@ export function BehaviorTab({ companyId, agentId, showTechnical, onDirtyChange }
             </p>
           </div>
 
-          {showTechnical && (
+          {/* v1.111: ajustes do administrador (sempre liberados). */}
+          <div className="space-y-5 border-t pt-5">
+            <div>
+              <h3 className="text-sm font-semibold">Ajustes da IA</h3>
+              <p className="mt-0.5 text-xs text-muted-foreground">Quanto a IA varia nas respostas e quantas vão em áudio.</p>
+            </div>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor="comportamento-criatividade">Criatividade da IA</Label>
+                <span className="shrink-0 text-sm font-medium tabular-nums">{draft.criatividade.toFixed(2)}</span>
+              </div>
+              <Slider
+                id="comportamento-criatividade"
+                min={0.01}
+                max={1}
+                step={0.01}
+                value={[draft.criatividade]}
+                onValueChange={([v]) => set({ criatividade: v })}
+              />
+              <div className="flex justify-between text-xs text-muted-foreground">
+                <span>Mais direta</span>
+                <span>Mais criativa</span>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor="comportamento-audio">Respostas em áudio</Label>
+                <span className="shrink-0 text-sm font-medium tabular-nums">{Math.round(draft.audio * 100)}%</span>
+              </div>
+              <Slider
+                id="comportamento-audio"
+                min={0}
+                max={1}
+                step={0.1}
+                value={[draft.audio]}
+                onValueChange={([v]) => set({ audio: v })}
+              />
+              <div className="flex justify-between text-xs text-muted-foreground">
+                <span>Só texto</span>
+                <span>Só áudio</span>
+              </div>
+            </div>
+          </div>
+
+          {showTechnical && (isSuperAdmin || draft.motor === 'n8n') && (
             <div className="space-y-5 rounded-lg border border-dashed p-4">
               <div>
                 <h3 className="flex items-center gap-2 text-sm font-semibold">
@@ -243,7 +288,7 @@ export function BehaviorTab({ companyId, agentId, showTechnical, onDirtyChange }
                   Configurações técnicas (suporte)
                 </h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Normalmente só o suporte mexe aqui.
+                  Normalmente só o suporte mexe aqui (quem responde e o endereço do n8n).
                 </p>
               </div>
 
@@ -296,43 +341,6 @@ export function BehaviorTab({ companyId, agentId, showTechnical, onDirtyChange }
                 </div>
               )}
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-3">
-                  <Label htmlFor="comportamento-criatividade">Criatividade da IA</Label>
-                  <span className="shrink-0 text-sm font-medium tabular-nums">{draft.criatividade.toFixed(2)}</span>
-                </div>
-                <Slider
-                  id="comportamento-criatividade"
-                  min={0.01}
-                  max={1}
-                  step={0.01}
-                  value={[draft.criatividade]}
-                  onValueChange={([v]) => set({ criatividade: v })}
-                />
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>Mais direta</span>
-                  <span>Mais criativa</span>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-3">
-                  <Label htmlFor="comportamento-audio">Respostas em áudio</Label>
-                  <span className="shrink-0 text-sm font-medium tabular-nums">{Math.round(draft.audio * 100)}%</span>
-                </div>
-                <Slider
-                  id="comportamento-audio"
-                  min={0}
-                  max={1}
-                  step={0.1}
-                  value={[draft.audio]}
-                  onValueChange={([v]) => set({ audio: v })}
-                />
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>Só texto</span>
-                  <span>Só áudio</span>
-                </div>
-              </div>
             </div>
           )}
 

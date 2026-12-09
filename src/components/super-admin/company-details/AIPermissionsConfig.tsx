@@ -19,7 +19,7 @@ const AI_FEATURES = [
   { key: 'faq', label: 'Perguntas e respostas', description: 'Aba Perguntas e respostas: gerenciar perguntas frequentes e base de conhecimento' },
   { key: 'integrations', label: 'Provedores de IA (chaves)', description: 'Agente de IA › Provedores: chaves de API e modelo dos provedores de IA (OpenAI, etc.)' },
   { key: 'api_keys', label: 'API Keys do Restaurante', description: 'Gerenciar chaves de API para integração externa' },
-  { key: 'settings', label: 'Configurações técnicas da IA', description: 'Agente de IA › Comportamento: bloco de configurações técnicas (criatividade, áudio, webhook do n8n)' },
+  { key: 'settings', label: 'Configurações técnicas da IA', description: 'Agente de IA › Comportamento: bloco técnico (endereço do webhook do n8n). Criatividade e áudio ficam sempre liberados para o administrador.' },
   // "Testar a IA" nao tem chave: fica sempre liberado pro administrador do restaurante.
 ] as const;
 

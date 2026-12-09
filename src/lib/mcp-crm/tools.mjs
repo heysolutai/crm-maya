@@ -111,7 +111,7 @@ MÓDULO DE AVALIAÇÃO (pós-visita)
 
 EMPRESA DO TIPO COMERCIAL (SDR)
 - ver_agente e listar_agentes mostram o tipo de negócio. Tudo o que está acima sobre Reserve Maya, cardápio e Agenda da casa vale só para restaurante: no Comercial a Agenda não existe (as ferramentas de agenda são recusadas).
-- Prompt: só o texto livre (alterar_prompt; prompt_novo para o primeiro texto). alterar_campos é recusado. O prompt cuida de quem a IA é e do que ela oferece (persona, oferta, argumentos, objeções); tom, tamanho, postura e insistência ficam na Personalidade; quando registrar, qualificar, encaminhar e transferir o sistema escreve sozinho no roteiro.
+- Prompt: como no restaurante, modo simples ou avançado (ver_agente mostra qual está em uso; o modo só se troca na plataforma). Modo simples: alterar_campos com os campos do Comercial (nome_ia, nome_empresa, saudacao_inicial, oferta, sobre_a_empresa, como_qualificar, objecoes, links, limitacoes, instrucoes_extras). Modo avançado: o texto livre (alterar_prompt; prompt_novo para o primeiro texto). O prompt cuida de quem a IA é e do que a empresa oferece; tom, tamanho, postura e insistência ficam na Personalidade; quando registrar, qualificar, encaminhar e transferir o sistema escreve sozinho no roteiro.
 - Qualificação (ver_qualificacao / alterar_qualificacao): quando o lead vira oportunidade (e o que não conta), as perguntas de qualificação (obrigatórias travam o encaminhamento) e quando ele está fora do perfil, com a mensagem de despedida.
 - Especialistas: regras do funil "eventos", que no Comercial se chama Oportunidades (quem recebe o lead qualificado; dados_a_coletar são os dados para o especialista, pedidos só depois da qualificação). O funil "atendimento" é o atendimento humano (pedido de atendente, cliente atual, outros assuntos).
 - Etapas das Oportunidades: Em qualificação (IA) → Encaminhado (a IA entrega, o especialista assume) → Em contato (automático na 1ª resposta) → Proposta enviada → Ganho / Perdido (especialista). Fora do perfil: a IA ou a equipe.
@@ -719,11 +719,13 @@ registrar(
         : null,
     ].filter(Boolean);
 
-    if (p.negocio === 'comercial') {
+    if (p.negocio === 'comercial' && p.modo !== 'simples') {
       return texto(
         `${cabecalho.join('\n')}\n\n` +
-          'Empresa Comercial (SDR): o prompt é só o texto livre (ver_prompt / alterar_prompt); os campos do modo ' +
-          'simples não valem. Quando qualificar e encaminhar: ver_qualificacao e listar_regras (funil Oportunidades). ' +
+          (p.modo === 'avancado'
+            ? 'Empresa Comercial (SDR) no modo avançado: o texto livre está em ver_prompt (alterar_prompt). Os campos do modo simples não valem enquanto o avançado estiver em uso. '
+            : 'Empresa Comercial (SDR) sem texto salvo: escreva o primeiro com alterar_prompt (prompt_novo) ou peça para preencher o modo simples na plataforma. ') +
+          'Quando qualificar e encaminhar: ver_qualificacao e listar_regras (funil Oportunidades). Jeito de falar: ver_personalidade. ' +
           'Antes de escrever, veja ver_o_que_a_ia_recebe para não repetir o que o sistema já manda.'
       );
     }
@@ -1017,8 +1019,8 @@ registrar(
     title: 'Alterar campos do modo simples',
     description:
       'ALTERA o prompt de um agente no MODO SIMPLES, campo a campo (o texto da IA é gerado de ' +
-      'novo, igual quando se salva pela plataforma). Só para restaurante: empresa Comercial é ' +
-      'recusada (use alterar_prompt). Só funciona com o modo simples em uso ' +
+      'novo, igual quando se salva pela plataforma). Restaurante e Comercial têm campos próprios ' +
+      '(ver_agente lista os do agente; o campo do outro tipo é recusado). Só funciona com o modo simples em uso ' +
       '(ver_agente); no avançado use alterar_prompt. Mande só os campos que mudam. Sem ' +
       'aplicar=true devolve a prévia (antes → depois) e nada é gravado. Em restaurante Reserve ' +
       'Maya, horario_funcionamento e horarios_reserva ficam bloqueados (vêm só do sistema de ' +
@@ -1050,8 +1052,14 @@ registrar(
           links: z.string().optional().describe('Um por linha: "Cardápio: https://...".'),
           limitacoes: z.string().optional().describe('O que a IA nunca diz nem faz, um por linha. Vale acima do resto do texto.'),
           instrucoes_extras: z.string().optional().describe('Regras ou exceções que não cabem nos outros campos.'),
+          nome_empresa: z.string().optional().describe('Só Comercial: como o cliente conhece a empresa.'),
+          oferta: z.string().optional().describe('Só Comercial: o que a empresa vende e para quem, em uma ou duas linhas.'),
+          sobre_a_empresa: z.string().optional().describe('Só Comercial: o essencial e o diferencial. Preços e regras vão na base de conhecimento.'),
+          como_qualificar: z.string().optional()
+            .describe('Só Comercial: a ordem e o jeito de perguntar. As obrigatórias ficam em alterar_qualificacao.'),
+          objecoes: z.string().optional().describe('Só Comercial: as objeções que mais aparecem e como responder, uma por linha.'),
         })
-        .describe('Só os campos que mudam. "" limpa o campo.'),
+        .describe('Só os campos que mudam. "" limpa o campo. nome_restaurante, endereco, horarios, precos e sobre_a_casa são só do restaurante.'),
       aplicar: APLICAR,
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },

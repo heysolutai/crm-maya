@@ -10,8 +10,9 @@ import {
   type NivelRaciocinio,
 } from '@/lib/aiConfig'
 import { buildPromptCompleto, normalizeSimpleForm } from '@/lib/agentSimpleConfig'
+import { buildPromptComercial, normalizarFormComercial } from '@/lib/agentComercialConfig'
 import { consolidatePrompt } from '@/lib/promptConsolidation'
-import { geradoPeloModoSimples } from '@/lib/promptModo'
+import { formularioQueGerou } from '@/lib/promptModo'
 import { lerPersonalidade, type Personalidade } from '@/lib/personalidade'
 
 /**
@@ -102,7 +103,11 @@ export function resolverRaciocinio(modelo: string, escolhido: unknown): NivelRac
 export function textoDoAgente(prompts: unknown): string {
   const p = comoRecord(prompts)
   const salvo = consolidatePrompt(p)
-  if (salvo.trim() && geradoPeloModoSimples(p, salvo)) return buildPromptCompleto(normalizeSimpleForm(p.simple))
+  if (!salvo.trim()) return salvo
+  // v1.111: dois formularios (restaurante e Comercial); cada um remonta o proprio texto.
+  const formulario = formularioQueGerou(p, salvo)
+  if (formulario === 'restaurante') return buildPromptCompleto(normalizeSimpleForm(p.simple))
+  if (formulario === 'comercial') return buildPromptComercial(normalizarFormComercial(p.simple_comercial))
   return salvo
 }
 

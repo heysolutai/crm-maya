@@ -17,7 +17,14 @@ import {
 import { idDoReserveMaya, PERFIS, type PerfilAgente } from '@/lib/agentProfile'
 import { consolidatePrompt } from '@/lib/promptConsolidation'
 import { historicoComTroca, lerHistorico, marcaDoPrompt, MAX_VERSOES } from '@/lib/promptHistorico'
-import { modoDoPrompt, type ModoPrompt } from '@/lib/promptModo'
+import { formularioQueGerou, modoDoPrompt, type ModoPrompt } from '@/lib/promptModo'
+import {
+  buildPromptComercial,
+  CAMPOS_COMERCIAL,
+  CAMPOS_MCP_COMERCIAL,
+  normalizarFormComercial,
+  type FormComercial,
+} from '@/lib/agentComercialConfig'
 import { numerosDoTeste } from '@/lib/ai/so-um-numero'
 import { buildCapabilitiesPrompt, listCompanyTools } from '@/lib/ai-tools/registry'
 import { lerConfigMaestro } from '@/lib/maestro/config'
@@ -62,6 +69,12 @@ function schemaDosCampos() {
       const info = CAMPOS_TEXTO[campo]
       formato[nome] = z.string().max(info.max, `${info.rotulo}: no máximo ${info.max} caracteres`).optional()
     }
+  }
+  // v1.111: campos do modo simples do Comercial (a rota confere qual vale pelo tipo da empresa).
+  for (const { nome, campo } of CAMPOS_MCP_COMERCIAL) {
+    if (formato[nome]) continue
+    const info = CAMPOS_COMERCIAL[campo]
+    formato[nome] = z.string().max(info.max, `${info.rotulo}: no máximo ${info.max} caracteres`).optional()
   }
   return z
     .object(formato)
@@ -218,6 +231,25 @@ function camposDoAgente(prompts: Record<string, unknown>, tipo: PerfilAgente, mo
   })
 }
 
+/** v1.111: campos do modo simples do Comercial, no mesmo formato (o Hermes lê igual). */
+function camposComercial(prompts: Record<string, unknown>) {
+  const form = normalizarFormComercial(prompts.simple_comercial)
+  return CAMPOS_MCP_COMERCIAL.map(({ nome, campo }) => {
+    const info = CAMPOS_COMERCIAL[campo]
+    return {
+      nome,
+      rotulo: info.rotulo,
+      paraQueServe: info.paraQueServe,
+      max: info.max,
+      exemplo: info.exemplo,
+      valor: form[campo],
+      fonte: 'prompt' as const,
+      nota: null,
+      bloqueado: false,
+    }
+  })
+}
+
 export async function GET(req: NextRequest) {
   try {
     const { companyId } = await authenticate(req)
@@ -298,7 +330,7 @@ export async function GET(req: NextRequest) {
       temperatura: config.temperatura,
       // O texto que a IA recebe: no modo simples, montado pelos campos com o texto fixo atual.
       prompt: config.promptBase,
-      campos: camposDoAgente(prompts, tipo, agente.engine),
+      campos: negocioDaEmpresa === 'comercial' ? camposComercial(prompts) : camposDoAgente(prompts, tipo, agente.engine),
       historico: historico.map((v, i) => ({
         numero: i + 1,
         trocadoEm: v.trocadoEm,
@@ -328,17 +360,20 @@ function ocorrencias(texto: string, trecho: string): number[] {
 const SEM_MODO =
   'Este agente ainda não tem prompt salvo. O modo (simples ou avançado) é escolhido só na plataforma: salve uma vez pela aba Prompt e depois altere por aqui.'
 
-const COMERCIAL_SEM_CAMPOS =
-  'Empresa Comercial usa o prompt avançado: use alterar_prompt (trocar+por, ou prompt_novo para o primeiro texto). O modo simples é só para restaurante.'
+/** Campos que só existem num dos dois formulários (o nome do MCP diz de qual é). */
+const NOMES_RESTAURANTE = new Set(CAMPOS_MCP.map((c) => c.nome))
+const NOMES_COMERCIAL = new Set(CAMPOS_MCP_COMERCIAL.map((c) => c.nome))
 
 /**
- * Comercial: so existe o texto livre. Vale em qualquer modo (o modo simples
- * nao aparece na tela do Comercial); sem texto salvo, so prompt_novo.
+ * Comercial: sem texto salvo, o primeiro vem por prompt_novo (texto livre).
+ * Desde a v1.111 há o modo simples também no Comercial: nele, o texto só muda
+ * pelos campos (alterar_campos), como no restaurante.
  */
 function formatoRecusadoComercial(modo: ModoPrompt, d: { trocar?: string }): string | null {
   if (modo === 'nenhum' && d.trocar !== undefined) {
     return 'Este agente ainda não tem texto: escreva o primeiro com prompt_novo.'
   }
+  if (modo === 'simples') return formatoRecusado(modo, 'texto')
   return null
 }
 
@@ -394,12 +429,47 @@ export async function PATCH(req: NextRequest) {
     let novo: string
     /** Formulario novo do modo simples (so quando a alteracao mexe nos campos). */
     let novoSimple: SimpleForm | null = null
+    /** v1.111: idem, do Comercial. */
+    let novoSimpleComercial: FormComercial | null = null
     const mudancas: Mudanca[] = []
 
-    if (d.campos !== undefined) {
-      if (negocio === 'comercial') return NextResponse.json({ error: COMERCIAL_SEM_CAMPOS }, { status: 409 })
+    if (d.campos !== undefined && negocio === 'comercial') {
+      // v1.111: modo simples do Comercial.
       const recusa = formatoRecusado(modo, 'campos')
       if (recusa) return NextResponse.json({ error: recusa }, { status: 409 })
+      const enviados = d.campos as Record<string, string | undefined>
+      const deFora = Object.keys(enviados).filter((n) => enviados[n] !== undefined && !NOMES_COMERCIAL.has(n))
+      if (deFora.length) {
+        return NextResponse.json(
+          {
+            error: `${deFora.join(', ')}: não existe no modo simples do Comercial. Campos: ${CAMPOS_MCP_COMERCIAL.map((c) => c.nome).join(', ')}. Jeito de falar: alterar_personalidade.`,
+          },
+          { status: 400 }
+        )
+      }
+      const antes = normalizarFormComercial(prompts.simple_comercial)
+      const depois: FormComercial = { ...antes }
+      for (const { nome, campo } of CAMPOS_MCP_COMERCIAL) {
+        const valor = enviados[nome]
+        if (valor === undefined) continue
+        depois[campo] = valor
+        if (valor !== antes[campo]) {
+          mudancas.push({ campo: nome, rotulo: CAMPOS_COMERCIAL[campo].rotulo, antes: antes[campo], depois: valor })
+        }
+      }
+      if (mudancas.length === 0) {
+        return NextResponse.json({ error: 'Os valores enviados são iguais aos atuais. Nada foi alterado.' }, { status: 400 })
+      }
+      novoSimpleComercial = depois
+      novo = buildPromptComercial(depois)
+    } else if (d.campos !== undefined) {
+      const recusa = formatoRecusado(modo, 'campos')
+      if (recusa) return NextResponse.json({ error: recusa }, { status: 409 })
+      const enviados = d.campos as Record<string, string | undefined>
+      const doComercial = Object.keys(enviados).filter((n) => enviados[n] !== undefined && !NOMES_RESTAURANTE.has(n))
+      if (doComercial.length) {
+        return NextResponse.json({ error: `${doComercial.join(', ')}: campo do modo simples do Comercial; não existe no restaurante.` }, { status: 400 })
+      }
 
       const tipo = tipoDe(agente)
       const antes = normalizeSimpleForm(prompts.simple)
@@ -441,8 +511,20 @@ export async function PATCH(req: NextRequest) {
       if (modo === 'nenhum') return NextResponse.json({ error: SEM_MODO }, { status: 409 })
       const versao = lerHistorico(prompts)[d.restaurar - 1]
       if (!versao) return NextResponse.json({ error: `Nao existe a versao anterior ${d.restaurar}.` }, { status: 404 })
-      // Comercial nao tem modo simples na tela: a versao volta como texto livre.
-      if (modo === 'simples' && negocio !== 'comercial') {
+      const doFormulario = modo === 'simples' ? formularioQueGerou(prompts, atual) : null
+      if (doFormulario === 'comercial') {
+        // v1.111: volta os campos do Comercial junto; o agente continua no modo simples.
+        if (!versao.simple_comercial) {
+          return NextResponse.json(
+            {
+              error: `A versão anterior ${d.restaurar} foi escrita como texto livre (modo avançado). Voltar para ela tiraria o agente do modo simples: se for isso mesmo, faça pela plataforma.`,
+            },
+            { status: 409 }
+          )
+        }
+        novoSimpleComercial = normalizarFormComercial(versao.simple_comercial)
+        novo = buildPromptComercial(novoSimpleComercial)
+      } else if (doFormulario === 'restaurante') {
         // Volta os campos junto: o agente continua no modo simples.
         if (!versao.simple) {
           return NextResponse.json(
@@ -495,7 +577,7 @@ export async function PATCH(req: NextRequest) {
     if (novo.length > MAX_PROMPT) {
       return NextResponse.json({ error: `O prompt passaria de ${MAX_PROMPT} caracteres. Nada foi alterado.` }, { status: 400 })
     }
-    if (novo.trim() === atual.trim() && !novoSimple) {
+    if (novo.trim() === atual.trim() && !novoSimple && !novoSimpleComercial) {
       return NextResponse.json({ error: 'O texto novo e igual ao atual. Nada foi alterado.' }, { status: 400 })
     }
 
@@ -530,6 +612,7 @@ export async function PATCH(req: NextRequest) {
         prompts: {
           ...prompts,
           ...(novoSimple ? { simple: novoSimple } : {}),
+          ...(novoSimpleComercial ? { simple_comercial: novoSimpleComercial } : {}),
           prompt_completo: novo,
           historico,
         } as unknown as Prisma.InputJsonValue,
