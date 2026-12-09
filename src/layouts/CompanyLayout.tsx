@@ -84,7 +84,7 @@ import { PushNotificationsToggle } from '@/components/PushNotificationsToggle';
 import { PwaInstallPrompt } from '@/components/PwaInstallPrompt';
 import { cn } from '@/lib/utils';
 import { useBranding } from '@/hooks/useBranding';
-import { LogoDaMarca } from '@/components/branding/LogoDaMarca';
+import { BORDA_NA_FAIXA, FaixaDaMarca } from '@/components/branding/FaixaDaMarca';
 import { apiFetch } from '@/lib/api/client';
 import { useQuery } from '@tanstack/react-query';
 
@@ -328,44 +328,40 @@ export default function CompanyLayout({ children }: { children: ReactNode }) {
             ? `fixed inset-y-0 left-0 z-50 w-64 transform transition-transform duration-200 ease-in-out ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`
             : 'w-64'
         )}>
-          {/* ── Company Header (card) ── */}
-          <div
-            className="px-3"
-            style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
-          >
-            {/* v1.107: a logo do sistema inteira, na proporcao dela (era espremida no quadradinho do cartao). */}
-            {(branding.logoUrl || carregandoMarca) && (
-              <div className="flex h-5 items-center px-1 mb-3">
-                {branding.logoUrl && <LogoDaMarca src={branding.logoUrl} alt={branding.systemName} altura="h-5" larguraMaxima="max-w-[160px]" />}
-              </div>
-            )}
-            <div className="flex items-center gap-3 rounded-xl border border-sidebar-border/60 bg-sidebar-accent/30 px-3 py-3 backdrop-blur-sm">
+          {/* ── Topo: Faixa noturna (v1.108) — logo em branco e a casa dentro do painel ── */}
+          <FaixaDaMarca logoUrl={branding.logoUrl} nome={branding.systemName} carregando={carregandoMarca}>
+            <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.06] p-2.5 backdrop-blur-sm">
               <div className="relative shrink-0">
                 {branding.faviconUrl ? (
-                  <Image src={branding.faviconUrl} alt="" width={36} height={36} className="h-9 w-9 rounded-xl object-contain" />
+                  <Image src={branding.faviconUrl} alt="" width={36} height={36} className="h-9 w-9 rounded-[10px] bg-white object-contain p-1" />
                 ) : inicialDaCasa(effectiveCompanyName) ? (
                   <div
-                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-sm font-semibold text-primary"
+                    className="flex h-9 w-9 items-center justify-center rounded-[10px] text-sm font-bold text-white"
+                    style={{
+                      background: 'linear-gradient(135deg, hsl(var(--brand-primary)), hsl(var(--brand-deep)))',
+                      boxShadow: '0 4px 14px -4px hsl(var(--brand-primary) / 0.7)',
+                    }}
                     aria-hidden
                   >
                     {inicialDaCasa(effectiveCompanyName)}
                   </div>
                 ) : (
                   // Espaco neutro enquanto o nome carrega (sem letra piscando).
-                  <div className="w-9 h-9 rounded-xl bg-sidebar-accent/60" aria-hidden />
+                  <div className="h-9 w-9 rounded-[10px] bg-white/10" aria-hidden />
                 )}
                 <span className={cn(
-                  'absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-sidebar',
+                  'absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2',
+                  BORDA_NA_FAIXA,
                   whatsAppStatus === 'connected' ? 'bg-emerald-500 shadow-[0_0_0_2px_rgba(16,185,129,0.2)]' :
                   whatsAppStatus === 'connecting' ? 'bg-amber-500 animate-pulse' :
                   'bg-gray-400'
                 )} />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-[13px] font-semibold text-sidebar-foreground truncate tracking-tight">
-                  {effectiveCompanyName || ' '}
+                <p className="text-[13px] font-semibold text-white truncate tracking-tight">
+                  {effectiveCompanyName || '\u00a0'}
                 </p>
-                <p className="text-[10.5px] text-sidebar-foreground/50 truncate mt-0.5">
+                <p className="text-[10.5px] text-white/55 truncate mt-0.5">
                   {whatsAppStatus === 'connected' ? '● WhatsApp conectado' :
                    whatsAppStatus === 'connecting' ? '● Conectando...' :
                    whatsAppStatus === 'no_instance' ? '○ Não configurado' :
@@ -373,12 +369,17 @@ export default function CompanyLayout({ children }: { children: ReactNode }) {
                 </p>
               </div>
               {isMobile && (
-                <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-sidebar-foreground" onClick={() => setSidebarOpen(false)}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 shrink-0 text-white/80 hover:bg-white/10 hover:text-white"
+                  onClick={() => setSidebarOpen(false)}
+                >
                   <X className="h-4 w-4" />
                 </Button>
               )}
             </div>
-          </div>
+          </FaixaDaMarca>
 
           {/* ── Search Trigger (Cmd+K) ── */}
           <div className="px-3 pt-3">

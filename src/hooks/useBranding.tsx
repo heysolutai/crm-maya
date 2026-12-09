@@ -100,9 +100,10 @@ function applyBrandingCSS(branding: BrandingData) {
 
   // Accent suave (background de tags, badges, hover) derivado da primary
   if (isDark) {
-    root.style.setProperty('--accent', `${baseHue} 30% 12%`)
+    // v1.108: modo escuro suavizado (o fundo agora e grafite, nao quase preto).
+    root.style.setProperty('--accent', `${baseHue} 26% 22%`)
     root.style.setProperty('--accent-foreground', `${baseHue} 60% 75%`)
-    root.style.setProperty('--sidebar-accent', `${baseHue} 20% 10%`)
+    root.style.setProperty('--sidebar-accent', `${baseHue} 13% 19%`)
   } else {
     root.style.setProperty('--accent', `${baseHue} 30% 94%`)
     root.style.setProperty('--accent-foreground', `${baseHue} 60% 28%`)

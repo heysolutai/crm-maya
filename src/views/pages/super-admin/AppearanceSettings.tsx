@@ -12,7 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Separator } from '@/components/ui/separator'
 import { Upload, Palette, Type, Image as ImageIcon, RotateCcw, Save, Loader2, Eye } from 'lucide-react'
 import Image from 'next/image'
-import { LogoDaMarca } from '@/components/branding/LogoDaMarca'
+import { FaixaDaMarca } from '@/components/branding/FaixaDaMarca'
 
 function hslToHex(hsl: string): string {
   const parts = hsl.match(/([\d.]+)\s+([\d.]+)%\s+([\d.]+)%/)
@@ -401,10 +401,11 @@ export default function AppearanceSettings() {
             </Label>
             <div className="p-6 rounded-xl border border-border bg-card space-y-4">
               {form.logoUrl ? (
-                // v1.107: como na barra lateral: a logo inteira e, embaixo, o nome do sistema.
-                <div className="flex flex-col gap-1">
-                  <LogoDaMarca src={form.logoUrl} alt="Preview" altura="h-6" />
-                  <span className="text-xs text-muted-foreground">{form.systemName} · Management Console</span>
+                // v1.108: como no topo das barras laterais (Faixa noturna).
+                <div className="w-64 overflow-hidden rounded-xl border">
+                  <FaixaDaMarca logoUrl={form.logoUrl} nome={form.systemName}>
+                    <p className="truncate text-[10.5px] tracking-wide text-white/55">{form.systemName} · Management Console</p>
+                  </FaixaDaMarca>
                 </div>
               ) : (
                 <div className="flex items-center gap-3">

@@ -91,9 +91,9 @@ const DraggableClientCard = memo(({
       className={`
         relative overflow-hidden p-3 group/card
         bg-gradient-to-b from-background to-muted/30
-        dark:from-zinc-900/80 dark:to-zinc-950/90
-        border border-border/50 dark:border-zinc-800/60
-        ${!isDragOverlay && !isDragging ? "hover:border-primary/30 dark:hover:border-zinc-600/80 hover:shadow-lg hover:shadow-primary/5" : ""}
+        dark:from-card dark:to-card/90
+        border border-border/50 dark:border-border/70
+        ${!isDragOverlay && !isDragging ? "hover:border-primary/30 dark:hover:border-primary/40 hover:shadow-lg hover:shadow-primary/5" : ""}
         transition-all duration-200
         ${isDragOverlay ? "shadow-2xl shadow-primary/20 dark:shadow-black/50 rotate-[-2deg] scale-105 border-primary/50" : ""}
         ${isDragging ? "invisible" : ""}
@@ -107,7 +107,7 @@ const DraggableClientCard = memo(({
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7 bg-background/80 dark:bg-zinc-900/80 backdrop-blur-sm hover:bg-muted"
+                className="h-7 w-7 bg-background/80 dark:bg-card/80 backdrop-blur-sm hover:bg-muted"
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
               >
@@ -170,7 +170,7 @@ const DraggableClientCard = memo(({
         {/* Header: Avatar + Nome + Verificado */}
         <div className="flex items-start gap-3">
           <div className="relative">
-            <Avatar className="h-11 w-11 shrink-0 ring-2 ring-primary/20 ring-offset-2 ring-offset-background dark:ring-offset-zinc-900 transition-all duration-300 hover:ring-primary/50">
+            <Avatar className="h-11 w-11 shrink-0 ring-2 ring-primary/20 ring-offset-2 ring-offset-background dark:ring-offset-card transition-all duration-300 hover:ring-primary/50">
               {client.avatar_url ? (
                 <AvatarImage src={client.avatar_url} alt={client.first_name} />
               ) : null}
@@ -180,7 +180,7 @@ const DraggableClientCard = memo(({
             </Avatar>
             {/* Online indicator for high-value clients */}
             {hasHighValue && (
-              <div className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full bg-emerald-500 ring-2 ring-background dark:ring-zinc-900" />
+              <div className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full bg-emerald-500 ring-2 ring-background dark:ring-card" />
             )}
           </div>
           
