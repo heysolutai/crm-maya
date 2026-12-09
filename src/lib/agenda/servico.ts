@@ -20,6 +20,8 @@ import {
   respostaDaConsulta,
   comInstrucaoExtra,
   dataBR,
+  rotuloDoDia,
+  SEM_BASTIDORES,
   itemDoEventoReserveMaya,
   LINHA_EVENTO_RESERVE_MAYA,
   LINK_RESERVE_MAYA,
@@ -179,7 +181,7 @@ export type FormatoDaConsulta = 'maestro' | 'n8n'
  */
 export async function consultarAgendaParaIA(
   companyId: string,
-  args: { data?: unknown; data_inicio?: unknown; data_fim?: unknown },
+  args: { data?: unknown; data_inicio?: unknown; data_fim?: unknown; assunto?: unknown },
   agora: Date = new Date(),
   formato: FormatoDaConsulta = 'maestro',
   restaurantId?: string | null
@@ -195,10 +197,23 @@ export async function consultarAgendaParaIA(
   const data = typeof args.data === 'string' ? args.data.trim() : ''
   const ini = typeof args.data_inicio === 'string' ? args.data_inicio.trim() : ''
   const fimBruto = typeof args.data_fim === 'string' ? args.data_fim.trim() : ''
+  // v1.113 (só Maestro): sem data e com assunto ("tem open wine?") procura nos próximos dias.
+  const assunto = formato === 'maestro' && typeof args.assunto === 'string' ? args.assunto.trim().slice(0, 120) : ''
+  if (!data && !ini && !fimBruto && assunto) {
+    const busca = await buscarAssuntoNaAgenda(companyId, assunto, agora, restaurantId)
+    return { ok: true, result: respostaDaBuscaPorAssunto(assunto, busca) }
+  }
   let inicio = data || ini || fimBruto
   let fim = data || fimBruto || ini
   if (!inicio) {
-    return { ok: false, result: 'Informe a data que o cliente disse (AAAA-MM-DD). Se ele não disse, pergunte qual dia interessa.', error: 'sem data' }
+    return {
+      ok: false,
+      result:
+        formato === 'maestro'
+          ? 'Informe a data que o cliente disse (AAAA-MM-DD) ou, se ele perguntou se a casa tem algo sem dizer o dia, o assunto (ex.: "open wine").'
+          : 'Informe a data que o cliente disse (AAAA-MM-DD). Se ele não disse, pergunte qual dia interessa.',
+      error: 'sem data',
+    }
   }
   if (!dataValida(inicio) || !dataValida(fim)) {
     return { ok: false, result: 'Data inválida. Use AAAA-MM-DD, convertendo pelo calendário o que o cliente disse.', error: 'data invalida' }
@@ -246,6 +261,144 @@ export async function consultarAgendaParaIA(
     dias,
     reserveMaya: { fechados: Object.fromEntries(fechados), eventos: Object.fromEntries(eventos) },
   }
+}
+
+// ─── Busca por assunto, sem data (v1.113) ───────────────────────────────
+
+/** Quantos dias para frente a busca por assunto olha ("tem open wine?"). */
+export const DIAS_BUSCA_ASSUNTO = 30
+
+/** Sem acento, minúsculo, só letras/números (para comparar "Open Wine" com "open wine"). */
+function normalizarBusca(t: string): string {
+  return t
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+/** Palavras que não dizem o assunto ("tem", "vocês", "de"...). */
+const PALAVRAS_DE_LIGACAO = new Set(
+  'tem voces voce vcs de da do das dos e o a os as um uma uns umas no na nos nas pra para por com que qual quais quando como hoje amanha casa ai ha algum alguma alguns algumas aqui esse essa isso esta este sobre ter vai vao sera'.split(
+    ' '
+  )
+)
+
+export function palavrasDaBusca(t: string): string[] {
+  return [...new Set(normalizarBusca(t).split(' ').filter((p) => p.length >= 3 && !PALAVRAS_DE_LIGACAO.has(p)))]
+}
+
+/** O item bate com a busca? Metade das palavras (e ao menos uma com 4+ letras) aparece no assunto ou no texto. */
+function bateComABusca(alvo: string, palavras: string[]): boolean {
+  if (!palavras.length) return false
+  const texto = ` ${normalizarBusca(alvo)} `
+  const achadas = palavras.filter((p) => texto.includes(` ${p}`))
+  return achadas.length * 2 >= palavras.length && achadas.some((p) => p.length >= 4)
+}
+
+export interface AchadoNaAgenda {
+  assunto: string
+  texto: string
+  /** "toda quinta", "em 15/12/2026", "de 01/12/2026 a 31/12/2026" (a regra que vale). */
+  quando: string
+  /** Próximas datas em que vale, já com as mudanças de um dia e o "não vale" (no máximo 4). */
+  proximas: string[]
+  notaInterna: string | null
+}
+
+/**
+ * Procura um assunto nos próximos DIAS_BUSCA_ASSUNTO dias, dia a dia, com as
+ * regras resolvidas como a IA recebe (data > período > semanal, "não vale",
+ * dias fechados no Reserve Maya fora). Agrupa por regra.
+ */
+export async function buscarAssuntoNaAgenda(
+  companyId: string,
+  assunto: string,
+  agora: Date = new Date(),
+  restaurantId?: string | null
+): Promise<{ achados: AchadoNaAgenda[]; inicio: string; fim: string; fechados: Map<string, string | null> }> {
+  const inicio = hojeNaCasa(agora)
+  const fim = somarDias(inicio, DIAS_BUSCA_ASSUNTO - 1)
+  const palavras = palavrasDaBusca(assunto)
+  const fechados = new Map<string, string | null>()
+  if (!palavras.length) return { achados: [], inicio, fim, fechados }
+
+  const [regras, categorias] = await Promise.all([regrasDaCasa(companyId, { ativas: true }), categoriasDaCasa(companyId)])
+  if (restaurantId) {
+    try {
+      for (const d of (await diasDoPeriodo(restaurantId, inicio, fim)).values()) if (!d.aberto) fechados.set(d.data, d.motivo)
+    } catch (err) {
+      console.warn('[agenda] busca por assunto sem o calendario do Reserve Maya:', (err as Error)?.message)
+    }
+  }
+  const porRegra = new Map<string, AchadoNaAgenda & { regraId: string }>()
+  for (let d = inicio; d <= fim; d = somarDias(d, 1)) {
+    if (fechados.has(d)) continue
+    for (const item of resolverDia(regras, d, categorias).itens) {
+      if (!bateComABusca(`${item.nomeCategoria} ${item.texto}`, palavras)) continue
+      const atual = porRegra.get(item.regraId)
+      if (atual) {
+        if (atual.proximas.length < 4) atual.proximas.push(rotuloDoDia(d))
+        continue
+      }
+      const regra = regras.find((r) => r.id === item.regraId)
+      porRegra.set(item.regraId, {
+        regraId: item.regraId,
+        assunto: item.nomeCategoria,
+        texto: item.texto,
+        quando: regra ? descreverQuando(regra) : '',
+        proximas: [rotuloDoDia(d)],
+        notaInterna: item.notaInterna,
+      })
+    }
+  }
+  return { achados: [...porRegra.values()].map(({ regraId: _r, ...a }) => (void _r, a)), inicio, fim, fechados }
+}
+
+/** Resposta da busca por assunto para a IA (Maestro). */
+export function respostaDaBuscaPorAssunto(
+  assunto: string,
+  r: { achados: AchadoNaAgenda[]; inicio: string; fim: string; fechados: Map<string, string | null> }
+): string {
+  const periodo = `próximos ${DIAS_BUSCA_ASSUNTO} dias (${rotuloDoDia(r.inicio)} a ${rotuloDoDia(r.fim)})`
+  if (!r.achados.length) {
+    return JSON.stringify({
+      assunto,
+      periodo,
+      encontrado: [],
+      instruction:
+        'Nada sobre isso nos próximos dias. Isso não quer dizer que a casa não tem: use o que buscar_conhecimento trouxer; se nada trouxer, diga que vai confirmar com a equipe. ' +
+        SEM_BASTIDORES,
+    })
+  }
+  return JSON.stringify({
+    assunto,
+    periodo,
+    encontrado: r.achados.map((a) => ({
+      assunto: a.assunto,
+      texto: a.texto,
+      quando: a.quando,
+      proximas_datas: a.proximas,
+      ...(a.notaInterna ? { nota_interna: a.notaInterna } : {}),
+    })),
+    ...(r.fechados.size ? { dias_fechados: [...r.fechados].map(([data, motivo]) => ({ data, motivo })) } : {}),
+    instruction:
+      'O cliente perguntou se a casa tem isso, sem dizer o dia. Responda que sim, com o texto completo e fiel e quando acontece (use "quando" e as próximas datas, sem inventar outras). ' +
+      'Se ele quiser um dia específico, consulte de novo com a data. Nunca diga ao cliente o que vier em nota_interna. ' +
+      SEM_BASTIDORES,
+  })
+}
+
+/**
+ * Assuntos com alguma regra ativa que ainda vale (de hoje em diante): só os
+ * nomes, para o roteiro da IA saber o que a casa tem na Agenda (v1.113).
+ */
+export async function assuntosDaAgenda(companyId: string, agora: Date = new Date()): Promise<string[]> {
+  const hoje = hojeNaCasa(agora)
+  const [regras, categorias] = await Promise.all([regrasDaCasa(companyId, { ativas: true }), categoriasDaCasa(companyId)])
+  const usadas = new Set(regras.filter((r) => !regraVencida(r, hoje) && !naoVale(r)).map((r) => r.categoria))
+  return categorias.filter((c) => usadas.has(c.chave)).map((c) => c.nome)
 }
 
 /**

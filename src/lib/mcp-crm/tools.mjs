@@ -71,6 +71,7 @@ TESTE DE MODELOS (custo-benefício)
 PROMPT DO AGENTE
 - O modo (simples ou avançado) normalmente se escolhe na plataforma; ver_agente mostra qual está em uso. Trocar de modo pelo MCP só com aprovação explícita do André: alterar_campos com trocar_modo=true passa um agente do avançado (ou sem texto) para o modo simples; restaurar_prompt com trocar_modo=true volta para uma versão do outro modo. O texto que valia vai para o histórico.
 - Modo simples (restaurantes): altere campo a campo com alterar_campos. Modo avançado (outros segmentos): altere o texto com alterar_prompt. A ferramenta do outro modo é recusada.
+- Regras globais (iguais para todas as empresas do tipo: regras de conversa e roteiro das ferramentas): ver_regras_globais (só no modo super-admin; só leitura). Elas ficam no código e mudam numa versão nova do sistema: proponha a mudança ao André em vez de repetir a regra no prompt de cada casa.
 - Antes de escrever, veja ver_o_que_a_ia_recebe: o sistema já manda regras fixas de WhatsApp (mensagens curtas, sem markdown, não inventar, idioma do cliente, despedida), o roteiro das ferramentas, as regras de encaminhamento, data, calendário e nome do cliente. Não repita isso no prompt.
 
 PERSONALIDADE (o jeito de falar; restaurante e Comercial)
@@ -2469,6 +2470,40 @@ if (admin) {
       return texto(partes.length ? partes.join('\n\n') : `O telefone ${telefone} nao aparece em nenhum restaurante.`);
     }
   );
+
+  if (admin.regrasGlobais) {
+    server.registerTool(
+      'ver_regras_globais',
+      {
+        title: 'Ver as regras globais da IA',
+        description:
+          'O que a IA da plataforma (Maestro) recebe de forma GLOBAL, igual para todas as empresas de um tipo: as regras de ' +
+          'conversa ("Como responder"), o roteiro das ferramentas ("quando e como usar", com todas as ferramentas do tipo ' +
+          'ligadas) e o contexto de cada mensagem. O que é de cada empresa aparece [entre colchetes]. Também diz de onde vem ' +
+          'cada parte e onde se muda. As regras globais ficam no código: mudam numa versão nova do sistema (combine com o ' +
+          'André). O texto completo de UMA empresa: ver_o_que_a_ia_recebe.',
+        inputSchema: {
+          tipo: z.enum(['restaurante_reserve_maya', 'restaurante', 'comercial']).optional()
+            .describe('Padrão: restaurante_reserve_maya.'),
+          parte: z.enum(['tudo', 'regras', 'ferramentas', 'contexto']).optional().describe('Padrão: tudo (menos o calendário do contexto).'),
+        },
+        annotations: { readOnlyHint: true, openWorldHint: false },
+      },
+      async ({ tipo, parte }) => {
+        const r = admin.regrasGlobais(tipo ?? 'restaurante_reserve_maya');
+        const origem = r.origem.map((o, i) => `${i + 1}. ${o.parte} [${o.escopo}]: ${o.onde}`).join('\n');
+        const p = parte ?? 'tudo';
+        const blocos = [
+          `Regras globais da IA — ${r.rotulo}`,
+          `Como o texto da IA é montado (na ordem):\n${origem}`,
+          p === 'tudo' || p === 'regras' ? `===== COMO RESPONDER (global) =====\n${r.regras}` : null,
+          p === 'tudo' || p === 'ferramentas' ? `===== FERRAMENTAS: QUANDO E COMO USAR (global; [colchetes] = de cada empresa) =====\n${r.ferramentas}` : null,
+          p === 'contexto' ? `===== CONTEXTO (gerado a cada mensagem) =====\n${r.contexto}` : null,
+        ];
+        return texto(blocos.filter(Boolean).join('\n\n'));
+      }
+    );
+  }
 
   server.registerTool(
     'listar_restaurantes',

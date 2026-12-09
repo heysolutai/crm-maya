@@ -417,7 +417,7 @@ function notasDoDia(dia: DiaDaAgenda): string[] {
  * Palavras de bastidor que o cliente nao ouve (v1.97: a IA disse "nao ha
  * programacao especial cadastrada"). Vai nas duas respostas: com e sem itens.
  */
-const SEM_BASTIDORES = 'Não fale em agenda, cadastro, cadastrada, registrada ou sistema.'
+export const SEM_BASTIDORES = 'Não fale em agenda, cadastro, cadastrada, registrada ou sistema.'
 
 /** Como a IA usa os itens: abertura dela, conteudo fiel, sem rotulo. */
 const COMO_INFORMAR =

@@ -6,6 +6,7 @@ import { generateEmbedding, resolveOpenAiKey } from '@/lib/ai/embeddings'
 import { searchFaq } from '@/lib/vector-db'
 import { registrarReserva } from './post-actions'
 import { consultarAgenda } from './agenda'
+import { assuntosDaAgenda, buscarAssuntoNaAgenda, palavrasDaBusca } from '@/lib/agenda/servico'
 import { abrirSolicitacao, regrasDaIA, registrarInteresse, respostaParaIA, type DadosSolicitacao } from '@/lib/solicitacoes/servico'
 import { REGRA_ATENDIMENTO_PADRAO, REGRA_EVENTO_PADRAO } from '@/lib/solicitacoes/regras-padrao'
 import { valorEmReais } from '@/lib/solicitacoes/funis'
@@ -365,9 +366,47 @@ const buscarConhecimento: NativeTool = {
       return { ok: true, result: relevantes.map((r, i) => `${i + 1}. ${r.text}`).join('\n\n').slice(0, 4000) }
     }
     // Resposta oficial (v1.92): a IA escreve o codigo e o Maestro envia o texto cadastrado.
-    if (ctx.faqResposta === 'exata') return { ok: true, result: textoDaBaseExata(relevantes) }
-    return { ok: true, result: textoDaBaseParaOMaestro(relevantes) }
+    const base = ctx.faqResposta === 'exata' ? textoDaBaseExata(relevantes) : textoDaBaseParaOMaestro(relevantes)
+    // v1.113: rede de segurança. A pergunta bate com um assunto da Agenda ("tem open wine?"):
+    // o que a Agenda tem vem junto, mesmo que a IA não chame consultar_agenda.
+    const agenda = await agendaParaAPergunta(ctx, String(args.pergunta ?? ''))
+    return { ok: true, result: agenda ? `${base}\n\n${agenda}` : base }
   },
+}
+
+/**
+ * v1.113: se a pergunta cita um assunto que a casa tem na Agenda (todas as
+ * palavras do nome do assunto aparecem na pergunta), devolve o que vale nos
+ * próximos dias, para ir junto com a resposta da base. Restaurante com a
+ * Agenda ligada; qualquer falha devolve null (a base segue sozinha).
+ */
+async function agendaParaAPergunta(ctx: ToolContext, pergunta: string): Promise<string | null> {
+  try {
+    const empresa = await prisma.company.findFirst({ where: { id: ctx.empresa.id }, select: { settings: true } })
+    if (tipoNegocio(empresa?.settings) === 'comercial' || !enabledNativeNames(empresa?.settings).includes('consultar_agenda')) return null
+    const daPergunta = new Set(palavrasDaBusca(pergunta))
+    if (!daPergunta.size) return null
+    const assuntos = (await assuntosDaAgenda(ctx.empresa.id)).filter((nome) => {
+      const doNome = palavrasDaBusca(nome)
+      return doNome.length > 0 && doNome.every((p) => daPergunta.has(p))
+    })
+    if (!assuntos.length) return null
+    const buscas = await Promise.all(
+      assuntos.map((nome) => buscarAssuntoNaAgenda(ctx.empresa.id, nome, new Date(), ctx.inbox.restaurant_id || null))
+    )
+    const achados = buscas.flatMap((b) => b.achados)
+    if (!achados.length) return null
+    return [
+      'Também na programação da casa (vale por data; não fale em agenda com o cliente; repita o texto completo e fiel):',
+      ...achados.map(
+        (a) => `- ${a.assunto} (${a.quando}): "${a.texto}". Próximas datas: ${a.proximas.join('; ')}.${a.notaInterna ? ` Nota interna (não conte ao cliente): ${a.notaInterna}` : ''}`
+      ),
+      'Se o cliente quiser um dia específico, consulte consultar_agenda com a data.',
+    ].join('\n')
+  } catch (err) {
+    console.warn('[buscar_conhecimento] sem a agenda junto:', (err as Error)?.message)
+    return null
+  }
 }
 
 const registrarReservaNativa: NativeTool = {

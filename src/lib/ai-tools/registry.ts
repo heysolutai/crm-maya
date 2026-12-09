@@ -3,6 +3,7 @@ import { apresentarEventoPersonalizado, enabledNativeNames, getNativeTool, NATIV
 import { parseParams, toFunctionDefinition } from './params'
 import { parsePostActions } from './post-actions'
 import { montarRoteiro } from './roteiro'
+import { assuntosDaAgenda } from '@/lib/agenda/servico'
 import { montarRoteiroN8n } from './roteiro-n8n'
 import { regrasDaIA } from '@/lib/solicitacoes/servico'
 import { roteiroAtendimento, roteiroEventos } from '@/lib/solicitacoes/roteiro-regras'
@@ -241,7 +242,35 @@ export async function listCompanyTools(
   const temReservaExterna = tools.some((t) => t.source === 'integration' && t.http?.postActions.some((a) => a.type === 'registrar_reserva'))
   const semDuplicar = temReservaExterna ? tools.filter((t) => t.name !== 'registrar_reserva') : tools
   if (tipo === 'comercial') return comRegrasComerciais(companyId, semDuplicar, company?.settings)
-  return comRegrasDeEncaminhamento(companyId, semDuplicar)
+  return comAssuntosDaAgenda(companyId, await comRegrasDeEncaminhamento(companyId, semDuplicar))
+}
+
+/**
+ * v1.113: o roteiro da Agenda ganha os nomes dos assuntos que a casa tem lá
+ * ("Happy Hour", "Open Wine"...). Só os nomes: o conteúdo vem sempre da
+ * ferramenta. Assim a IA sabe que "tem open wine?" se responde pela Agenda.
+ * Falha ao ler: segue sem a linha.
+ */
+async function comAssuntosDaAgenda(companyId: string, tools: ResolvedTool[]): Promise<ResolvedTool[]> {
+  if (!tools.some((t) => t.name === 'consultar_agenda')) return tools
+  let assuntos: string[]
+  try {
+    assuntos = await assuntosDaAgenda(companyId)
+  } catch (err) {
+    console.error('[ai-tools] falha ao ler os assuntos da agenda:', (err as Error)?.message)
+    return tools
+  }
+  if (!assuntos.length) return tools
+  return tools.map((t) =>
+    t.name === 'consultar_agenda'
+      ? {
+          ...t,
+          roteiro: [
+            `- Assuntos que a casa tem na agenda: ${assuntos.join(', ')}. Pergunta sobre eles, com ou sem data, se responde com consultar_agenda (sem data: só o assunto).`,
+          ],
+        }
+      : t
+  )
 }
 
 /**

@@ -4,6 +4,7 @@ import { verifyApiKey } from '@/lib/api/api-key-utils'
 import { listarRestaurantes, ondeApareceTelefone, restauranteDe } from '@/lib/mcp-crm/admin'
 import { acessoAdmin, type AcessoAdmin } from '@/lib/mcp-crm/token'
 import { criarServidor } from '@/lib/mcp-crm/tools.mjs'
+import { regrasGlobaisDaIA } from '@/lib/maestro/regras-globais'
 
 /**
  * MCP do CRM (Hermes, Claude Code, claude.ai): POST /api/mcp com a chave de
@@ -50,6 +51,8 @@ function servidorAdmin(acesso: AcessoAdmin) {
       restauranteDe,
       ondeApareceTelefone,
       listarRestaurantes,
+      // v1.113: as regras globais da IA (o que vale para todas as empresas de um tipo).
+      regrasGlobais: regrasGlobaisDaIA,
     },
   })
 }

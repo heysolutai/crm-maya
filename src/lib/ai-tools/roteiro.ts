@@ -229,7 +229,11 @@ function secaoDuvidas(p: Nomes, tem: (n: string) => boolean): string[] {
   const agenda = tem('consultar_agenda')
   const linhas = ['### Dúvidas sobre a casa']
   if (agenda) {
-    linhas.push('- Atração, DJ, banda ou o que acontece num dia: chame consultar_agenda com a data (veja "Qual ferramenta usar").')
+    linhas.push(
+      '- Atração, DJ, banda ou o que acontece num dia: chame consultar_agenda com a data (veja "Qual ferramenta usar").',
+      // v1.113: "tem open wine?" sem data -> agenda pelo assunto, junto com a base.
+      `- O cliente pergunta se a casa tem algo, sem dizer o dia (ex.: "tem happy hour?", "tem open wine?", "tem música ao vivo?"): ${faq ? 'chame buscar_conhecimento e consultar_agenda com o assunto, na mesma resposta' : 'chame consultar_agenda com o assunto'}. Antes de dizer que vai confirmar com a equipe, confira a agenda pelo assunto.`
+    )
   }
   const comData = agenda ? ' Se houver uma data na conversa, confira também consultar_agenda; a agenda vale para aquela data.' : ''
   // Restaurante que ainda tem preco no texto do agente (campo Precos antigo): continua valendo depois da base.
@@ -272,7 +276,7 @@ function secaoDuvidas(p: Nomes, tem: (n: string) => boolean): string[] {
  * personalizado (so quando consultar_agenda esta ligada). Fecha o ciclo das
  * tres frentes: combinacoes, conflitos e datas.
  */
-function secaoQualFerramenta(p: Nomes, tem: (n: string) => boolean): string[] {
+function secaoQualFerramenta(p: Nomes, tem: (n: string) => boolean, proprio: (n: string) => string[] | undefined): string[] {
   if (!tem('consultar_agenda')) return []
   const reservas = temReservaExterna(p)
   const disp = citar(p.disponibilidade)
@@ -285,7 +289,11 @@ function secaoQualFerramenta(p: Nomes, tem: (n: string) => boolean): string[] {
       `- Sistema de reservas${nomesReservas ? ` (${nomesReservas})` : ''}: vaga, horários de funcionamento e de reserva, dia fechado, evento especial da programação com reserva paga, e criar, alterar ou cancelar reserva.`
     )
   }
-  linhas.push('- consultar_agenda: o que muda numa data (atração, DJ, banda e valores especiais daquele dia).')
+  linhas.push(
+    '- consultar_agenda: o que muda numa data (atração, DJ, banda, promoções e valores especiais daquele dia) e, sem data, se a casa tem algo e quando (ex.: "tem happy hour?", "tem open wine?"): aí informe só o assunto.',
+    // v1.113: os assuntos que a casa tem na agenda (só os nomes; o conteúdo vem da ferramenta).
+    ...(proprio('consultar_agenda') ?? [])
+  )
   if (personalizado) {
     linhas.push(
       '- encaminhar_para_eventos (evento personalizado): o cliente quer montar o próprio evento (cardápio fechado, corporativo, casamento, fechar o espaço). Siga a regra de evento personalizado.'
@@ -309,7 +317,7 @@ function secaoQualFerramenta(p: Nomes, tem: (n: string) => boolean): string[] {
   }
   // Valor com data: agenda (se trouxer o assunto) > base. Sem data: base; valor que muda por dia sem base -> pergunte o dia.
   const valorComData = tem('buscar_conhecimento')
-    ? '- Valor ou regra da casa com data (o cliente disse o dia, ou a conversa já tem uma reserva com data): chame consultar_agenda para a data e buscar_conhecimento, na mesma resposta. Se a agenda trouxer o assunto para a data, vale a agenda; se não, vale a base. Sem data: use a base; se ela não trouxer e o valor puder mudar por dia (entrada, rodízio), pergunte o dia.'
+    ? '- Valor ou regra da casa com data (o cliente disse o dia, ou a conversa já tem uma reserva com data): chame consultar_agenda para a data e buscar_conhecimento, na mesma resposta. Se a agenda trouxer o assunto para a data, vale a agenda; se não, vale a base. Sem data: use a base e, se a pergunta for sobre algo que a casa oferece em certos dias (promoção, happy hour, open wine, música), consulte também a agenda pelo assunto; se o valor puder mudar por dia (entrada, rodízio), pergunte o dia.'
     : '- Valor ou regra da casa com data (o cliente disse o dia, ou a conversa já tem uma reserva com data): chame consultar_agenda para a data. Se a agenda trouxer o assunto para a data, vale a agenda; se não, use os dados do restaurante no texto do agente. Sem data: use os dados do restaurante; se não tiver e o valor puder mudar por dia (entrada, rodízio), pergunte o dia.'
   if (reservas) {
     linhas.push(
@@ -324,7 +332,7 @@ function secaoQualFerramenta(p: Nomes, tem: (n: string) => boolean): string[] {
   }
   linhas.push(
     'Datas:',
-    `- Consulte a data que o cliente disse, convertida pelo calendário. Período ("fim de semana", "essa semana", "esse mês"): até ${MAX_DIAS_CONSULTA} dias. Sem data, pergunte.`,
+    `- Consulte a data que o cliente disse, convertida pelo calendário. Período ("fim de semana", "essa semana", "esse mês"): até ${MAX_DIAS_CONSULTA} dias. Sem data: para saber o que vale num dia, pergunte o dia; para saber se a casa tem algo, consulte pelo assunto.`,
     '- Nunca use informação de outra data nem responda de memória. Nunca diga ao cliente o que vier marcado como nota interna.'
   )
   return linhas
@@ -370,7 +378,7 @@ export function montarRoteiro(ferramentas: FerramentaDoRoteiro[], opcoes: { tipo
   }
 
   const blocos = [
-    secaoQualFerramenta(porPapel, tem),
+    secaoQualFerramenta(porPapel, tem, proprio),
     secaoReservas(porPapel, tem),
     secaoEventos(porPapel, tem, proprio),
     secaoDuvidas(porPapel, tem),

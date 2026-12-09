@@ -42,7 +42,7 @@ exports[`restaurante: ferramentas nativas, funis e regras nao mudam ferramentas 
       "promptHint": "Para dúvidas sobre o estabelecimento, consulte buscar_conhecimento antes de responder. Não invente informações.",
     },
     {
-      "description": "Consulta a Agenda da casa: o que vale numa data (valor de entrada ou de rodízio, atração, DJ, banda, observação do dia). Informe a data que o cliente disse (data, AAAA-MM-DD) ou um período de até 60 dias (data_inicio e data_fim). Não serve para horário, vaga, dia fechado ou reserva: isso é do sistema de reservas.",
+      "description": "Consulta a Agenda da casa: o que vale numa data (valor de entrada ou de rodízio, atração, DJ, banda, promoções, happy hour, observação do dia). Informe a data que o cliente disse (data, AAAA-MM-DD) ou um período de até 60 dias (data_inicio e data_fim). Sem data, quando o cliente pergunta se a casa tem algo ("tem open wine?", "tem happy hour?"), informe só o assunto: ela procura nos próximos 30 dias e diz quando acontece. Não serve para horário, vaga, dia fechado ou reserva: isso é do sistema de reservas.",
       "help": "A IA consulta o que vale em cada data (entrada, rodízio, atração, DJ), cadastrado na Agenda da Casa.",
       "isWrite": false,
       "label": "Consultar a Agenda da Casa",
@@ -66,8 +66,14 @@ exports[`restaurante: ferramentas nativas, funis e regras nao mudam ferramentas 
           "required": false,
           "type": "date",
         },
+        {
+          "description": "Sem data: o que o cliente perguntou se a casa tem, em poucas palavras (ex.: "open wine", "happy hour", "música ao vivo")",
+          "key": "assunto",
+          "required": false,
+          "type": "string",
+        },
       ],
-      "promptHint": "O que acontece num dia e valores que mudam por data vêm de consultar_agenda. Nunca responda de memória.",
+      "promptHint": "O que acontece num dia, valores que mudam por data e o que a casa oferece em certos dias vêm de consultar_agenda. Nunca responda de memória.",
     },
     {
       "description": "Passa a conversa para a equipe e abre uma solicitação em Atendimento humano, na categoria certa. Use quando o cliente pedir uma pessoa, reclamar, tiver um problema que as ferramentas não resolvem, ou você não souber a resposta depois de consultar as ferramentas. Não use para fazer, consultar, alterar ou cancelar reserva que as ferramentas de reserva resolvem.",
@@ -1328,11 +1334,15 @@ exports[`restaurante: o que a IA recebe nao muda B) Catalogo HTTP + todas as nat
     },
     {
       "function": {
-        "description": "Consulta a Agenda da casa: o que vale numa data (valor de entrada ou de rodízio, atração, DJ, banda, observação do dia). Informe a data que o cliente disse (data, AAAA-MM-DD) ou um período de até 60 dias (data_inicio e data_fim). Não serve para horário, vaga, dia fechado ou reserva: isso é do sistema de reservas.",
+        "description": "Consulta a Agenda da casa: o que vale numa data (valor de entrada ou de rodízio, atração, DJ, banda, promoções, happy hour, observação do dia). Informe a data que o cliente disse (data, AAAA-MM-DD) ou um período de até 60 dias (data_inicio e data_fim). Sem data, quando o cliente pergunta se a casa tem algo ("tem open wine?", "tem happy hour?"), informe só o assunto: ela procura nos próximos 30 dias e diz quando acontece. Não serve para horário, vaga, dia fechado ou reserva: isso é do sistema de reservas.",
         "name": "consultar_agenda",
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "assunto": {
+              "description": "Sem data: o que o cliente perguntou se a casa tem, em poucas palavras (ex.: "open wine", "happy hour", "música ao vivo")",
+              "type": "string",
+            },
             "data": {
               "description": "O dia que o cliente disse (AAAA-MM-DD) (formato AAAA-MM-DD)",
               "type": "string",
@@ -1547,7 +1557,7 @@ Regra de ouro: horário livre, reserva, evento, cardápio, preço e regra da cas
 
 ### Qual ferramenta usar
 - Sistema de reservas (verificar_disponibilidade ou criar_reserva): vaga, horários de funcionamento e de reserva, dia fechado, evento especial da programação com reserva paga, e criar, alterar ou cancelar reserva.
-- consultar_agenda: o que muda numa data (atração, DJ, banda e valores especiais daquele dia).
+- consultar_agenda: o que muda numa data (atração, DJ, banda, promoções e valores especiais daquele dia) e, sem data, se a casa tem algo e quando (ex.: "tem happy hour?", "tem open wine?"): aí informe só o assunto.
 - encaminhar_para_eventos (evento personalizado): o cliente quer montar o próprio evento (cardápio fechado, corporativo, casamento, fechar o espaço). Siga a regra de evento personalizado.
 Combinações:
 - Programação + reserva (ex.: "quem toca sexta? quero reservar pra 4"): chame consultar_agenda e verificar_disponibilidade com a mesma data, na mesma resposta. Responda primeiro a programação, numa frase, e siga o roteiro de reservas.
@@ -1557,9 +1567,9 @@ Combinações:
 Conflitos:
 - Se o sistema de reservas disser fechado ou sem vaga, isso vale. Informe a programação se o cliente perguntou, mas não prometa lugar.
 - Valor de evento com reserva paga vem só do sistema de reservas.
-- Valor ou regra da casa com data (o cliente disse o dia, ou a conversa já tem uma reserva com data): chame consultar_agenda para a data e buscar_conhecimento, na mesma resposta. Se a agenda trouxer o assunto para a data, vale a agenda; se não, vale a base. Sem data: use a base; se ela não trouxer e o valor puder mudar por dia (entrada, rodízio), pergunte o dia.
+- Valor ou regra da casa com data (o cliente disse o dia, ou a conversa já tem uma reserva com data): chame consultar_agenda para a data e buscar_conhecimento, na mesma resposta. Se a agenda trouxer o assunto para a data, vale a agenda; se não, vale a base. Sem data: use a base e, se a pergunta for sobre algo que a casa oferece em certos dias (promoção, happy hour, open wine, música), consulte também a agenda pelo assunto; se o valor puder mudar por dia (entrada, rodízio), pergunte o dia.
 Datas:
-- Consulte a data que o cliente disse, convertida pelo calendário. Período ("fim de semana", "essa semana", "esse mês"): até 60 dias. Sem data, pergunte.
+- Consulte a data que o cliente disse, convertida pelo calendário. Período ("fim de semana", "essa semana", "esse mês"): até 60 dias. Sem data: para saber o que vale num dia, pergunte o dia; para saber se a casa tem algo, consulte pelo assunto.
 - Nunca use informação de outra data nem responda de memória. Nunca diga ao cliente o que vier marcado como nota interna.
 
 ### Reservas
@@ -1602,6 +1612,7 @@ Datas:
 
 ### Dúvidas sobre a casa
 - Atração, DJ, banda ou o que acontece num dia: chame consultar_agenda com a data (veja "Qual ferramenta usar").
+- O cliente pergunta se a casa tem algo, sem dizer o dia (ex.: "tem happy hour?", "tem open wine?", "tem música ao vivo?"): chame buscar_conhecimento e consultar_agenda com o assunto, na mesma resposta. Antes de dizer que vai confirmar com a equipe, confira a agenda pelo assunto.
 - Valores e regras gerais da casa (rolha, couvert, taxa de serviço, consumação mínima, entrada): chame buscar_conhecimento. Se houver uma data na conversa, confira também consultar_agenda; a agenda vale para aquela data. Se a base não trouxer, use os dados do restaurante no texto do agente, acima, se houver. Preço de prato e bebida: buscar_conhecimento ou o link do cardápio. Se nada trouxer, diga que vai confirmar com a equipe.
 - Cardápio, pratos, preços, opções vegetarianas, bebidas, formas de pagamento, estacionamento, pet, crianças, acessibilidade e qualquer regra da casa: chame buscar_conhecimento com a pergunta do cliente ANTES de responder, mesmo que pareça simples.
 - Responda só com o que vier. Se não vier a resposta, diga que vai confirmar com a equipe; não complete com suposição.
