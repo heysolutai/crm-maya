@@ -93,6 +93,13 @@ const patchSchema = z
     restaurar: z.number().int().min(1).max(MAX_VERSOES).optional(),
     campos: schemaDosCampos().optional(),
     simular: z.boolean().optional(),
+    /**
+     * v1.112: trocar de modo pelo MCP, só com aprovação. Com `campos`: o agente
+     * no avançado (ou sem texto) passa para o modo simples com estes campos. Com
+     * `restaurar`: volta para uma versão do outro modo. O texto que valia vai
+     * para o histórico, como em toda troca.
+     */
+    trocar_modo: z.boolean().optional(),
   })
   .refine(
     (d) =>
@@ -433,9 +440,11 @@ export async function PATCH(req: NextRequest) {
     let novoSimpleComercial: FormComercial | null = null
     const mudancas: Mudanca[] = []
 
+    /** v1.112: a alteração troca o agente para o modo simples (veio trocar_modo e ele não estava nele). */
+    const trocaParaSimples = d.campos !== undefined && !!d.trocar_modo && modo !== 'simples'
     if (d.campos !== undefined && negocio === 'comercial') {
       // v1.111: modo simples do Comercial.
-      const recusa = formatoRecusado(modo, 'campos')
+      const recusa = trocaParaSimples ? null : formatoRecusado(modo, 'campos')
       if (recusa) return NextResponse.json({ error: recusa }, { status: 409 })
       const enviados = d.campos as Record<string, string | undefined>
       const deFora = Object.keys(enviados).filter((n) => enviados[n] !== undefined && !NOMES_COMERCIAL.has(n))
@@ -457,13 +466,13 @@ export async function PATCH(req: NextRequest) {
           mudancas.push({ campo: nome, rotulo: CAMPOS_COMERCIAL[campo].rotulo, antes: antes[campo], depois: valor })
         }
       }
-      if (mudancas.length === 0) {
+      if (mudancas.length === 0 && !trocaParaSimples) {
         return NextResponse.json({ error: 'Os valores enviados são iguais aos atuais. Nada foi alterado.' }, { status: 400 })
       }
       novoSimpleComercial = depois
       novo = buildPromptComercial(depois)
     } else if (d.campos !== undefined) {
-      const recusa = formatoRecusado(modo, 'campos')
+      const recusa = trocaParaSimples ? null : formatoRecusado(modo, 'campos')
       if (recusa) return NextResponse.json({ error: recusa }, { status: 409 })
       const enviados = d.campos as Record<string, string | undefined>
       const doComercial = Object.keys(enviados).filter((n) => enviados[n] !== undefined && !NOMES_RESTAURANTE.has(n))
@@ -502,7 +511,7 @@ export async function PATCH(req: NextRequest) {
           mudancas.push({ campo: nome, rotulo: infoDoCampo(campo).rotulo, antes: antes[campo], depois: valor })
         }
       }
-      if (mudancas.length === 0) {
+      if (mudancas.length === 0 && !trocaParaSimples) {
         return NextResponse.json({ error: 'Os valores enviados são iguais aos atuais. Nada foi alterado.' }, { status: 400 })
       }
       novoSimple = depois
@@ -512,7 +521,18 @@ export async function PATCH(req: NextRequest) {
       const versao = lerHistorico(prompts)[d.restaurar - 1]
       if (!versao) return NextResponse.json({ error: `Nao existe a versao anterior ${d.restaurar}.` }, { status: 404 })
       const doFormulario = modo === 'simples' ? formularioQueGerou(prompts, atual) : null
-      if (doFormulario === 'comercial') {
+      if (d.trocar_modo) {
+        // v1.112: volta a versão como ela era, mesmo sendo do outro modo (com aprovação).
+        if (versao.simple_comercial && negocio === 'comercial') {
+          novoSimpleComercial = normalizarFormComercial(versao.simple_comercial)
+          novo = buildPromptComercial(novoSimpleComercial)
+        } else if (versao.simple && negocio !== 'comercial') {
+          novoSimple = normalizeSimpleForm(versao.simple)
+          novo = buildPromptCompleto(novoSimple)
+        } else {
+          novo = versao.prompt
+        }
+      } else if (doFormulario === 'comercial') {
         // v1.111: volta os campos do Comercial junto; o agente continua no modo simples.
         if (!versao.simple_comercial) {
           return NextResponse.json(
@@ -589,6 +609,7 @@ export async function PATCH(req: NextRequest) {
         simulado: true,
         id: agente.id,
         modo,
+        modoDepois: modoDoPrompt({ ...prompts, prompt_completo: novo, ...(novoSimple ? { simple: novoSimple } : {}), ...(novoSimpleComercial ? { simple_comercial: novoSimpleComercial } : {}) }),
         versao: d.versao,
         tamanhoAntes: atual.length,
         tamanhoDepois: novo.length,
@@ -628,6 +649,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({
       id: agente.id,
       modo,
+      modoDepois: modoDoPrompt({ ...prompts, prompt_completo: novo, ...(novoSimple ? { simple: novoSimple } : {}), ...(novoSimpleComercial ? { simple_comercial: novoSimpleComercial } : {}) }),
       versao: marcaDoPrompt(novo),
       tamanhoAntes: atual.length,
       tamanhoDepois: novo.length,

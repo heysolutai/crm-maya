@@ -19,6 +19,7 @@ import { useTipoNegocio } from '@/hooks/useTipoNegocio';
 import { AvisoDeDataNoTexto } from '@/components/agenda/AvisoDeDataNoTexto';
 import type { TipoNegocio } from '@/lib/tipoNegocio';
 import { ComercialAgentConfig } from '@/components/ai/ComercialAgentConfig';
+import { CampoSaudacao } from '@/components/ai/CampoSaudacao';
 import {
   TONES,
   VERBOSITY,
@@ -406,9 +407,13 @@ export function SimpleAgentConfig({ companyId, agentId, onDirtyChange, tipo: tip
             </>
             )}
 
-            <CampoTexto
+            {/* v1.112: botões para {nome}/{resposta}, menu ao digitar "{" e a prévia "Como fica". */}
+            <CampoSaudacao
               id="greeting"
-              campo="greeting"
+              rotulo={CAMPOS_TEXTO.greeting.rotulo}
+              paraQueServe={CAMPOS_TEXTO.greeting.paraQueServe}
+              exemplo={CAMPOS_TEXTO.greeting.exemplo}
+              max={CAMPOS_TEXTO.greeting.max}
               rows={5}
               valor={form.greeting}
               onChange={(greeting) => set({ greeting })}

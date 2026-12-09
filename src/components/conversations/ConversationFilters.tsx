@@ -1,9 +1,8 @@
 import { memo, useState, useMemo } from 'react';
-import { ChevronDown, SlidersHorizontal, Building2, Users, MessageCircle, Activity, UserCircle2, CalendarDays, Bot } from 'lucide-react';
+import { ChevronDown, SlidersHorizontal, Building2, Users, MessageCircle, UserCircle2, CalendarDays } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
-import { isAiPausedNow } from './ai-pause';
 import type { Conversation, TeamMember } from './types';
 
 interface Department {
@@ -42,28 +41,16 @@ interface ConversationFiltersProps {
   departments: Department[];
   teamMembers: TeamMember[];
   queueCounts: Record<string, number>;
-  statusFilter: string;
-  onStatusFilterChange: (value: string) => void;
   departmentFilter: string;
   onDepartmentFilterChange: (value: string) => void;
   userFilter: string;
   onUserFilterChange: (value: string) => void;
   periodFilter: PeriodFilter;
   onPeriodFilterChange: (value: PeriodFilter) => void;
-  aiPausedFilter: boolean;
-  onAiPausedFilterChange: (value: boolean) => void;
 }
 
-type SectionKey = 'period' | 'ai' | 'status' | 'department' | 'user' | 'queue' | 'channel';
-
-const STATUS_OPTIONS: { value: string; label: string; color: string }[] = [
-  { value: 'unread',      label: 'Não lidas',    color: '#ef4444' },
-  { value: 'open',        label: 'Em aberto',    color: '#3b82f6' },
-  { value: 'active',      label: 'Ativas',       color: '#10b981' },
-  { value: 'pending',     label: 'Pendentes',    color: '#f59e0b' },
-  { value: 'closed',      label: 'Fechadas',     color: '#6b7280' },
-  { value: 'transferred', label: 'Transferidas', color: '#8b5cf6' },
-];
+// v1.112: "Status" e "IA pausada" saíram daqui: a fileira "quem atende", acima da lista, faz esse papel.
+type SectionKey = 'period' | 'department' | 'user' | 'queue' | 'channel';
 
 const CHANNEL_OPTIONS: { value: string; label: string; color: string }[] = [
   { value: 'whatsapp', label: 'WhatsApp', color: '#25d366' },
@@ -76,21 +63,15 @@ export const ConversationFilters = memo(function ConversationFilters({
   departments,
   teamMembers,
   queueCounts,
-  statusFilter,
-  onStatusFilterChange,
   departmentFilter,
   onDepartmentFilterChange,
   userFilter,
   onUserFilterChange,
   periodFilter,
   onPeriodFilterChange,
-  aiPausedFilter,
-  onAiPausedFilterChange,
 }: ConversationFiltersProps) {
   const [sections, setSections] = useState<Record<SectionKey, boolean>>({
     period: true,
-    ai: true,
-    status: true,
     department: true,
     user: true,
     queue: false,
@@ -100,29 +81,12 @@ export const ConversationFilters = memo(function ConversationFilters({
   // Contagens derivadas de conversations
   const counts = useMemo(() => {
     const all = conversations || [];
-    const byStatus: Record<string, number> = {};
     const byDept: Record<string, number> = {};
     const byUser: Record<string, number> = {};
     let channelWhatsapp = 0;
     let queueTotal = 0;
-    let aiPaused = 0;
-    const agora = Date.now();
 
     for (const c of all) {
-      if (isAiPausedNow(c.client, agora)) aiPaused++;
-
-      const s = (c as any).status || 'active';
-      byStatus[s] = (byStatus[s] || 0) + 1;
-      if (s !== 'closed') byStatus['open'] = (byStatus['open'] || 0) + 1;
-
-      if (((c as any).unread_count || 0) > 0) {
-        byStatus['unread'] = (byStatus['unread'] || 0) + 1;
-      }
-
-      if ((c as any).transferred_user) {
-        byStatus['transferred'] = (byStatus['transferred'] || 0) + 1;
-      }
-
       const deptId = (c as any).department_id || (c as any).departmentId;
       if (deptId) byDept[deptId] = (byDept[deptId] || 0) + 1;
 
@@ -137,23 +101,17 @@ export const ConversationFilters = memo(function ConversationFilters({
       queueTotal += queueCounts[dept.id] || 0;
     }
 
-    return { byStatus, byDept, byUser, channelWhatsapp, queueTotal, aiPaused };
+    return { byDept, byUser, channelWhatsapp, queueTotal };
   }, [conversations, departments, queueCounts]);
 
   // Conta filtros ativos (considerando "all" como sem filtro)
   const activeCount =
-    (statusFilter && statusFilter !== 'all' ? 1 : 0) +
     (departmentFilter && departmentFilter !== 'all' ? 1 : 0) +
     (userFilter && userFilter !== 'all' ? 1 : 0) +
-    (periodFilter !== 'all' ? 1 : 0) +
-    (aiPausedFilter ? 1 : 0);
+    (periodFilter !== 'all' ? 1 : 0);
 
   const toggle = (key: SectionKey) =>
     setSections((prev) => ({ ...prev, [key]: !prev[key] }));
-
-  const handleSelectStatus = (value: string) => {
-    onStatusFilterChange(statusFilter === value ? 'all' : value);
-  };
 
   const handleSelectDept = (value: string) => {
     onDepartmentFilterChange(departmentFilter === value ? 'all' : value);
@@ -164,11 +122,9 @@ export const ConversationFilters = memo(function ConversationFilters({
   };
 
   const clearAll = () => {
-    onStatusFilterChange('all');
     onDepartmentFilterChange('all');
     onUserFilterChange('all');
     onPeriodFilterChange('all');
-    onAiPausedFilterChange(false);
   };
 
   return (
@@ -226,39 +182,6 @@ export const ConversationFilters = memo(function ConversationFilters({
               ))}
             </div>
             <p className="px-3 pb-1 text-[11px] text-muted-foreground">Pela data de início da conversa.</p>
-          </FilterSection>
-
-          <FilterSection
-            label="IA"
-            icon={<Bot className="h-3.5 w-3.5" />}
-            open={sections.ai}
-            onToggle={() => toggle('ai')}
-          >
-            <FilterItem
-              checked={aiPausedFilter}
-              color="#f97316"
-              label="IA pausada"
-              count={counts.aiPaused}
-              onClick={() => onAiPausedFilterChange(!aiPausedFilter)}
-            />
-          </FilterSection>
-
-          <FilterSection
-            label="Status"
-            icon={<Activity className="h-3.5 w-3.5" />}
-            open={sections.status}
-            onToggle={() => toggle('status')}
-          >
-            {STATUS_OPTIONS.map((opt) => (
-              <FilterItem
-                key={opt.value}
-                checked={statusFilter === opt.value}
-                color={opt.color}
-                label={opt.label}
-                count={counts.byStatus[opt.value] || 0}
-                onClick={() => handleSelectStatus(opt.value)}
-              />
-            ))}
           </FilterSection>
 
           <FilterSection

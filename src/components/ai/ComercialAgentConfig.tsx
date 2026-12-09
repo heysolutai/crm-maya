@@ -13,6 +13,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useAIConfigurations, type Prompts } from '@/hooks/useAIConfigurations';
 import { AIPromptsEditor } from '@/components/ai/AIPromptsEditor';
 import { GuiaSDR } from '@/components/agente-ia/GuiaSDR';
+import { CampoSaudacao } from '@/components/ai/CampoSaudacao';
 import { useSyncedDraft } from '@/components/agente-ia/useSyncedDraft';
 import { cn } from '@/lib/utils';
 import {
@@ -271,7 +272,15 @@ export function ComercialAgentConfig({ companyId, agentId, onDirtyChange }: Prop
               <Campo campo="aiName" valor={form.aiName} onChange={(aiName) => set({ aiName })} opcional={false} />
               <Campo campo="companyName" valor={form.companyName} onChange={(companyName) => set({ companyName })} opcional={false} />
             </div>
-            <Campo campo="greeting" rows={4} valor={form.greeting} onChange={(greeting) => set({ greeting })} />
+            <CampoSaudacao
+              id="comercial-greeting"
+              rotulo={CAMPOS_COMERCIAL.greeting.rotulo}
+              paraQueServe={CAMPOS_COMERCIAL.greeting.paraQueServe}
+              exemplo={CAMPOS_COMERCIAL.greeting.exemplo}
+              max={CAMPOS_COMERCIAL.greeting.max}
+              valor={form.greeting}
+              onChange={(greeting) => set({ greeting })}
+            />
           </Secao>
 
           <Secao titulo="O que a empresa oferece" separada>

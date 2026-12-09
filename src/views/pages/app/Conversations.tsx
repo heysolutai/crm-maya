@@ -3,7 +3,8 @@ import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { useConversations } from '@/hooks/useConversations';
+import { useContagemAtendimento, useConversations } from '@/hooks/useConversations';
+import { ehEstadoAtendimento } from '@/lib/conversas/atendimento';
 import { useTeam } from '@/hooks/useTeam';
 import { useAuth } from '@/hooks/useAuth';
 import { useAgentTypingIndicator } from '@/hooks/useAgentTypingIndicator';
@@ -68,7 +69,6 @@ export default function Conversations() {
   const [userFilter, setUserFilter] = useState<string>('all');
   const [agentFilter, setAgentFilter] = useState<string>('all');
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('all');
-  const [aiPausedFilter, setAiPausedFilter] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search.trim()), 300);
@@ -102,16 +102,23 @@ export default function Conversations() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const isUploadingRef = useRef(false);
 
-  const filters = {
+  // v1.112: a fileira "quem atende" (Em aberto, Não lidas, Com a IA, Aguardando equipe,
+  // Com a equipe, Avaliação, Encerradas). "Não lidas" filtra no navegador as em aberto.
+  const atendimento = ehEstadoAtendimento(statusFilter) && statusFilter !== 'encerrada' ? statusFilter : undefined;
+  const filtrosBase = {
     search: debouncedSearch || undefined,
-    status: statusFilter !== 'all' && statusFilter !== 'unread' && statusFilter !== 'transferred' ? statusFilter : undefined,
     tags: tagFilters.length > 0 ? tagFilters : undefined,
     departmentId: departmentFilter !== 'all' ? departmentFilter : undefined,
     assignedTo: userFilter !== 'all' ? userFilter : undefined,
     inboxId: agentFilter !== 'all' ? agentFilter : undefined,
-    aiPaused: aiPausedFilter || undefined,
     startDate: periodStartDate,
   };
+  const filters = {
+    ...filtrosBase,
+    status: statusFilter === 'open' || statusFilter === 'unread' ? 'open' : statusFilter === 'closed' ? 'closed' : undefined,
+    atendimento,
+  };
+  const { data: contagemAtendimento } = useContagemAtendimento(filtrosBase);
 
   // Hooks
   const {
@@ -467,12 +474,12 @@ export default function Conversations() {
               size="sm"
               variant="outline"
               onClick={() => {
-                setStatusFilter('pending');
+                setStatusFilter('aguardando');
                 setSelectedConversation(null);
                 t.dismiss();
               }}
             >
-              Ver em espera
+              Ver aguardando equipe
             </Button>
             <Button
               size="sm"
@@ -614,8 +621,7 @@ export default function Conversations() {
           allTags={allTags}
           periodFilter={periodFilter}
           onPeriodFilterChange={setPeriodFilter}
-          aiPausedFilter={aiPausedFilter}
-          onAiPausedFilterChange={setAiPausedFilter}
+          contagemAtendimento={contagemAtendimento}
           isSearching={isFetchingConversations && !!search.trim()}
           isLoading={isLoading}
           realtimeStatus={realtimeStatus}

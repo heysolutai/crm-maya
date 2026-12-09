@@ -159,4 +159,23 @@ describe('MCP (alterar_campos / alterar_prompt) no Comercial', () => {
     const r = await patch({ prompt_novo: 'Você é a Ana, SDR da Acme. Primeiro texto, com mais de cinquenta caracteres.', simular: true })
     expect(r.status).toBe(200)
   })
+
+  it('v1.112: trocar_modo passa o agente do avançado para o modo simples (com prévia)', async () => {
+    mockAgente.prompts = { prompt_completo: 'Você é a Ana, SDR da Acme. Texto livre escrito à mão, com mais de cinquenta caracteres.' }
+    expect((await patch({ campos: { nome_ia: 'Ana' }, simular: true })).status).toBe(409)
+    const r = await patch({ campos: { nome_ia: 'Ana', nome_empresa: 'Acme' }, trocar_modo: true, simular: true })
+    expect(r.status).toBe(200)
+    const corpo = await r.json()
+    expect(corpo).toMatchObject({ modo: 'avancado', modoDepois: 'simples' })
+    expect(corpo.promptNovo).toBe(buildPromptComercial({ ...DEFAULT_FORM_COMERCIAL, aiName: 'Ana', companyName: 'Acme' }))
+  })
+
+  it('v1.112: restaurar com trocar_modo volta uma versão do outro modo', async () => {
+    const livre = 'Você é a Ana, SDR da Acme. Texto livre escrito à mão, com mais de cinquenta caracteres.'
+    mockAgente.prompts = { ...SIMPLES, historico: [{ prompt: livre, trocadoEm: '2026-12-09T10:00:00.000Z', origem: 'mcp' }] }
+    expect((await patch({ restaurar: 1, simular: true })).status).toBe(409)
+    const r = await patch({ restaurar: 1, trocar_modo: true, simular: true })
+    expect(r.status).toBe(200)
+    expect(await r.json()).toMatchObject({ modo: 'simples', modoDepois: 'avancado', promptNovo: livre })
+  })
 })

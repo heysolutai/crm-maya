@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { Search, Plus, Tag, X, Image, Mic, FileText, MapPin, Video, Loader2, PauseCircle } from 'lucide-react';
+import { Search, Plus, Tag, X, Image, Mic, FileText, MapPin, Video, Loader2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -15,7 +15,8 @@ import {
 import { ConversationListSkeleton } from '@/components/ui/skeleton-list';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { getInitials, type Conversation, type LastMessage, type TeamMember } from './types';
-import { formatarHorario, isAiPausedNow } from './ai-pause';
+import { atendimentoDaConversa, ESTILO_ATENDIMENTO, SeloAtendimento } from './SeloAtendimento';
+import type { ContagemAtendimento } from '@/hooks/useConversations';
 import { textoPlano } from '@/lib/whatsapp/texto-whatsapp';
 
 function getMessagePreview(msg: LastMessage | null | undefined): { icon?: React.ReactNode; text: string } {
@@ -78,8 +79,8 @@ interface ConversationSidebarProps {
   allTags: string[];
   periodFilter: PeriodFilter;
   onPeriodFilterChange: (value: PeriodFilter) => void;
-  aiPausedFilter: boolean;
-  onAiPausedFilterChange: (value: boolean) => void;
+  /** v1.112: quantas em cada "quem atende" (servidor, com os outros filtros). */
+  contagemAtendimento?: ContagemAtendimento | null;
   /** Busca indo ao servidor (mostra o spinner no campo). */
   isSearching?: boolean;
   isLoading: boolean;
@@ -98,6 +99,22 @@ const channelLabel: Record<string, string> = {
   whatsapp_cloud: 'WhatsApp Cloud',
   instagram: 'Instagram',
 };
+
+/** Fileira "quem atende": os valores do statusFilter da página. */
+const CHIPS_ATENDIMENTO: { valor: 'open' | 'unread' | 'ia' | 'aguardando' | 'equipe' | 'avaliacao' | 'closed'; rotulo: string; dica: string; ponto?: string }[] = [
+  { valor: 'open', rotulo: 'Em aberto', dica: 'Todas as conversas que não foram encerradas' },
+  { valor: 'unread', rotulo: 'Não lidas', dica: 'Com mensagem ainda não lida', ponto: 'bg-primary' },
+  { valor: 'ia', rotulo: 'Com a IA', dica: 'A IA está respondendo', ponto: ESTILO_ATENDIMENTO.ia.ponto },
+  {
+    valor: 'aguardando',
+    rotulo: 'Aguardando equipe',
+    dica: 'Ninguém da equipe assumiu e a IA não está respondendo (transferida, pausada ou desligada): precisa de ação',
+    ponto: ESTILO_ATENDIMENTO.aguardando.ponto,
+  },
+  { valor: 'equipe', rotulo: 'Com a equipe', dica: 'Um atendente assumiu ou está conversando', ponto: ESTILO_ATENDIMENTO.equipe.ponto },
+  { valor: 'avaliacao', rotulo: 'Avaliação', dica: 'O fluxo de avaliação está conversando', ponto: ESTILO_ATENDIMENTO.avaliacao.ponto },
+  { valor: 'closed', rotulo: 'Encerradas', dica: 'Conversas encerradas', ponto: ESTILO_ATENDIMENTO.encerrada.ponto },
+];
 
 export const ConversationSidebar = memo(function ConversationSidebar({
   conversations,
@@ -122,8 +139,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   allTags,
   periodFilter,
   onPeriodFilterChange,
-  aiPausedFilter,
-  onAiPausedFilterChange,
+  contagemAtendimento,
   isSearching = false,
   isLoading,
   realtimeStatus,
@@ -137,11 +153,8 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   const rotuloPeriodo = PERIOD_OPTIONS.find((p) => p.value === periodFilter)?.label;
 
   const filteredConversations =
-    statusFilter === 'unread'
-      ? conversations?.filter((c) => (c.unread_count || 0) > 0)
-      : statusFilter === 'transferred'
-        ? conversations?.filter((c) => !!c.transferred_user)
-        : conversations;
+    statusFilter === 'unread' ? conversations?.filter((c) => (c.unread_count || 0) > 0) : conversations;
+  const naoLidas = (conversations || []).filter((c) => (c.unread_count || 0) > 0).length;
 
   return (
     <div className="w-full md:w-[420px] border-r border-border flex flex-col h-full min-h-0">
@@ -197,16 +210,12 @@ export const ConversationSidebar = memo(function ConversationSidebar({
               departments={departments}
               teamMembers={teamMembers}
               queueCounts={queueCounts}
-              statusFilter={statusFilter}
-              onStatusFilterChange={onStatusFilterChange}
               departmentFilter={departmentFilter}
               onDepartmentFilterChange={onDepartmentFilterChange}
               userFilter={userFilter}
               onUserFilterChange={onUserFilterChange}
               periodFilter={periodFilter}
               onPeriodFilterChange={onPeriodFilterChange}
-              aiPausedFilter={aiPausedFilter}
-              onAiPausedFilterChange={onAiPausedFilterChange}
             />
           </div>
 
@@ -249,24 +258,49 @@ export const ConversationSidebar = memo(function ConversationSidebar({
           </Popover>
         </div>
 
+        {/* v1.112: quem está atendendo (um toque filtra; de novo, volta para "Em aberto"). */}
+        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="radiogroup" aria-label="Quem está atendendo">
+          {CHIPS_ATENDIMENTO.map((chip) => {
+            const ativo = statusFilter === chip.valor;
+            const total =
+              chip.valor === 'unread'
+                ? naoLidas
+                : chip.valor === 'open'
+                  ? contagemAtendimento?.abertas
+                  : chip.valor === 'closed'
+                    ? contagemAtendimento?.encerrada
+                    : contagemAtendimento?.[chip.valor];
+            return (
+              <button
+                key={chip.valor}
+                type="button"
+                role="radio"
+                aria-checked={ativo}
+                onClick={() => onStatusFilterChange(ativo && chip.valor !== 'open' ? 'open' : chip.valor)}
+                title={chip.dica}
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  ativo
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-border bg-background text-muted-foreground hover:bg-muted',
+                  !ativo && chip.valor === 'aguardando' && (total ?? 0) > 0 && 'border-amber-500/50 text-amber-800 dark:text-amber-300'
+                )}
+              >
+                {chip.ponto && <span className={cn('h-1.5 w-1.5 rounded-full', chip.ponto)} aria-hidden />}
+                {chip.rotulo}
+                {total !== undefined && <span className="opacity-70 tabular-nums">{total}</span>}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Filtros simples ativos ficam a vista mesmo com o painel fechado. */}
-        {(tagFilters.length > 0 || periodFilter !== 'all' || aiPausedFilter) && (
+        {(tagFilters.length > 0 || periodFilter !== 'all') && (
           <div className="flex flex-wrap gap-1">
             {periodFilter !== 'all' && (
               <Badge variant="secondary" className="gap-1">
                 Período: {rotuloPeriodo}
                 <button onClick={() => onPeriodFilterChange('all')} aria-label="Remover filtro de período">
-                  <X className="h-3 w-3" />
-                </button>
-              </Badge>
-            )}
-            {aiPausedFilter && (
-              <Badge
-                variant="secondary"
-                className="gap-1 bg-orange-500/15 text-orange-700 dark:text-orange-300 hover:bg-orange-500/20"
-              >
-                IA pausada
-                <button onClick={() => onAiPausedFilterChange(false)} aria-label="Remover filtro IA pausada">
                   <X className="h-3 w-3" />
                 </button>
               </Badge>
@@ -376,10 +410,6 @@ export const ConversationSidebar = memo(function ConversationSidebar({
             const hasUnread = unreadCount > 0;
             const preview = getMessagePreview(conv.last_message);
             const lastTime = conv.last_message?.created_at || conv.started_at;
-            const iaPausada = isAiPausedNow(conv.client, agora);
-            const iaPausadaAte = iaPausada && conv.client?.ai_paused_until
-              ? formatarHorario(conv.client.ai_paused_until, agora)
-              : null;
 
             return (
               <button
@@ -439,29 +469,8 @@ export const ConversationSidebar = memo(function ConversationSidebar({
 
                     {/* Row 3: Status dot + agent + tags */}
                     <div className="flex items-center gap-1.5 mt-1">
-                      <div className={cn(
-                        "w-1.5 h-1.5 rounded-full shrink-0",
-                        conv.status === 'active' && !conv.transferred_user && "bg-green-500",
-                        conv.status === 'pending' && "bg-yellow-500",
-                        conv.status === 'closed' && "bg-gray-400",
-                        conv.status === 'active' && conv.transferred_user && "bg-blue-500"
-                      )} />
-                      <span className="text-[11px] text-muted-foreground truncate">
-                        {conv.transferred_user
-                          ? conv.transferred_user.full_name
-                          : 'IA'
-                        }
-                      </span>
-                      {iaPausada && (
-                        <span
-                          className="shrink-0 inline-flex items-center gap-0.5 rounded px-1 h-4 text-[10px] font-medium bg-orange-500/15 text-orange-700 dark:text-orange-300"
-                          title={iaPausadaAte ? `IA pausada até ${iaPausadaAte}` : 'IA pausada até retomar'}
-                          aria-label={iaPausadaAte ? `IA pausada até ${iaPausadaAte}` : 'IA pausada até retomar'}
-                        >
-                          <PauseCircle className="h-3 w-3" />
-                          IA
-                        </span>
-                      )}
+                      {/* v1.112: quem está atendendo agora (a mesma regra do filtro e da contagem). */}
+                      <SeloAtendimento conv={conv} agora={agora} />
                       {conv.department && (
                         <>
                           <span className="text-muted-foreground/40">·</span>
@@ -484,7 +493,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
                           </span>
                         </>
                       )}
-                      {conv.status === 'pending' && onPickupConversation && (
+                      {atendimentoDaConversa(conv, agora).estado === 'aguardando' && onPickupConversation && (
                         <>
                           <span className="text-muted-foreground/40">·</span>
                           <button

@@ -10,11 +10,14 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { getErrorMessage } from '@/utils/getErrorMessage';
 import { formatarDuracao, prazoOtimista } from '@/components/conversations/ai-pause';
 import { avisoDoFollowUp } from '@/lib/follow-up/aviso';
+import type { EstadoAtendimento } from '@/lib/conversas/atendimento';
 
 export type ConversationFilters = {
   /** Busca no servidor: nome do contato ou telefone (so digitos). */
   search?: string;
   status?: string;
+  /** v1.112: quem atende agora (ia, aguardando, equipe, avaliacao, encerrada). Filtrado no servidor. */
+  atendimento?: EstadoAtendimento;
   aiHandled?: boolean;
   /** true = so conversas com a IA pausada agora. */
   aiPaused?: boolean;
@@ -134,6 +137,44 @@ export function useReenviarMensagem() {
   });
 }
 
+export type ContagemAtendimento = Record<EstadoAtendimento, number> & { abertas: number; parcial: boolean };
+
+/**
+ * v1.112: quantas conversas em cada "quem atende", com os outros filtros da
+ * tela (período, conexão, departamento, responsável, busca, etiquetas). A
+ * chave começa com 'conversations': quando a lista recarrega, a contagem vem junto.
+ */
+export function useContagemAtendimento(filters?: Omit<ConversationFilters, 'status' | 'atendimento' | 'aiPaused'>) {
+  const { user, role } = useAuth();
+  const { effectiveCompanyId: companyId } = useEffectiveCompanyId();
+  const { permissions } = useUserPermissions();
+  return useQuery({
+    queryKey: ['conversations', companyId, 'atendimento', filters],
+    queryFn: async (): Promise<ContagemAtendimento | null> => {
+      if (!companyId) return null;
+      const params = new URLSearchParams({ companyId });
+      // Mesma visibilidade da lista: quem só vê as próprias conversas conta só as próprias.
+      if (role && !['super_admin', 'company_admin', 'manager'].includes(role) && permissions.conversation_access !== 'all' && user?.id) {
+        params.set('assignedTo', user.id);
+      } else if (filters?.assignedTo) {
+        params.set('assignedTo', filters.assignedTo);
+      }
+      if (filters?.startDate) params.set('startDate', filters.startDate);
+      if (filters?.endDate) params.set('endDate', filters.endDate);
+      if (filters?.departmentId) params.set('departmentId', filters.departmentId);
+      if (filters?.inboxId) params.set('inboxId', filters.inboxId);
+      const termo = filters?.search?.trim();
+      if (termo) params.set('search', termo.slice(0, 100));
+      for (const tag of filters?.tags ?? []) params.append('tag', tag);
+      const res = await apiFetch(`/api/conversations/atendimento?${params}`);
+      if (!res.ok) return null;
+      return res.json();
+    },
+    enabled: !!companyId,
+    staleTime: 15_000,
+  });
+}
+
 export function useConversations(filters?: ConversationFilters) {
   const { user, role } = useAuth();
   const { effectiveCompanyId: companyId } = useEffectiveCompanyId();
@@ -220,6 +261,7 @@ export function useConversations(filters?: ConversationFilters) {
       }
 
       if (filters?.status) params.set('status', filters.status);
+      if (filters?.atendimento) params.set('atendimento', filters.atendimento);
       if (filters?.aiHandled !== undefined) params.set('aiHandled', String(filters.aiHandled));
       if (filters?.startDate) params.set('startDate', filters.startDate);
       if (filters?.endDate) params.set('endDate', filters.endDate);

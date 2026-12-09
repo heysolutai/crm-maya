@@ -86,6 +86,11 @@ export interface Conversation {
   evaluation_status?: string | null;
   /** Motivo do fim; com status 'ativa' = avaliacao salva, fechando. */
   evaluation_end_reason?: string | null;
+  /**
+   * v1.112: a IA da conexão responde este cliente? 'ligada', 'desligada' ou
+   * 'fora_do_teste' (IA ligada só para números de teste). Vem pronto da lista.
+   */
+  ia_conexao?: 'ligada' | 'desligada' | 'fora_do_teste' | null;
   /** Conexao (inbox) da conversa, normalizada em useConversations. */
   agent?: {
     id: string;

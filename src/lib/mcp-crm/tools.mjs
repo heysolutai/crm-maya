@@ -69,7 +69,7 @@ TESTE DE MODELOS (custo-benefício)
 - Compare modelos com a MESMA conversa (e repeticoes para ver se a resposta varia): qualidade das respostas, ferramentas certas, tempo e custo.
 
 PROMPT DO AGENTE
-- O modo (simples ou avançado) é escolhido só na plataforma; ver_agente mostra qual está em uso.
+- O modo (simples ou avançado) normalmente se escolhe na plataforma; ver_agente mostra qual está em uso. Trocar de modo pelo MCP só com aprovação explícita do André: alterar_campos com trocar_modo=true passa um agente do avançado (ou sem texto) para o modo simples; restaurar_prompt com trocar_modo=true volta para uma versão do outro modo. O texto que valia vai para o histórico.
 - Modo simples (restaurantes): altere campo a campo com alterar_campos. Modo avançado (outros segmentos): altere o texto com alterar_prompt. A ferramenta do outro modo é recusada.
 - Antes de escrever, veja ver_o_que_a_ia_recebe: o sistema já manda regras fixas de WhatsApp (mensagens curtas, sem markdown, não inventar, idioma do cliente, despedida), o roteiro das ferramentas, as regras de encaminhamento, data, calendário e nome do cliente. Não repita isso no prompt.
 
@@ -1061,17 +1061,23 @@ registrar(
         })
         .describe('Só os campos que mudam. "" limpa o campo. nome_restaurante, endereco, horarios, precos e sobre_a_casa são só do restaurante.'),
       aplicar: APLICAR,
+      trocar_modo: z.boolean().optional()
+        .describe('true = o agente está no modo AVANÇADO (ou sem texto) e passa para o MODO SIMPLES com estes campos (os que não vierem ficam como estavam salvos no formulário, ou vazios). O texto livre atual vai para o histórico. Só com aprovação explícita do André, depois de mostrar o texto novo inteiro.'),
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
-  async ({ agente_id, versao, motivo, campos, aplicar }) => {
+  async ({ agente_id, versao, motivo, campos, aplicar, trocar_modo }) => {
     const agente = await resolverAgente(agente_id);
     const enviados = Object.fromEntries(Object.entries(campos || {}).filter(([, v]) => v !== undefined));
     if (Object.keys(enviados).length === 0) throw new Error('Informe ao menos um campo em "campos".');
     const r = await api('/api/ai-configurations/prompt', {}, {
       metodo: 'PATCH',
-      corpo: { id: agente.id, versao, motivo, campos: enviados, simular: !aplicar },
+      corpo: { id: agente.id, versao, motivo, campos: enviados, simular: !aplicar, ...(trocar_modo ? { trocar_modo: true } : {}) },
     });
+    const trocou = r.modo !== 'simples' && r.modoDepois === 'simples';
+    const avisoDeTroca = trocou
+      ? `⚠ TROCA DE MODO: o agente sai do modo ${r.modo === 'nenhum' ? 'sem texto' : 'avançado (texto livre)'} e passa para o MODO SIMPLES. O texto atual vai para o histórico (restaurar_prompt com trocar_modo=true volta).`
+      : null;
 
     const mudancas = (r.mudancas || []).map(
       (m) => `- ${m.campo} (${m.rotulo}):\n    antes:  ${valor(m.antes, 3000)}\n    depois: ${valor(m.depois, 3000)}`
@@ -1080,8 +1086,10 @@ registrar(
       return texto(
         [
           `PRÉVIA — nada foi gravado. Agente "${agente.nome}": ${mudancas.length} campo(s) mudam.`,
+          avisoDeTroca,
           ...mudancas,
           `Texto da IA: ${r.tamanhoAntes} → ${r.tamanhoDepois} caracteres.`,
+          trocou ? `Texto novo inteiro (mostre ao André):\n${corta(r.promptNovo || '', 12000)}` : null,
           r.avisoAgenda ? `⚠ Agenda: ${r.avisoAgenda}` : null,
           'Mostre esta prévia para aprovação. Para gravar, repita a mesma chamada com aplicar=true.',
         ]
@@ -1092,6 +1100,7 @@ registrar(
     return texto(
       [
         `Aplicado em ${data(r.trocadoEm)}. Agente "${agente.nome}": ${mudancas.length} campo(s) alterado(s).`,
+        trocou ? 'O agente agora está no MODO SIMPLES.' : null,
         ...mudancas,
         `Texto da IA: ${r.tamanhoAntes} → ${r.tamanhoDepois} caracteres. Versão nova: ${r.versao}.`,
         'Vale a partir da próxima resposta da IA.',
@@ -1193,20 +1202,23 @@ registrar(
         .describe('Numero da versao anterior no historico (padrao 1).'),
       motivo: MOTIVO,
       aplicar: APLICAR,
+      trocar_modo: z.boolean().optional()
+        .describe('true = volta mesmo se a versão for do outro modo (ex.: desfazer uma troca para o modo simples). Só com aprovação do André.'),
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
-  async ({ agente_id, versao, voltar_para, motivo, aplicar }) => {
+  async ({ agente_id, versao, voltar_para, motivo, aplicar, trocar_modo }) => {
     const agente = await resolverAgente(agente_id);
     const n = voltar_para ?? 1;
     const r = await api('/api/ai-configurations/prompt', {}, {
       metodo: 'PATCH',
-      corpo: { id: agente.id, versao, motivo, restaurar: n, simular: !aplicar },
+      corpo: { id: agente.id, versao, motivo, restaurar: n, simular: !aplicar, ...(trocar_modo ? { trocar_modo: true } : {}) },
     });
     if (r.simulado) {
       return texto(
         `PRÉVIA — nada foi gravado. Agente "${agente.nome}" voltaria para a versao anterior ${n} ` +
-          `(modo ${r.modo}${r.modo === 'simples' ? ', com os campos daquela versao' : ''}).\n` +
+          `(modo ${r.modoDepois || r.modo}${(r.modoDepois || r.modo) === 'simples' ? ', com os campos daquela versao' : ''}` +
+          `${r.modoDepois && r.modoDepois !== r.modo ? `; TROCA DE MODO: ${r.modo} → ${r.modoDepois}` : ''}).\n` +
           `Tamanho: ${r.tamanhoAntes} → ${r.tamanhoDepois} caracteres. Texto que voltaria (ver_prompt com versao_anterior=${n} mostra inteiro).\n` +
           'Para gravar, repita a mesma chamada com aplicar=true.'
       );
