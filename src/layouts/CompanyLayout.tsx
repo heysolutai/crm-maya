@@ -84,6 +84,7 @@ import { PushNotificationsToggle } from '@/components/PushNotificationsToggle';
 import { PwaInstallPrompt } from '@/components/PwaInstallPrompt';
 import { cn } from '@/lib/utils';
 import { useBranding } from '@/hooks/useBranding';
+import { LogoDaMarca } from '@/components/branding/LogoDaMarca';
 import { apiFetch } from '@/lib/api/client';
 import { useQuery } from '@tanstack/react-query';
 
@@ -138,6 +139,11 @@ const navGroups: NavGroup[] = [
 
 const allNavItems = navGroups.flatMap(g => g.items);
 
+/** Inicial da casa para o cartao da barra lateral ("Uva & Alma" -> "U"). Vazio = sem nome ainda. */
+function inicialDaCasa(nome: string | null | undefined): string {
+  return (nome ?? '').trim().match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? ''
+}
+
 function getPageTitle(pathname: string): string {
   const item = allNavItems.find(i => pathname.startsWith(i.href));
   return item?.name || '';
@@ -174,7 +180,7 @@ export default function CompanyLayout({ children }: { children: ReactNode }) {
   const { data: unreadCount = 0 } = useTotalUnreadConversations();
   const { appointmentsToday, pendingFollowUps } = useSidebarCounts();
   const { status: whatsAppStatus } = useWhatsAppStatus();
-  const { branding } = useBranding();
+  const { branding, loading: carregandoMarca } = useBranding();
   const isMobile = useIsMobile();
   const [companyName, setCompanyName] = useState<string>('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -327,12 +333,25 @@ export default function CompanyLayout({ children }: { children: ReactNode }) {
             className="px-3"
             style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
           >
+            {/* v1.107: a logo do sistema inteira, na proporcao dela (era espremida no quadradinho do cartao). */}
+            {(branding.logoUrl || carregandoMarca) && (
+              <div className="flex h-5 items-center px-1 mb-3">
+                {branding.logoUrl && <LogoDaMarca src={branding.logoUrl} alt={branding.systemName} altura="h-5" larguraMaxima="max-w-[160px]" />}
+              </div>
+            )}
             <div className="flex items-center gap-3 rounded-xl border border-sidebar-border/60 bg-sidebar-accent/30 px-3 py-3 backdrop-blur-sm">
               <div className="relative shrink-0">
-                {branding.logoUrl ? (
-                  <Image src={branding.logoUrl} alt={branding.systemName} width={36} height={36} className="rounded-xl" />
+                {branding.faviconUrl ? (
+                  <Image src={branding.faviconUrl} alt="" width={36} height={36} className="h-9 w-9 rounded-xl object-contain" />
+                ) : inicialDaCasa(effectiveCompanyName) ? (
+                  <div
+                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-sm font-semibold text-primary"
+                    aria-hidden
+                  >
+                    {inicialDaCasa(effectiveCompanyName)}
+                  </div>
                 ) : (
-                  // Espaco neutro enquanto a logo carrega (sem letra piscando).
+                  // Espaco neutro enquanto o nome carrega (sem letra piscando).
                   <div className="w-9 h-9 rounded-xl bg-sidebar-accent/60" aria-hidden />
                 )}
                 <span className={cn(

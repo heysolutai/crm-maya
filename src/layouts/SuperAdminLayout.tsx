@@ -32,8 +32,8 @@ import {
   Plug,
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
-import Image from 'next/image';
 import { useBranding } from '@/hooks/useBranding';
+import { LogoDaMarca } from '@/components/branding/LogoDaMarca';
 
 const navigation = [
   { name: 'Dashboard', href: '/super-admin/dashboard', icon: LayoutDashboard },
@@ -70,14 +70,22 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
     <>
       <div className="flex h-16 items-center gap-3 px-5 pt-[env(safe-area-inset-top)]">
         {branding.logoUrl ? (
-          <Image src={branding.logoUrl} alt={branding.systemName} width={32} height={32} className="rounded-lg" />
+          // v1.107: a logo e um letreiro largo; inteira, na proporcao dela, ja diz a marca.
+          <div className="flex min-w-0 flex-col gap-1">
+            <LogoDaMarca src={branding.logoUrl} alt={branding.systemName} altura="h-6" />
+            <span className="truncate text-[10px] leading-tight text-muted-foreground">
+              {branding.systemName} · Management Console
+            </span>
+          </div>
         ) : (
-          <div className="w-8 h-8 rounded-lg bg-muted" aria-hidden />
+          <>
+            <div className="w-8 h-8 rounded-lg bg-muted" aria-hidden />
+            <div className="flex flex-col">
+              <span className="text-sm font-bold leading-tight">{carregandoMarca ? '\u00a0' : branding.systemName}</span>
+              <span className="text-[10px] text-muted-foreground leading-tight">Management Console</span>
+            </div>
+          </>
         )}
-        <div className="flex flex-col">
-          <span className="text-sm font-bold leading-tight">{carregandoMarca ? ' ' : branding.systemName}</span>
-          <span className="text-[10px] text-muted-foreground leading-tight">Management Console</span>
-        </div>
         {isMobile && (
           <Button
             variant="ghost"

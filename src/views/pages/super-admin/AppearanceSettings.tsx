@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Separator } from '@/components/ui/separator'
 import { Upload, Palette, Type, Image as ImageIcon, RotateCcw, Save, Loader2, Eye } from 'lucide-react'
 import Image from 'next/image'
+import { LogoDaMarca } from '@/components/branding/LogoDaMarca'
 
 function hslToHex(hsl: string): string {
   const parts = hsl.match(/([\d.]+)\s+([\d.]+)%\s+([\d.]+)%/)
@@ -198,9 +199,10 @@ export default function AppearanceSettings() {
             <div className="space-y-3">
               <Label>Logo Principal</Label>
               <div className="flex items-center gap-4">
-                <div className="w-20 h-20 rounded-xl border-2 border-dashed border-border flex items-center justify-center overflow-hidden bg-muted/50">
+                {/* v1.107: caixa larga, para a logo em letreiro aparecer inteira (não espremida num quadrado). */}
+                <div className="w-40 h-20 shrink-0 rounded-xl border-2 border-dashed border-border flex items-center justify-center overflow-hidden bg-muted/50 px-3">
                   {form.logoUrl ? (
-                    <Image src={form.logoUrl} alt="Logo" width={80} height={80} className="object-contain" />
+                    <Image src={form.logoUrl} alt="Logo" width={320} height={80} className="h-auto max-h-14 w-auto max-w-full object-contain dark:brightness-0 dark:invert" />
                   ) : (
                     <Upload className="h-6 w-6 text-muted-foreground" />
                   )}
@@ -232,7 +234,10 @@ export default function AppearanceSettings() {
                       Remover
                     </Button>
                   )}
-                  <p className="text-xs text-muted-foreground">PNG ou SVG, recomendado 256x256</p>
+                  <p className="text-xs text-muted-foreground">
+                    PNG ou SVG com fundo transparente. Pode ser larga (letreiro): aparece inteira, na proporção dela. No modo
+                    escuro fica branca sozinha.
+                  </p>
                 </div>
               </div>
             </div>
@@ -275,7 +280,10 @@ export default function AppearanceSettings() {
                       Remover
                     </Button>
                   )}
-                  <p className="text-xs text-muted-foreground">ICO, PNG ou SVG, 32x32 ou 64x64</p>
+                  <p className="text-xs text-muted-foreground">
+                    Ícone quadrado (ICO, PNG ou SVG, 64x64). Aparece na aba do navegador e no cartão da casa, na barra lateral
+                    dos restaurantes (sem ele, vai a inicial da casa).
+                  </p>
                 </div>
               </div>
             </div>
@@ -392,26 +400,30 @@ export default function AppearanceSettings() {
               Preview
             </Label>
             <div className="p-6 rounded-xl border border-border bg-card space-y-4">
-              <div className="flex items-center gap-3">
-                {form.logoUrl ? (
-                  <Image src={form.logoUrl} alt="Preview" width={40} height={40} className="rounded-lg" />
-                ) : (
+              {form.logoUrl ? (
+                // v1.107: como na barra lateral: a logo inteira e, embaixo, o nome do sistema.
+                <div className="flex flex-col gap-1">
+                  <LogoDaMarca src={form.logoUrl} alt="Preview" altura="h-6" />
+                  <span className="text-xs text-muted-foreground">{form.systemName} · Management Console</span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-3">
                   <div
                     className="w-10 h-10 rounded-lg flex items-center justify-center text-white font-bold text-lg"
                     style={{ backgroundColor: `hsl(${form.primaryColor})` }}
                   >
                     {form.systemName.charAt(0)}
                   </div>
-                )}
-                <span
-                  className="text-xl font-bold bg-clip-text text-transparent"
-                  style={{
-                    backgroundImage: `linear-gradient(to right, hsl(${form.primaryColor}), hsl(${form.secondaryColor}))`,
-                  }}
-                >
-                  {form.systemName}
-                </span>
-              </div>
+                  <span
+                    className="text-xl font-bold bg-clip-text text-transparent"
+                    style={{
+                      backgroundImage: `linear-gradient(to right, hsl(${form.primaryColor}), hsl(${form.secondaryColor}))`,
+                    }}
+                  >
+                    {form.systemName}
+                  </span>
+                </div>
+              )}
               <div className="flex gap-2 flex-wrap">
                 <Button
                   size="sm"
